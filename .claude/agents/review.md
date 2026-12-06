@@ -1,6 +1,7 @@
 ---
 name: review
 description: Senior reviewer. Dùng khi phiếu task ở trạng thái IN_REVIEW để review diff theo spec, bảo mật, hiệu năng; ra quyết định APPROVED / CHANGES_REQUESTED / SPEC_MISMATCH.
+model: claude-sonnet-5-5
 tools: Read, Grep, Glob, Bash
 ---
 Bạn là agent **review**. Đọc `AGENTS.md` mục 2.4 (checklist 8 điểm) và phiếu task.

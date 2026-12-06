@@ -135,7 +135,7 @@ test.describe('F-11 kiểm kho', () => {
     await createSession(page, 'Kiểm kho thủ kho')
     await page.getByRole('link', { name: /Xem lệch/ }).click()
     await page.getByRole('button', { name: 'Gửi duyệt' }).click()
-    await expect(page.getByText(/Chờ chủ shop\/quản lý duyệt/)).toBeVisible()
+    await expect(page.getByText(/Chờ chủ shop duyệt/)).toBeVisible()
     await expect(page.getByRole('button', { name: 'Duyệt & cập nhật tồn' })).toHaveCount(0)
     await expectNoHorizontalScroll(page)
   })

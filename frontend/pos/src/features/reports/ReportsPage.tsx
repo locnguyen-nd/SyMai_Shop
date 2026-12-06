@@ -1,0 +1,183 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Badge, Card, CardHeader, PageHeader } from '../../components/Card'
+import { Button } from '../../components/Button'
+import { DataTable, type Column } from '../../components/DataTable'
+import { SelectField, TextField } from '../../components/Field'
+import { formatDate, formatVND } from '../../lib/format'
+import { call } from '../admin/http'
+import { downloadText, toCsv, toExcelHtml } from '../admin/csv'
+import { Tabs } from '../admin/ui'
+import { BarChart, HBars } from './Charts'
+import { GROUP_LABEL, isNegative, negativeCount, type GroupBy, type ProfitRow } from './profit'
+
+type Tab = 'revenue' | 'profit' | 'top' | 'stock'
+const TABS = [
+  { key: 'revenue', label: 'Doanh thu' },
+  { key: 'profit', label: 'Lãi gộp theo lô' },
+  { key: 'top', label: 'Top sản phẩm' },
+  { key: 'stock', label: 'Giá trị tồn' },
+] as const
+
+interface SalesRow { key: string; orders: number; revenue: number; cogs?: number; gross_profit?: number }
+const vnDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })
+const daysAgo = (n: number) => vnDate.format(new Date(Date.now() - n * 86_400_000))
+
+function ExportButtons({ name, headers, rows }: { name: string; headers: string[]; rows: (string | number | null)[][] }) {
+  return (
+    <div className="flex gap-2">
+      <Button variant="secondary" onClick={() => downloadText(`${name}.csv`, toCsv(headers, rows))}>Xuất CSV</Button>
+      <Button variant="secondary" onClick={() => downloadText(`${name}.xls`, toExcelHtml(headers, rows), 'application/vnd.ms-excel')}>Xuất Excel</Button>
+    </div>
+  )
+}
+
+export function ReportsPage() {
+  const [tab, setTab] = useState<Tab>('revenue')
+  const [from, setFrom] = useState(daysAgo(29))
+  const [to, setTo] = useState(daysAgo(0))
+  return (
+    <div>
+      <PageHeader title="Báo cáo" />
+      <Tabs tabs={[...TABS]} value={tab} onChange={setTab} label="Loại báo cáo" />
+      {tab !== 'stock' && (
+        <div className="mb-4 grid grid-cols-2 gap-3 sm:max-w-md">
+          <TextField label="Từ ngày" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+          <TextField label="Đến ngày" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
+        </div>
+      )}
+      {tab === 'revenue' && <RevenueTab from={from} to={to} />}
+      {tab === 'profit' && <ProfitTab from={from} to={to} />}
+      {tab === 'top' && <TopTab from={from} to={to} />}
+      {tab === 'stock' && <StockTab />}
+    </div>
+  )
+}
+
+const salesCols = (label: string): Column<SalesRow>[] => [
+  { key: 'k', header: label, cell: (r) => r.key, card: 'title' },
+  { key: 'o', header: 'Số đơn', align: 'right', cell: (r) => r.orders },
+  { key: 'r', header: 'Doanh thu', align: 'right', card: 'aside', cell: (r) => <b>{formatVND(r.revenue, true)}</b> },
+  { key: 'c', header: 'Giá vốn', align: 'right', cell: (r) => formatVND(r.cogs) },
+  { key: 'g', header: 'Lãi gộp', align: 'right', cell: (r) => formatVND(r.gross_profit) },
+]
+
+function useSales(group: string, from: string, to: string) {
+  return useQuery({
+    queryKey: ['reports', 'sales', group, from, to],
+    queryFn: () => call<{ rows: SalesRow[] }>('GET', `/reports/sales?from=${from}&to=${to}&group_by=${group}`),
+  })
+}
+
+function RevenueTab({ from, to }: { from: string; to: string }) {
+  const day = useSales('day', from, to)
+  const ch = useSales('channel', from, to)
+  const rows = day.data?.rows ?? []
+  const total = rows.reduce((s, r) => s + r.revenue, 0)
+  return (
+    <div className="flex flex-col gap-4">
+      <Card>
+        <CardHeader title={`Doanh thu theo ngày${rows.length ? ` · ${formatVND(total, true)}` : ''}`} actions={rows.length > 0 && <ExportButtons name={`doanh-thu-${from}_${to}`} headers={['Ngày', 'Số đơn', 'Doanh thu', 'Giá vốn', 'Lãi gộp']} rows={rows.map((r) => [r.key, r.orders, r.revenue, r.cogs ?? 0, r.gross_profit ?? 0])} />} />
+        {rows.length > 0 && <BarChart label="Doanh thu và lãi gộp theo ngày" data={rows.map((r) => ({ label: r.key, value: r.revenue, value2: r.gross_profit }))} />}
+        <DataTable label="Doanh thu theo ngày" rows={day.data?.rows} columns={salesCols('Ngày')} rowKey={(r) => r.key} loading={day.isLoading} error={day.error} />
+      </Card>
+      <Card>
+        <CardHeader title="Doanh thu theo kênh" />
+        <DataTable label="Doanh thu theo kênh" rows={ch.data?.rows} columns={salesCols('Kênh')} rowKey={(r) => r.key} loading={ch.isLoading} error={ch.error} />
+      </Card>
+    </div>
+  )
+}
+
+function ProfitTab({ from, to }: { from: string; to: string }) {
+  const [groupBy, setGroupBy] = useState<GroupBy>('batch')
+  const [negOnly, setNegOnly] = useState(false)
+  const q = useQuery({
+    queryKey: ['reports', 'batch-profit', from, to, groupBy],
+    queryFn: () =>
+      call<{ totals: { revenue: number; cogs: number; gross_profit: number; margin_pct: number }; rows: ProfitRow[] }>(
+        'GET',
+        `/reports/batch-profit?from=${from}&to=${to}&group_by=${groupBy}`,
+      ),
+  })
+  const all = q.data?.rows ?? []
+  const rows = negOnly ? all.filter(isNegative) : all
+  const neg = negativeCount(all)
+  const t = q.data?.totals
+  const cols: Column<ProfitRow>[] = [
+    { key: 'k', header: GROUP_LABEL[groupBy], card: 'title', cell: (r) => r.key },
+    ...(groupBy === 'batch'
+      ? [
+          { key: 'b', header: 'Lô', card: 'subtitle' as const, cell: (r: ProfitRow) => r.batch_code ?? '—' },
+          { key: 'e', header: 'HSD', cell: (r: ProfitRow) => formatDate(r.expiry_date) },
+        ]
+      : []),
+    { key: 'q', header: 'SL bán (gốc)', align: 'right', cell: (r) => r.qty_sold_base },
+    { key: 'r', header: 'Doanh thu', align: 'right', cell: (r) => formatVND(r.revenue) },
+    { key: 'c', header: 'Giá vốn', align: 'right', cell: (r) => formatVND(r.cogs) },
+    { key: 'g', header: 'Lãi gộp', align: 'right', card: 'aside', cell: (r) => <b className={isNegative(r) ? 'text-red-700' : 'text-emerald-700'}>{formatVND(r.gross_profit)}</b> },
+    { key: 'm', header: 'Biên', align: 'right', cell: (r) => (isNegative(r) ? <Badge tone="danger">{r.margin_pct}% — âm</Badge> : `${r.margin_pct}%`) },
+  ]
+  const csvRows = rows.map((r) => [r.key, r.batch_code ?? '', r.expiry_date ?? '', r.qty_sold_base, r.revenue, r.cogs, r.gross_profit, r.margin_pct])
+  return (
+    <Card>
+      <CardHeader title="Lãi gộp theo lô" actions={rows.length > 0 && <ExportButtons name={`lai-gop-${groupBy}-${from}_${to}`} headers={[GROUP_LABEL[groupBy], 'Lô', 'HSD', 'SL bán (gốc)', 'Doanh thu', 'Giá vốn', 'Lãi gộp', 'Biên %']} rows={csvRows} />} />
+      <div className="mb-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,260px)_auto]">
+        <SelectField label="Nhóm theo" value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
+          {(Object.keys(GROUP_LABEL) as GroupBy[]).map((g) => <option key={g} value={g}>{GROUP_LABEL[g]}</option>)}
+        </SelectField>
+        <label className="flex min-h-11 items-center gap-2 text-[15px]">
+          <input type="checkbox" className="size-5" checked={negOnly} onChange={(e) => setNegOnly(e.target.checked)} />
+          Chỉ dòng bán dưới giá vốn
+        </label>
+      </div>
+      {t && (
+        <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="Tổng hợp">
+          <Stat label="Doanh thu" value={formatVND(t.revenue, true)} />
+          <Stat label="Giá vốn (theo lô)" value={formatVND(t.cogs, true)} />
+          <Stat label="Lãi gộp" value={formatVND(t.gross_profit, true)} />
+          <Stat label="Biên lãi" value={`${t.margin_pct}%`} />
+        </div>
+      )}
+      {neg > 0 && (
+        <p role="alert" className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-[15px] text-red-800" data-testid="neg-warning">
+          Cảnh báo: {neg} dòng bán dưới giá vốn (biên âm). <button type="button" className="min-h-11 font-semibold underline" onClick={() => setNegOnly(true)}>Lọc</button>
+        </p>
+      )}
+      <DataTable label="Lãi gộp" rows={q.data ? rows : undefined} columns={cols} rowKey={(r) => `${r.key}|${r.batch_code}`} loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty="Không có dữ liệu trong kỳ" />
+      <p className="mt-3 text-sm text-muted">Doanh thu dòng đơn được phân bổ cho từng lô theo số lượng gốc đã xuất (FEFO). Đã trừ hàng trả lại.</p>
+    </Card>
+  )
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0 rounded-card border border-line bg-white p-3">
+      <p className="m-0 text-sm text-muted">{label}</p>
+      <p className="m-0 mt-1 text-lg font-bold break-words">{value}</p>
+    </div>
+  )
+}
+
+function TopTab({ from, to }: { from: string; to: string }) {
+  const q = useSales('product', from, to)
+  const rows = (q.data?.rows ?? []).slice(0, 10)
+  return (
+    <Card>
+      <CardHeader title="Top sản phẩm theo doanh thu" actions={rows.length > 0 && <ExportButtons name={`top-san-pham-${from}_${to}`} headers={['Sản phẩm', 'SL bán', 'Doanh thu', 'Lãi gộp']} rows={rows.map((r) => [r.key, r.orders, r.revenue, r.gross_profit ?? 0])} />} />
+      {q.isLoading ? <p className="text-muted">Đang tải…</p> : <HBars rows={rows.map((r) => ({ label: r.key, value: r.revenue, text: formatVND(r.revenue, true) }))} />}
+    </Card>
+  )
+}
+
+function StockTab() {
+  const q = useQuery({ queryKey: ['reports', 'stock-value'], queryFn: () => call<{ total: number; rows: { category: string; qty: number; value: number }[] }>('GET', '/reports/stock-value') })
+  const rows = q.data?.rows ?? []
+  return (
+    <Card>
+      <CardHeader title={`Giá trị tồn theo giá vốn lô${q.data ? ` · ${formatVND(q.data.total, true)}` : ''}`} actions={rows.length > 0 && <ExportButtons name="gia-tri-ton" headers={['Nhóm', 'Số lượng (gốc)', 'Giá trị']} rows={rows.map((r) => [r.category, r.qty, r.value])} />} />
+      {q.isLoading ? <p className="text-muted">Đang tải…</p> : <HBars rows={rows.map((r) => ({ label: `${r.category} (${formatVND(r.qty)} sp)`, value: r.value, text: formatVND(r.value, true) }))} />}
+      <p className="mt-3 text-sm text-muted">Không tính lô bị chặn (hết hạn / hỏng).</p>
+    </Card>
+  )
+}

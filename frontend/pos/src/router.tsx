@@ -13,6 +13,11 @@ import { OrdersRoutes } from './features/orders/OrdersRoutes'
 import { CustomersRoutes } from './features/customers/CustomersRoutes'
 import { UnmatchedPage } from './features/unmatched/UnmatchedPage'
 import { ReturnsPage } from './features/returns/ReturnsPage'
+import { SuppliersRoutes } from './features/suppliers/SuppliersRoutes'
+import { ReportsPage } from './features/reports/ReportsPage'
+import { MarketingPage } from './features/marketing/MarketingPage'
+import { SettingsPage } from './features/settings/SettingsPage'
+import { MigratePage } from './features/migrate/MigratePage'
 import { ForbiddenPage, NotFoundPage, PlaceholderPage } from './pages/StatusPages'
 
 // Mỗi luồng thêm 1 dòng: '<đường dẫn trong NAV>': <TrangCủaFeature />
@@ -25,6 +30,11 @@ const IMPLEMENTED: Record<string, ReactNode> = {
   '/products': <ProductsRoutes />,
   '/receipts': <ReceiptsPage />,
   '/stocktakes': <StocktakePage />,
+  '/suppliers': <SuppliersRoutes />,
+  '/reports': <ReportsPage />,
+  '/marketing': <MarketingPage />,
+  '/settings': <SettingsPage />,
+  '/migrate': <MigratePage />,
 }
 
 const sectionRoutes: RouteObject[] = NAV.filter((n) => n.to !== '/').map((n) => ({

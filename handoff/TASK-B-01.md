@@ -1,5 +1,5 @@
 # TASK-B-01: Skeleton Go backend
-Status: IN_TEST | Owner: code | Sprint: W1 | Spec version: v0.2
+Status: DONE | Owner: code | Sprint: W1 | Spec version: v0.2
 
 ## Mục tiêu
 Dựng khung backend theo `docs/02-architecture/system-design.md` mục 2: config, pgx pool, goose migration (schema v0.2), slog, lỗi problem+json, idempotency middleware, auth JWT + RBAC, `/healthz` `/readyz`.
@@ -53,8 +53,48 @@ golangci/golangci-lint:v1.64.8 golangci-lint run ./...   (cấu hình mặc đ�
 2. system-design nói idempotency check "trong TX" nhưng middleware generic claim ở transaction riêng (xem trên) - cần plan xác nhận chấp nhận được.
 3. openapi /auth/refresh chỉ ghi "Access token mới" (không có schema body); đang trả `{access_token, expires_in, user}` giống login.
 
-## Test report
-## Review
+## Test report (test, 2026-12-06)
+**Lệnh:** `docker run --rm -v D:/SyMaiShop/backend:/src -v symai-gomod:/go/pkg/mod -v symai-gocache:/root/.cache/go-build -w /src -e GOFLAGS=-buildvcs=false -e TEST_DATABASE_URL=postgres://symai:symai_dev@host.docker.internal:54329/symaishop?sslmode=disable golang:1.23-alpine go test -count=1 -v -cover ./...` (Postgres 16 dev thật; mỗi test tạo DB `test_<random>` rồi DROP).
+**Kết quả:** toàn bộ PASS, 0 test bị skip (TEST_DATABASE_URL đã đặt; nếu thiếu biến này các test integration trong `server`, `db` sẽ tự skip, CI phải đặt biến). `go vet` + `gofmt -l` sạch. Test bổ sung chạy lần 2 sau khi sửa kỳ vọng của chính test: PASS.
+**Coverage** (statement, theo package; giá trị 100% của `server` là do package nhỏ, các package khác được cover qua integration trong `server`/`testutil` nên số riêng của auth/idempotency thấp): auth 27.8% (unit riêng), config 77.8%, db 47.1%, httpx 55.1%, server 100%. Chưa có số cover gộp liên package (`-coverpkg=./internal/...`); code ghi 82% gộp. Package inventory/order/payment chưa tồn tại ở task này.
+
+**Map AC → test**
+| AC | Test |
+|---|---|
+| AC1 | db: TestMigrateUpIdempotent (2 migration lần 1, 0 lần 2, các bảng mốc, seed kho MAIN), TestSupplierReturnEnumValue |
+| AC2 | server: TestLoginRefreshLogout (sai mật khẩu/không có user 401 UNAUTHORIZED, 422 thiếu field, exp 900s, cookie HttpOnly/Secure/SameSite=Strict, bcrypt `$2a$12$`, refresh hash 64 hex), TestInactiveUserCannotLogin; auth: TestTokenRoundTrip |
+| AC3 | TestLoginRefreshLogout (refresh OK, cookie giả/thiếu 401, logout 204, revoked_at set, refresh sau logout 401); mới: TestRefreshExpiredSessionAndDeactivatedUser (session quá hạn, user bị khóa, cookie Path /v1/auth) |
+| AC4 | TestRBACOnRealRouter (không token 401, CASHIER 403 FORBIDDEN, MANAGER 204); auth: TestRBAC; mới: TestRBACCashierForbiddenAfterLogoutTokenStillStateless (owner-only), TestExpiredAndInvalidAccessToken (hết hạn / sai chữ ký / rác / Basic / Bearer rỗng → 401) |
+| AC5 | TestIdempotencyReplayConflictMissing (replay header, khác body 409, thiếu key 422, key không phải UUID 422, scope khác độc lập), TestIdempotencyConcurrentSameKeyRunsOnce (8 request, handler 1 lần), Non2xxNotCached, PanicReleasesClaim, ExpiredKeyIsReusable; mới: TestIdempotencyConcurrentSameKeyDifferentBody (đồng thời khác body: chạy 1 lần, request kia 409), TestIdempotencySameKeyDifferentPath (409) |
+| AC6 | TestHealth, TestReadyzFailsWhenDBDown (đóng pool → 503 problem+json, healthz vẫn 200) |
+| AC7 | httpx: TestWriteProblemShape, TestWriteErrorUnknownIs500NoLeak, TestRecoverer; server: problemCode() kiểm Content-Type + code ở mọi nhánh lỗi; mới: TestProblemJSONOnAllErrorBranches (404, JSON hỏng 422, validation, 401 login/me/logout) |
+| AC8 | TestSeedOwner (mật khẩu ngắn bị từ chối, tạo lần 1, lần 2 không đổi, login được). Phần đọc biến môi trường trong `cmd/symaishop/main.go` không có test tự động (chỉ code đã chạy tay); config_test cover phần validate. |
+
+File test mới: `backend/internal/platform/server/extra_test.go` (5 test). Không sửa code sản phẩm.
+
+**Bug / lưu ý (không chặn):**
+1. (minor, tài liệu) JSON body hỏng trả 422 VALIDATION_ERROR (openapi không có 400) — đúng ý thiết kế, chỉ ghi nhận.
+2. (minor) Cover riêng package `auth` chỉ 27.8%, `db` 47.1%; cần `-coverpkg` để có số gộp chính thức. Chưa test tự động CLI `seed-owner` qua biến môi trường (main.go).
+3. (observation) Access token không bị thu hồi sau logout tối đa 15 phút (theo ADR-7, đã ghi trong Code notes); không phải lỗi.
+4. Test integration chậm (~5-30s mỗi test do tạo DB + migrate qua Docker) — chấp nhận được.
+Không tái hiện được bug nào ở code sản phẩm. **Kết luận: đạt → IN_REVIEW.**
+
+## Review (review, 2026-12-06)
+**Kết luận: APPROVED** (không blocker/major). Đã đọc auth/{service,jwt,handler,middleware}.go, idempotency.go, server.go, main.go, httpx/middleware.go, migrations 0001/0002 + extra_test.go; đối chiếu schema.sql v0.3 (sessions, idempotency_keys khớp). Không chạy lại test (dựa Test report, đầy đủ AC1-AC8).
+
+Checklist: (1) không có TX nghiệp vụ trong task này, N/A. (2) tiền: chưa có. (3) idempotency: claim nguyên tử INSERT ON CONFLICT, hash method+path+body, 409/422 đúng; đạt. (4) SQL toàn bộ tham số hóa; RBAC 401/403 đúng; JWT chỉ HS256 (WithValidMethods), bắt buộc exp, secret >= 32; refresh so sánh ConstantTimeCompare trên sha256, DB chỉ lưu hash, secret 32 byte crypto/rand; bcrypt cost 12 + dummy hash chống timing; cookie HttpOnly, SameSite=Strict, Path /v1/auth, Secure mặc định true. (5) log: AccessLog không ghi body/header; đạt. (7) migration chạy lại an toàn qua goose. (8) p95: chưa đo (chưa có endpoint POS), N/A.
+
+Finding (đều không chặn):
+- minor | auth/service.go:108 + server.go:53 | Chưa có rate limit/khóa tạm login (openapi có 429) -> brute force. Đề xuất task riêng trước khi go-live W1/W2.
+- minor | server.go:32 | middleware.RealIP tin X-Forwarded-For từ mọi nguồn; IP lưu sessions và rate limit sau này có thể bị giả. Chỉ bật khi đứng sau Caddy/Cloudflare hoặc lọc trusted proxy.
+- minor | auth/service.go:142-169 | Refresh không xoay token, không phát hiện reuse; access token vẫn dùng được tối đa 15 phút sau logout/khóa user (ADR-7, đã chấp nhận). Cân nhắc xoay refresh ở sprint sau.
+- minor | idempotency.go:80,152 | Key không gắn user: scope+key dùng chung, user khác dùng lại cùng UUID + cùng body sẽ nhận response của người khác. Khi gắn vào order/payment nên đưa user_id vào scope hoặc hash. Claim >60s bị chiếm lại có thể chạy handler 2 lần nếu handler chậm: module tiền vẫn cần unique constraint nghiệp vụ (code đã ghi chú).
+- minor | auth/service.go:81 | Không giới hạn độ dài password (bcrypt cắt 72 byte); body đã bị MaxBodyBytes nên rủi ro thấp. Nên validate tối đa 72 byte.
+- minor (tài liệu) | phiếu dòng 2 ghi Spec version v0.2, thực tế migration theo v0.3; cập nhật.
+- Spec issue 1-3 của code: chuyển plan (thêm INTERNAL_ERROR/METHOD_NOT_ALLOWED vào enum Problem.code; xác nhận claim idempotency ngoài TX; thêm schema body cho /auth/refresh).
+
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
 - 2026-12-06 code → IN_TEST (spec schema v0.3: migration tách 0001/0002)
+- 2026-12-06 test → IN_REVIEW (AC1–AC8 có test, toàn bộ PASS, 0 skip)
+- 2026-12-06 review → DONE (APPROVED, chờ chủ dự án merge)

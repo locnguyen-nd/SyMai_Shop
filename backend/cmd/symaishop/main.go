@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/symaishop/symaishop/internal/catalog"
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/config"
 	"github.com/symaishop/symaishop/internal/platform/db"
@@ -138,6 +139,25 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 				} else if n > 0 {
 					log.Info("idempotency purged", "rows", n)
 				}
+			}
+		}
+	}()
+
+	go func() { // B-24: làm mới product_stats (bán chạy 30 ngày) mỗi 15 phút, chạy ngay lúc khởi động
+		refresh := func() {
+			if _, err := catalog.RefreshProductStats(ctx, pool); err != nil && ctx.Err() == nil {
+				log.Warn("product_stats refresh failed", "err", err)
+			}
+		}
+		refresh()
+		t := time.NewTicker(15 * time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				refresh()
 			}
 		}
 	}()

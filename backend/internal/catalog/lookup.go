@@ -85,6 +85,7 @@ SELECT u.id, p.id, p.name, u.name, u.factor, u.price,
        p.images->0->>'key'
 FROM products p
 JOIN product_units u ON u.product_id = p.id
+LEFT JOIN product_stats st ON st.product_id = p.id
 LEFT JOIN LATERAL (
     SELECT sum(qty_on_hand - qty_reserved) AS avail FROM product_stock WHERE product_id = p.id
 ) ps ON true
@@ -95,28 +96,55 @@ LEFT JOIN LATERAL (
     ORDER BY b.expiry_date, b.received_at LIMIT 1
 ) ne ON true`
 
-// lookupOrder là chỗ mở rộng xếp hạng (vd. bán chạy B-24): thêm tiêu chí trước p.id.
-// q.n = chuỗi truy vấn đã chuẩn hóa (bỏ dấu, lowercase).
-const lookupOrder = `
-ORDER BY (strpos(p.search_text, q.n) > 0) DESC,
-         similarity(p.search_text, q.n) DESC,
-         p.id`
+// Giới hạn đầu vào tìm kiếm (B-03 review): chặn q dài làm regex/similarity tốn CPU.
+const (
+	maxQueryRunes = 40
+	searchTimeout = 2 * time.Second
+)
 
-// searchSQL: $1 = query thô. Chuẩn hóa + sinh token ngay trong SQL; mọi ký tự ngoài [a-z0-9]
-// bị loại nên regex luôn an toàn (không cần escape thêm). Token "mej" → \mm\w*e\w*j.
-var searchSQL = `
+// searchSQL: $1 = query thô (đã cắt ≤ 40 ký tự). Chuẩn hóa + sinh token ngay trong SQL; mọi ký tự
+// ngoài [a-z0-9] bị loại nên regex luôn an toàn. Token "mej" → \mm\w*e\w*j; tối đa 5 token.
+//
+// Hai tầng: (1) cand chọn đúng 20 ứng viên theo xếp hạng — còn tồn (available > 0) → khớp nguyên cụm →
+// bán chạy 30 ngày (product_stats.qty_30d) → similarity → id; chỉ cần tổng tồn (tra theo product_id);
+// (2) tầng ngoài mới LATERAL tìm lô FEFO gần nhất cho 20 dòng đó rồi giữ nguyên thứ tự xếp hạng.
+const searchSQL = `
 WITH q AS (SELECT btrim(f_unaccent($1::text)) AS n),
 tk AS (
     SELECT coalesce(array_agg('\m' || substr(t, 1, 1) || regexp_replace(substr(t, 2), '(.)', '\\w*\1', 'g')), '{}'::text[]) AS a
-    FROM q, regexp_split_to_table(regexp_replace(q.n, '[^a-z0-9]+', ' ', 'g'), ' ') AS t
-    WHERE t <> ''
-)` + lookupSelectQ + `
-WHERE cardinality(tk.a) > 0 AND p.is_active AND u.is_base AND u.is_sellable
-  AND p.search_text ~ ALL (tk.a)` + lookupOrder + `
-LIMIT 20`
-
-// lookupSelectQ: như lookupSelect nhưng thêm q, tk vào FROM.
-var lookupSelectQ = strings.Replace(lookupSelect, "FROM products p", "FROM q, tk, products p", 1)
+    FROM (
+        SELECT t FROM q, regexp_split_to_table(regexp_replace(q.n, '[^a-z0-9]+', ' ', 'g'), ' ') AS t
+        WHERE t <> '' LIMIT 5
+    ) x
+),
+cand AS (
+    SELECT u.id AS uid, p.id AS pid, coalesce(ps.avail, 0)::int AS avail,
+           (coalesce(ps.avail, 0) > 0) AS in_stock,
+           (strpos(p.search_text, q.n) > 0) AS exact,
+           coalesce(st.qty_30d, 0) AS sold,
+           similarity(p.search_text, q.n) AS sim
+    FROM q, tk, products p
+    JOIN product_units u ON u.product_id = p.id
+    LEFT JOIN product_stats st ON st.product_id = p.id
+    LEFT JOIN LATERAL (
+        SELECT sum(qty_on_hand - qty_reserved) AS avail FROM product_stock WHERE product_id = p.id
+    ) ps ON true
+    WHERE cardinality(tk.a) > 0 AND p.is_active AND u.is_base AND u.is_sellable
+      AND p.search_text ~ ALL (tk.a)
+    ORDER BY in_stock DESC, exact DESC, sold DESC, sim DESC, p.id
+    LIMIT 20
+)
+SELECT u.id, p.id, p.name, u.name, u.factor, u.price, c.avail, ne.expiry_date, p.images->0->>'key'
+FROM cand c
+JOIN products p ON p.id = c.pid
+JOIN product_units u ON u.id = c.uid
+LEFT JOIN LATERAL (
+    SELECT b.expiry_date FROM stock_batches b
+    WHERE b.product_id = p.id AND b.qty_on_hand > 0 AND NOT b.is_blocked
+      AND b.expiry_date >= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+    ORDER BY b.expiry_date, b.received_at LIMIT 1
+) ne ON true
+ORDER BY c.in_stock DESC, c.exact DESC, c.sold DESC, c.sim DESC, p.id`
 
 const barcodeSQL = lookupSelect + `
 JOIN barcodes b ON b.unit_id = u.id
@@ -150,6 +178,11 @@ func (s *LookupStore) scan(rows pgx.Rows) ([]SellableUnit, error) {
 
 // Search tìm theo tên/SKU không dấu, tối đa 20 kết quả.
 func (s *LookupStore) Search(ctx context.Context, q string) ([]SellableUnit, error) {
+	if r := []rune(q); len(r) > maxQueryRunes {
+		q = string(r[:maxQueryRunes])
+	}
+	ctx, cancel := context.WithTimeout(ctx, searchTimeout) // server hủy truy vấn khi quá hạn
+	defer cancel()
 	rows, err := s.pool.Query(ctx, searchSQL, q)
 	if err != nil {
 		return nil, err

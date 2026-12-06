@@ -507,7 +507,16 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 			fmt.Sprintf("approval_token required for actions: %s", strings.Join(missing, ", ")))
 		meta := map[string]any{"actions": missing}
 		if len(below) > 0 {
-			meta["lines"] = below
+			// Giá vốn chỉ lộ cho OWNER (STAFF không được thấy unit_cost).
+			if p.Role == auth.RoleOwner {
+				meta["lines"] = below
+			} else {
+				pub := make([]map[string]any, len(below))
+				for i, v := range below {
+					pub[i] = map[string]any{"item_index": v.Index, "unit_id": v.UnitID, "unit_price": v.UnitPrice}
+				}
+				meta["lines"] = pub
+			}
 		}
 		if disc.need {
 			meta["max_discount_pct"] = disc.maxPct

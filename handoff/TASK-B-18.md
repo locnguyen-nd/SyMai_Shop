@@ -1,5 +1,5 @@
 # TASK-B-18: Roles OWNER/STAFF + PIN + thiết bị tin cậy
-Status: IN_REVIEW | Owner: code | Sprint: W2 | Spec version: v0.5
+Status: IN_TEST | Owner: code | Sprint: W2 | Spec version: v0.5
 
 ## Mục tiêu
 Theo business-requirements.md: O-05, O-09, O-16, O-17 và bảng quyền ở mục 2; docs/03-database/schema.sql (tìm bảng thiết bị tin cậy/pin/ settings mới của v0.5) và openapi.yaml (/auth/pin, /auth/devices, /auth/verify-pin, /me/preferences, /me/home). Chỉ đọc các phần đó.
@@ -29,6 +29,8 @@ Integration Postgres thật AC1–AC7; chạy test các package bị đổi role
 - TẠM: auth/jwt.go giữ bí danh RoleManager/RoleCashier/RoleWarehouse (= OWNER/STAFF) chỉ để catalog/lookup_test.go của B-03 biên dịch; xóa sau khi B-03 đổi tên role.
 - Test cũ: đổi tên role; bỏ các assertion "WAREHOUSE/CASHIER bị 403" không còn đúng theo ma trận mới (customer, order, inventory receipts/adjustments). internal/platform/db/db_test.go (đếm "2 migrations") không thuộc phạm vi, chưa chạy.
 - Test mới: internal/platform/auth/b18_test.go (AC1, AC2+3, AC4, AC5, AC7) + auth_test.go (role cũ bị từ chối).
+- Sửa theo review: 403 BELOW_COST chỉ kèm `unit_cost` trong meta.lines khi role OWNER; STAFF chỉ thấy item_index/unit_id/unit_price (order/service.go). Test b20_test.go cập nhật: STAFF không thấy khóa unit_cost và không thấy giá trị vốn.
+
 ## Test report
 Lệnh: docker run --rm -v "D:/SyMaiShop/backend:/src" -v gomod:/go/pkg/mod -w /src -e TEST_DATABASE_URL=... golang:1.23-alpine go test -count=1 -timeout 60m -cover ./... (toàn repo, Postgres 16 thật; lần 1 lỗi hạ tầng Docker "could not import math/bits", chạy lại lần 2 xanh toàn bộ).
 Kết quả: PASS. platform/auth coverage 73.4% (package không thuộc nhóm bắt buộc ≥80%), order 89.7%.
@@ -36,7 +38,14 @@ Map AC -> test: AC1 `TestAC1_MigrationMapsRoles` (b18_test.go; map role, enum, c
 Test bổ sung (còn thiếu): `backend/internal/order/b18_discount_test.go` `TestB18_StaffMaxDiscountFromSettings` - users.max_discount_pct=0 dùng settings.staff_max_discount_pct: 5% qua, 6% 403 APPROVAL_REQUIRED (kho không đổi); nâng setting=10 -> 6% qua, 11% 403; hạn mức riêng >0 ưu tiên hơn setting. PASS.
 Ghi nhận: bí danh RoleManager/RoleCashier/RoleWarehouse trong auth/jwt.go còn tồn tại (code notes "TẠM"), cần xóa sau B-03 (review lưu ý). Không bug.
 ## Review
+Kết luận: CHANGES_REQUESTED (1 major). Điểm đạt: PIN bcrypt cost 12, không log PIN; device_token 256-bit chỉ lưu sha256, trả 1 lần, thu hồi có hiệu lực; /auth/pin chỉ STAFF; verify-pin chỉ so với PIN OWNER, đếm/khóa trên người gọi, khóa trong TX FOR UPDATE; STAFF tự đổi PIN cần mật khẩu, không đặt PIN người khác; migration 0140 chỉ chạy khi còn nhãn cũ (chạy lại an toàn), 0141 ON CONFLICT; settings chỉ OWNER, có khoảng hợp lệ, audit_logs cùng TX.
+- [major] backend/internal/order/service.go:505-516 (meta["lines"] = below, struct belowCostLine service.go:105-110 có `unit_cost`): lỗi 403 APPROVAL_REQUIRED của đơn bán dưới vốn trả giá vốn lô (unit_cost) cho chính STAFF gọi API. Vi phạm AC5 "ẩn unit_cost với STAFF ở mọi endpoint". Đề xuất: bỏ trường unit_cost khỏi meta (chỉ trả item_index/unit_id/unit_price) hoặc chỉ đưa khi Principal.Role==OWNER; thêm test STAFF không thấy unit_cost trong body 403. (Các endpoint khác đã kiểm: inventory batches/alerts dùng canSeeCost; receipt/adjustment chỉ echo giá do chính người gọi nhập; adjustment complete chỉ OWNER.)
+- [spec] plan cần bổ sung openapi: GET /settings, PUT /settings/{key}, mã LOCKED + meta.locked_until (đã nêu trong Code notes).
+Lưu ý (minor, không chặn): bí danh RoleManager/RoleCashier/RoleWarehouse trong auth/jwt.go phải xóa khi B-03 xong; PIN OWNER 4 số chỉ bị giới hạn theo tài khoản người gọi nên nhiều tài khoản STAFF có thể đoán song song, cân nhắc đếm thêm theo device/IP.
+
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
 - 2026-12-06 code → IN_TEST
 - 2026-12-06 test → IN_REVIEW
+- 2026-12-06 review → CHANGES_REQUESTED (unit_cost lộ trong 403 below-cost)
+- 2026-12-06 code → IN_TEST (review fix: ẩn unit_cost với STAFF)

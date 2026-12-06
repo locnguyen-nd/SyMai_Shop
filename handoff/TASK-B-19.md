@@ -1,5 +1,5 @@
 # TASK-B-19: Chốt ca và đối soát két (BE)
-Status: IN_REVIEW | Owner: code | Sprint: W2 | Spec version: v0.5
+Status: IN_TEST | Owner: code | Sprint: W2 | Spec version: v0.5
 
 ## Mục tiêu
 Mở/đóng ca, expected_cash, chênh lệch + lý do, nhập theo mệnh giá, chi/thu tiền mặt trong ca (cash_entries), báo cáo ca. Chỉ đọc: BR-19 và O-01 trong docs/01-requirements/business-requirements.md; bảng shifts/cash_entries (và cột generated variance) trong docs/03-database/schema.sql; path /pos/shifts/*, /cash-entries* trong docs/04-api/openapi.yaml. Hợp nhất B-09 (đã gồm trong phiếu này).
@@ -26,13 +26,21 @@ Integration Postgres thật AC1–AC7, gồm đóng ca đồng thời 2 request.
 - closing_cash có thể bỏ nếu có cash_count (server tính tổng); có cả hai mà lệch → 422. Mệnh giá hợp lệ 500k…1k. Outbox `shift.closed` 2 dòng (zalo_bot, sse), payload không chứa PII.
 - order/service.go: chỉ thêm `FOR SHARE` vào truy vấn ca mở (gắn shift_id đã có từ B-05) để đóng ca (FOR UPDATE) chờ đơn đang tạo xong, expected_cash không sót thanh toán. gofmt -w cũng đã chạy trên vài file order/server (chỉ định dạng).
 - Báo cáo: revenue_by_method = Σ payments theo phương thức (hoàn trừ vào), order_count = đơn khác CANCELLED gắn ca.
+- Sửa theo review: thu nợ (customer.PayDebt) lấy ca mở bằng `... FOR SHARE` như order/service.go. Test `TestPayDebtVsShiftClose` (customer/shift_race_test.go): 20 vòng thu nợ TM đồng thời đóng ca, payment gắn ca phải nằm trong expected_cash.
+
 ## Test report
 Lệnh: docker run --rm -v "D:/SyMaiShop/backend:/src" -v gomod:/go/pkg/mod -w /src -e TEST_DATABASE_URL=... golang:1.23-alpine go test -count=1 -timeout 60m -cover ./... (toàn repo, Postgres 16 thật; lần 1 lỗi hạ tầng Docker "could not import math/bits", chạy lại lần 2 xanh toàn bộ).
 Kết quả: PASS. shift coverage 77.5%.
 Map AC -> test (backend/internal/shift/shift_test.go `TestShift`): AC1 `AC1 one open shift per user` (409 SHIFT_OPEN, mở lại sau đóng); AC2 `AC2 expected_cash and AC5 cash entries` (500k + 300k - 50k hoàn + IN 20k - OUT 120k - 5k = 645.000; BANK/DEBT không tính; idempotent replay không ghi 2 lần); AC3 `AC3/AC4/AC6 close` + `AC3 variance with reason and AC6 report` (lệch thiếu lý do 422, có lý do diff/variance đúng, đóng lại 409); AC4 cùng subtest (sai tổng mệnh giá 422, mệnh giá lạ 422) + `TestCountTotal`; AC5 (OUT thiếu lý do/sai hướng/amount 0 -> 422, ghi vào ca đóng 409 NO_OPEN_SHIFT); AC6 (revenue_by_method, order_count loại CANCELLED, outbox shift.closed 2 kênh zalo_bot/sse); AC7 `AC7 authz`. Đóng ca đồng thời 2 request: đúng 1x200 + 1x409, outbox đúng 2 dòng.
 Không thêm test; không bug.
 ## Review
+Kết luận: CHANGES_REQUESTED (1 major). Điểm đạt: expected_cash = opening + Σ payments CASH (hoàn là số âm) + IN − OUT cash_entries CASH POSTED, đúng BR-19 (service.go:98-106, 242), variance sinh cột DB; đóng ca khóa `shifts FOR UPDATE`, kiểm owner rồi closed_at, test đồng thời 2 request đạt; unique index 1 ca mở/user; order dùng FOR SHARE ca nên đóng ca chờ đơn đang tạo; cash entry khóa ca FOR UPDATE; STAFF chỉ xem ca/phiếu của mình, OWNER xem tất cả (Report/List/ListEntries); outbox cùng TX; migration 0150 idempotent.
+- [major] backend/internal/customer/service.go:449-452 (thu nợ khách): lấy ca mở bằng SELECT thường, không FOR SHARE, trong khi INSERT payments (CASH) gắn shift_id ở :460-463. Nếu đóng ca commit giữa hai bước, payment gắn vào ca đã đóng và không vào expected_cash (két lệch tiền, vi phạm AC5 "không ghi vào ca đã đóng"). Đề xuất: thêm `FOR SHARE` vào truy vấn ca ở :451 (như order/service.go:423) và test đồng thời thu nợ tiền mặt vs đóng ca.
+Lưu ý (minor): plan thống nhất /cash/entries vs /cash-entries trong openapi.
+
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
 - 2026-12-06 code → IN_TEST
 - 2026-12-06 test → IN_REVIEW
+- 2026-12-06 review → CHANGES_REQUESTED (thu nợ chưa FOR SHARE ca)
+- 2026-12-06 code → IN_TEST (review fix: FOR SHARE ca khi thu nợ)

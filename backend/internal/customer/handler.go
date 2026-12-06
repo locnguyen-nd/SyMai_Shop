@@ -21,6 +21,8 @@ func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.
 		c.Use(auth.Authenticate(tm), auth.RequireRole(auth.RoleOwner, auth.RoleStaff))
 		c.Get("/", httpx.Handle(h.List))
 		c.Post("/", httpx.Handle(h.Create))
+		c.Get("/lookup", httpx.Handle(h.Lookup))
+		c.Get("/{id}/history", httpx.Handle(h.History))
 		c.Get("/{id}/debt", httpx.Handle(h.Debt))
 		c.With(idem.Middleware("payment")).Post("/{id}/debt-payments", httpx.Handle(h.PayDebt))
 	})

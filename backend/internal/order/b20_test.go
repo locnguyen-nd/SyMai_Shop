@@ -48,8 +48,14 @@ func TestB20_BelowCostAndApprovals(t *testing.T) {
 			t.Fatalf("actions %v", got)
 		}
 		lines, _ := m["meta"].(map[string]any)["lines"].([]any)
-		if len(lines) != 1 || num(lines[0].(map[string]any), "unit_price") != 25000 || num(lines[0].(map[string]any), "unit_cost") != 30000 {
+		if len(lines) != 1 || num(lines[0].(map[string]any), "unit_price") != 25000 {
 			t.Fatalf("lines meta %v", lines)
+		}
+		if _, leak := lines[0].(map[string]any)["unit_cost"]; leak { // STAFF không được thấy giá vốn
+			t.Fatalf("unit_cost leaked to STAFF: %v", lines)
+		}
+		if strings.Contains(fmt.Sprint(m), "30000") {
+			t.Fatalf("cost value leaked: %v", m)
 		}
 		if e.qty(b) != 50 || e.q1(`SELECT count(*) FROM orders`) != 0 || e.q1(`SELECT count(*) FROM order_items`) != 0 ||
 			e.q1(`SELECT count(*) FROM audit_logs`) != 0 {
@@ -167,7 +173,7 @@ func TestB20_BelowCostAndApprovals(t *testing.T) {
 			t.Fatalf("thung below cost: %d %v", c, m)
 		}
 		lines, _ := m["meta"].(map[string]any)["lines"].([]any)
-		if len(lines) != 1 || num(lines[0].(map[string]any), "unit_cost") != 150000 {
+		if _, leak := lines[0].(map[string]any)["unit_cost"]; len(lines) != 1 || leak {
 			t.Fatalf("thung meta %v", lines)
 		}
 		if e.qty(b) != 30 {

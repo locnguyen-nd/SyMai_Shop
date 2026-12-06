@@ -448,7 +448,7 @@ func (s *Service) PayDebt(ctx context.Context, p auth.Principal, customerID int6
 		}
 		var shiftID *int64
 		if err := tx.QueryRow(ctx,
-			`SELECT id FROM shifts WHERE user_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1`, p.UserID).Scan(&shiftID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			`SELECT id FROM shifts WHERE user_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR SHARE`, p.UserID).Scan(&shiftID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		var cashReceived, change *int64

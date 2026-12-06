@@ -1,5 +1,5 @@
 # TASK-B-03: Tìm kiếm không dấu /pos/lookup
-Status: PLANNED | Owner: code | Sprint: W1 | Spec version: v0.5
+Status: IN_TEST | Owner: code | Sprint: W1 | Spec version: v0.5
 
 ## Mục tiêu
 GET /pos/lookup?barcode= hoặc ?q= theo openapi (SellableUnit). Thuật toán: docs/03-database/database-design.md mục 3.2 (token regex subsequence từ đầu từ, ORDER theo khớp nguyên cụm rồi similarity). Quét barcode: PK lookup bảng barcodes. Trả available_base_qty = qty_on_hand − qty_reserved, nearest_expiry (lô FEFO đầu tiên còn hạn), image_url. Xếp hạng theo bán chạy (B-24) KHÔNG làm ở đây; để hàm sắp xếp dễ mở rộng.
@@ -19,7 +19,14 @@ backend/internal/catalog/lookup*.go (hoặc backend/internal/pos/lookup), 1 dòn
 Integration Postgres thật cho AC1–AC4, AC6; đo AC5.
 
 ## Code notes
+- File: `backend/internal/catalog/lookup.go` (handler + store + SQL), `lookup_test.go`; 1 dòng `catalog.MountLookup(...)` trong `platform/server/server.go`. Không migration.
+- Tìm `q`: chuẩn hóa + sinh token regex làm hoàn toàn trong SQL (`f_unaccent`, loại mọi ký tự ngoài `[a-z0-9]` nên regex luôn an toàn, không dựng regex từ input thô). `"mej 0"` → `{\mm\w*e\w*j, \m0}`. Chỉ trả đơn vị gốc (`is_base`) của sản phẩm `is_active` và đơn vị `is_sellable`, LIMIT 20. Xếp hạng nằm ở hằng `lookupOrder` (khớp nguyên cụm, similarity, p.id) để B-24 thêm tiêu chí bán chạy.
+- `barcode`: PK lookup `barcodes` → đúng unit (Thùng giữ unit_id/price/factor Thùng); không có/ngưng bán → 404 NOT_FOUND.
+- `available_base_qty` = sum(qty_on_hand − qty_reserved) từ `product_stock`; `nearest_expiry` = lô FEFO đầu tiên chưa khóa, còn hàng, hạn >= hôm nay (Asia/Ho_Chi_Minh), dạng `YYYY-MM-DD`; `image_url` = R2_PUBLIC_BASE_URL + key ảnh đầu.
+- Hành vi chọn thêm (spec không nêu): thiếu cả `barcode` và `q` → 422; `q` có mặt nhưng rỗng/chỉ ký tự đặc biệt → 200 `items: []`.
+- Hiệu năng (AC5): trên Postgres docker dev (chậm: `count(*) ~ '^s'` trên 5k dòng đã mất ~35ms) đo p95 ≈ 346ms; seq-scan regex ~80–120ms + similarity trên tập khớp. Test chỉ assert khi BENCH_STRICT=1, cần đo lại trên VPS thật; nếu vẫn > 50ms: thêm lọc trigram `search_text % q` / giảm tập (xem database-design 3.2 cho > 20k SKU) hoặc truyền token từ Go để tận dụng regex cache. Ghi nhận rủi ro, chưa tối ưu thêm.
 ## Test report
 ## Review
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
+- 2026-12-06 code → IN_TEST

@@ -1,0 +1,26 @@
+# TASK-B-19: Chốt ca và đối soát két (BE)
+Status: PLANNED | Owner: code | Sprint: W2 | Spec version: v0.5
+
+## Mục tiêu
+Mở/đóng ca, expected_cash, chênh lệch + lý do, nhập theo mệnh giá, chi/thu tiền mặt trong ca (cash_entries), báo cáo ca. Chỉ đọc: BR-19 và O-01 trong docs/01-requirements/business-requirements.md; bảng shifts/cash_entries (và cột generated variance) trong docs/03-database/schema.sql; path /pos/shifts/*, /cash-entries* trong docs/04-api/openapi.yaml. Hợp nhất B-09 (đã gồm trong phiếu này).
+
+## Phạm vi file
+backend/internal/shift/** (hoặc payment/shift), 1 dòng route trong server.go; migration 0150–0159 nếu schema v0.5 chưa có đủ trong 0001/0002 (không sửa file cũ). Đơn POS (B-05) gắn shift_id của ca đang mở của người bán nếu có: chỉ thêm tối thiểu vào order/service.go, ghi Code notes.
+
+## Acceptance Criteria
+- AC1: Mỗi user chỉ 1 ca mở; mở ca khi đã có ca mở → 409.
+- AC2: expected_cash = opening_cash + Σ payments CASH của ca (trừ hoàn tiền) + cash_entries IN − OUT của ca (BR-19), có test số cụ thể.
+- AC3: Đóng ca: variance = closing_cash − expected_cash; variance ≠ 0 bắt buộc variance_reason (422 nếu thiếu); ca đã đóng không sửa được (409).
+- AC4: Nhập theo mệnh giá (các tờ 500k…1k) → tổng closing_cash tính ở server, sai tổng → 422.
+- AC5: Chi tiền mặt trong ca (cash_entries OUT có lý do) trừ đúng; không ghi vào ca đã đóng.
+- AC6: Báo cáo ca (JSON): doanh thu theo phương thức, số đơn, chênh lệch; ghi outbox event shift.closed (kênh zalo_bot/sse) trong cùng TX, không gọi HTTP ngoài.
+- AC7: STAFF chỉ thao tác ca của mình; OWNER xem mọi ca. (Nếu B-18 chưa xong dùng role hiện hành, ghi Code notes.)
+
+## Test bắt buộc
+Integration Postgres thật AC1–AC7, gồm đóng ca đồng thời 2 request.
+
+## Code notes
+## Test report
+## Review
+## Changelog trạng thái
+- 2026-12-06 plan → PLANNED

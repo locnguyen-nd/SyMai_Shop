@@ -1,0 +1,1151 @@
+openapi: 3.1.0
+info:
+  title: Sỹ Mai Shop API
+  version: 0.2.0
+  description: |
+    Spec v0.2 (2026-12-06) — agent plan. v0.2: thêm Marketing & nội dung (home, khuyến mãi, voucher, blog, trang tĩnh).
+    Quy ước:
+    - Base URL: https://api.symaishop.vn/v1
+    - Tiền: integer VND. Số lượng: integer theo đơn vị của unit_id trừ khi ghi base_qty.
+    - Thời gian: RFC3339 UTC.
+    - Lỗi: application/problem+json (RFC 9457) với field `code` máy đọc được.
+    - POST tạo đơn/thanh toán bắt buộc header Idempotency-Key (UUID v4), lưu 24h.
+    - Phân trang: cursor (`?cursor=&limit=`), trả `next_cursor`.
+    - Staff API: Bearer JWT (15 phút) + refresh cookie. Store API: công khai, có Turnstile.
+servers:
+  - url: https://api.symaishop.vn/v1
+  - url: http://localhost:8080/v1
+tags:
+  - name: auth
+  - name: catalog
+  - name: inventory
+  - name: pos
+  - name: orders
+  - name: customers
+  - name: payments
+  - name: reports
+  - name: store
+  - name: marketing
+  - name: webhooks
+  - name: realtime
+
+security:
+  - bearer: []
+
+paths:
+  /auth/login:
+    post:
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: OK, set cookie refresh_token (httpOnly, Secure, SameSite=Strict)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token: { type: string }
+                  expires_in: { type: integer, example: 900 }
+                  user: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /auth/refresh:
+    post:
+      tags: [auth]
+      security: []
+      responses:
+        '200': { description: Access token mới }
+        '401': { $ref: '#/components/responses/Problem' }
+  /auth/logout:
+    post:
+      tags: [auth]
+      responses:
+        '204': { description: Đã thu hồi session }
+  /auth/verify-pin:
+    post:
+      tags: [auth]
+      description: Quản lý nhập PIN để duyệt thao tác vượt quyền (giảm giá, vượt hạn mức nợ). Trả approval_token dùng 1 lần, TTL 2 phút.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pin, action]
+              properties:
+                pin: { type: string }
+                action: { type: string, enum: [DISCOUNT_OVER_LIMIT, DEBT_OVER_LIMIT, CANCEL_PAID_ORDER] }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  approval_token: { type: string }
+
+  # ---------------- Catalog ----------------
+  /products:
+    get:
+      tags: [catalog]
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: Tìm không dấu/viết tắt }
+        - { name: brand_id, in: query, schema: { type: integer } }
+        - { name: category_id, in: query, schema: { type: integer } }
+        - { name: is_active, in: query, schema: { type: boolean } }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Product' } }
+                  next_cursor: { type: [string, 'null'] }
+    post:
+      tags: [catalog]
+      description: Role OWNER/MANAGER. Tạo SP kèm đơn vị và mã vạch.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductInput' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Product' } } } }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /products/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [catalog]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Product' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+    put:
+      tags: [catalog]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductInput' }
+      responses:
+        '200': { description: OK }
+  /products/{id}/images/presign:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [catalog]
+      description: Trả presigned PUT URL R2 (TTL 5 phút). Client resize WebP 400 + 1200 rồi PUT trực tiếp.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content_type: { type: string, enum: [image/webp] }
+                sizes: { type: array, items: { type: integer, enum: [400, 1200] } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  uploads:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        size: { type: integer }
+                        key: { type: string }
+                        put_url: { type: string }
+  /pos/lookup:
+    get:
+      tags: [pos]
+      description: Quét mã vạch hoặc tìm nhanh. Mục tiêu p95 < 50ms.
+      parameters:
+        - { name: barcode, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string }, example: 'mej 0' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/SellableUnit' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  # ---------------- Inventory ----------------
+  /inventory/batches:
+    get:
+      tags: [inventory]
+      parameters:
+        - { name: product_id, in: query, schema: { type: integer } }
+        - { name: expiry_before, in: query, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Batch' } }
+  /inventory/alerts:
+    get:
+      tags: [inventory]
+      description: Dashboard — hàng dưới tồn tối thiểu + lô cận date (EXPIRED, LT_90, LT_180).
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  low_stock:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        product_id: { type: integer }
+                        name: { type: string }
+                        available_base_qty: { type: integer }
+                        min_stock: { type: integer }
+                  near_expiry:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/Batch'
+                        - type: object
+                          properties:
+                            bucket: { type: string, enum: [EXPIRED, LT_90, LT_180] }
+                            days_left: { type: integer }
+  /inventory/receipts:
+    post:
+      tags: [inventory]
+      description: Tạo phiếu nhập DRAFT. Role OWNER/MANAGER/WAREHOUSE.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoodsReceiptInput' }
+      responses:
+        '201': { description: Created }
+  /inventory/receipts/{id}/complete:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [inventory]
+      description: Hoàn tất phiếu nhập → tạo/cộng lô, ghi stock_movements. Idempotent.
+      responses:
+        '200': { description: OK }
+        '409': { $ref: '#/components/responses/Problem' }
+  /inventory/adjustments:
+    post:
+      tags: [inventory]
+      description: Kiểm kê/điều chỉnh theo lô. COMPLETE cần OWNER/MANAGER.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, reason, items]
+              properties:
+                kind: { type: string, enum: [STOCKTAKE, DAMAGE, EXPIRED, OPENING, OTHER] }
+                reason: { type: string }
+                items:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      batch_id: { type: [integer, 'null'] }
+                      product_id: { type: integer }
+                      batch_code: { type: string }
+                      expiry_date: { type: [string, 'null'], format: date }
+                      actual_qty: { type: integer, minimum: 0 }
+      responses:
+        '201': { description: Created }
+
+  # ---------------- POS ----------------
+  /pos/orders:
+    post:
+      tags: [pos]
+      description: |
+        Bán tại quầy. 1 transaction: validate giá → FEFO trừ kho → ghi đơn, thanh toán, công nợ → outbox.
+        Tổng payments (kể cả DEBT) phải = total. CASH cho phép cash_received > amount (tính tiền thừa).
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PosOrderInput' }
+            example:
+              customer_id: 152
+              items:
+                - { unit_id: 31, qty: 1 }
+                - { unit_id: 32, qty: 2, discount_amount: 10000 }
+              order_discount: 0
+              payments:
+                - { method: CASH, amount: 500000, cash_received: 500000 }
+                - { method: BANK_TRANSFER, amount: 530000 }
+              note: ''
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '403': { description: 'Vượt quyền giảm giá hoặc hạn mức nợ, cần approval_token', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { description: 'INSUFFICIENT_STOCK | PRICE_CHANGED | IDEMPOTENCY_CONFLICT', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { $ref: '#/components/responses/Problem' }
+  /pos/vietqr:
+    post:
+      tags: [pos, payments]
+      description: Sinh payload VietQR (EMVCo) động cho số tiền + nội dung = mã đơn. Dùng cho màn hình chờ CK trước khi chốt đơn.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, ref]
+              properties:
+                amount: { type: integer }
+                ref: { type: string, example: SM2612060012 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VietQR' }
+  /pos/shifts/open:
+    post:
+      tags: [pos]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { opening_cash: { type: integer } } }
+      responses:
+        '201': { description: Created }
+  /pos/shifts/{id}/close:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [pos]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { closing_cash: { type: integer }, note: { type: string } } }
+      responses:
+        '200':
+          description: Trả expected_cash, chênh lệch
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  expected_cash: { type: integer }
+                  closing_cash: { type: integer }
+                  diff: { type: integer }
+
+  # ---------------- Orders (staff) ----------------
+  /orders:
+    get:
+      tags: [orders]
+      parameters:
+        - { name: channel, in: query, schema: { type: string, enum: [POS, WEB] } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/OrderStatus' } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: q, in: query, schema: { type: string }, description: Mã đơn / SĐT / tên }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Order' } }
+                  next_cursor: { type: [string, 'null'] }
+  /orders/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [orders]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+  /orders/{id}/transition:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [orders]
+      description: |
+        State machine đơn WEB:
+        NEW→CONFIRMED|CANCELLED; CONFIRMED→PACKING (trừ kho FEFO, giải phóng reservation)|CANCELLED;
+        PACKING→SHIPPING|READY_PICKUP; SHIPPING|READY_PICKUP→COMPLETED.
+        Transition sai → 409 INVALID_TRANSITION. Dùng `If-Match: <updated_at>` chống ghi đè.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to]
+              properties:
+                to: { $ref: '#/components/schemas/OrderStatus' }
+                shipping_fee: { type: integer }
+                note: { type: string }
+                notify_customer: { type: boolean, default: true }
+      responses:
+        '200': { description: OK }
+        '409': { $ref: '#/components/responses/Problem' }
+  /orders/{id}/returns:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [orders]
+      description: Trả hàng một phần/toàn bộ. Hoàn kho đúng lô (order_item_batches), hoàn tiền hoặc giảm nợ.
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                items:
+                  type: array
+                  items: { type: object, properties: { order_item_id: { type: integer }, qty: { type: integer } } }
+                refund_method: { type: string, enum: [CASH, BANK_TRANSFER, DEBT] }
+                reason: { type: string }
+      responses:
+        '201': { description: Created }
+
+  # ---------------- Customers & Debt ----------------
+  /customers:
+    get:
+      tags: [customers]
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: has_debt, in: query, schema: { type: boolean } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Customer' } }
+    post:
+      tags: [customers]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomerInput' }
+      responses:
+        '201': { description: Created }
+        '409': { description: PHONE_EXISTS }
+  /customers/{id}/debt:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [customers]
+      responses:
+        '200':
+          description: Số dư + ledger
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  balance: { type: integer }
+                  debt_limit: { type: integer }
+                  entries:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        type: { type: string, enum: [OPENING, SALE_ON_CREDIT, PAYMENT, RETURN, ADJUST] }
+                        amount: { type: integer }
+                        order_code: { type: [string, 'null'] }
+                        created_at: { type: string, format: date-time }
+  /customers/{id}/debt-payments:
+    parameters: [ { $ref: '#/components/parameters/Id' }, { $ref: '#/components/parameters/IdempotencyKey' } ]
+    post:
+      tags: [customers, payments]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, amount]
+              properties:
+                method: { type: string, enum: [CASH, BANK_TRANSFER] }
+                amount: { type: integer, minimum: 1 }
+                note: { type: string }
+      responses:
+        '201': { description: Created }
+        '422': { description: AMOUNT_EXCEEDS_DEBT }
+
+  # ---------------- Reports ----------------
+  /reports/sales:
+    get:
+      tags: [reports]
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+        - { name: group_by, in: query, schema: { type: string, enum: [day, channel, method, product] } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: { type: string }
+                        orders: { type: integer }
+                        revenue: { type: integer }
+                        cogs: { type: integer }
+                        gross_profit: { type: integer }
+
+  # ---------------- Storefront (public) ----------------
+  /store/catalog:
+    get:
+      tags: [store]
+      security: []
+      description: Cache Cloudflare s-maxage=60. Không trả số tồn, chỉ in_stock.
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: brand, in: query, schema: { type: string }, description: 'slug, nhiều giá trị cách dấu phẩy' }
+        - { name: category, in: query, schema: { type: string } }
+        - { name: age, in: query, schema: { type: string, enum: [0_6M, 6_12M, 1_3Y, 3Y_PLUS] } }
+        - { name: size, in: query, schema: { type: string } }
+        - { name: price_min, in: query, schema: { type: integer } }
+        - { name: price_max, in: query, schema: { type: integer } }
+        - { name: sort, in: query, schema: { type: string, enum: [popular, price_asc, price_desc, newest] } }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/StoreProduct' } }
+                  facets:
+                    type: object
+                    properties:
+                      brands: { type: array, items: { type: object, properties: { slug: { type: string }, name: { type: string }, count: { type: integer } } } }
+                      sizes: { type: array, items: { type: string } }
+                  next_cursor: { type: [string, 'null'] }
+  /store/products/{slug}:
+    get:
+      tags: [store]
+      security: []
+      parameters: [ { name: slug, in: path, required: true, schema: { type: string } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/StoreProduct' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+  /store/orders:
+    post:
+      tags: [store]
+      security: []
+      description: |
+        Checkout 1 bước. Verify Turnstile; rate limit 5 đơn/giờ/SĐT, 20/giờ/IP.
+        Giá tính lại ở server (bỏ qua giá client). Tạo reservation 24h. Ghi outbox order.created.
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StoreOrderInput' }
+            example:
+              turnstile_token: '0.xxx'
+              name: 'Nguyễn Thị Lan'
+              phone: '0912345678'
+              fulfillment: DELIVERY
+              address: '12 Lê Lợi, P.1, TP. Vinh'
+              payment_method: BANK_TRANSFER
+              items: [ { unit_id: 31, qty: 2 } ]
+              note: 'Giao giờ hành chính'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string, example: SM2612060013 }
+                  total: { type: integer }
+                  status: { type: string, example: NEW }
+                  vietqr: { oneOf: [ { $ref: '#/components/schemas/VietQR' }, { type: 'null' } ] }
+                  zalo_link: { type: string, example: 'https://zalo.me/<oa_id>' }
+                  messenger_link: { type: string, example: 'https://m.me/<page>?ref=order_SM2612060013' }
+        '409': { description: OUT_OF_STOCK (kèm danh sách unit_id thiếu) }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /store/orders/lookup:
+    get:
+      tags: [store]
+      security: []
+      parameters:
+        - { name: code, in: query, required: true, schema: { type: string } }
+        - { name: phone_last4, in: query, required: true, schema: { type: string, pattern: '^[0-9]{4}$' } }
+      responses:
+        '200': { description: Trạng thái + dòng hàng (ẩn địa chỉ đầy đủ) }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /store/home:
+    get:
+      tags: [store, marketing]
+      security: []
+      description: Dữ liệu trang chủ trong 1 request (banner, flash sale đang chạy, combo, bán chạy, bài viết mới). Cache s-maxage=60.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hero_banners: { type: array, items: { $ref: '#/components/schemas/Banner' } }
+                  flash_sale: { oneOf: [ { $ref: '#/components/schemas/Promotion' }, { type: 'null' } ] }
+                  combos: { type: array, items: { $ref: '#/components/schemas/StoreProduct' } }
+                  best_sellers: { type: array, items: { $ref: '#/components/schemas/StoreProduct' } }
+                  latest_posts: { type: array, items: { $ref: '#/components/schemas/PostSummary' } }
+  /store/promotions:
+    get:
+      tags: [store, marketing]
+      security: []
+      parameters:
+        - { name: type, in: query, schema: { type: string, enum: [ITEM_PRICE, FLASH_SALE, GIFT, BUNDLE] } }
+      responses:
+        '200':
+          description: Chương trình đang chạy + voucher công khai
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  promotions: { type: array, items: { $ref: '#/components/schemas/Promotion' } }
+                  vouchers: { type: array, items: { $ref: '#/components/schemas/VoucherPublic' } }
+  /store/promotions/{slug}:
+    get:
+      tags: [store, marketing]
+      security: []
+      parameters: [ { name: slug, in: path, required: true, schema: { type: string } } ]
+      responses:
+        '200': { description: Chi tiết + sản phẩm áp dụng, content: { application/json: { schema: { $ref: '#/components/schemas/Promotion' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+  /store/vouchers/validate:
+    post:
+      tags: [store, marketing]
+      security: []
+      description: Kiểm tra mã trước khi đặt (không giữ lượt). Lượt chỉ bị trừ trong TX tạo đơn.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, phone, items]
+              properties:
+                code: { type: string }
+                phone: { type: string }
+                items: { type: array, items: { type: object, properties: { unit_id: { type: integer }, qty: { type: integer } } } }
+      responses:
+        '200':
+          description: Hợp lệ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  discount: { type: integer }
+                  free_shipping: { type: boolean }
+        '422': { description: 'VOUCHER_INVALID | VOUCHER_EXPIRED | VOUCHER_MIN_ORDER | VOUCHER_USED_UP | VOUCHER_PHONE_LIMIT' }
+  /store/posts:
+    get:
+      tags: [store, marketing]
+      security: []
+      parameters:
+        - { name: category, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: age, in: query, schema: { type: string } }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/PostSummary' } }
+                  next_cursor: { type: [string, 'null'] }
+  /store/posts/{slug}:
+    get:
+      tags: [store, marketing]
+      security: []
+      parameters: [ { name: slug, in: path, required: true, schema: { type: string } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Post' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+  /store/pages/{slug}:
+    get:
+      tags: [store, marketing]
+      security: []
+      parameters: [ { name: slug, in: path, required: true, schema: { type: string, example: gioi-thieu } } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { slug: { type: string }, title: { type: string }, html: { type: string }, updated_at: { type: string, format: date-time } } }
+  /admin/banners:
+    get: { tags: [marketing], responses: { '200': { description: Danh sách banner } } }
+    post:
+      tags: [marketing]
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/Banner' } } } }
+      responses: { '201': { description: Created } }
+  /admin/promotions:
+    get: { tags: [marketing], responses: { '200': { description: Danh sách } } }
+    post:
+      tags: [marketing]
+      description: Role OWNER/MANAGER. Tạo chương trình + danh sách promotion_items.
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/Promotion' } } } }
+      responses: { '201': { description: Created }, '409': { description: 'Trùng thời gian với KM cùng unit cùng priority' } }
+  /admin/vouchers:
+    get: { tags: [marketing], responses: { '200': { description: Danh sách + số lượt đã dùng } } }
+    post:
+      tags: [marketing]
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/VoucherPublic' } } } }
+      responses: { '201': { description: Created }, '409': { description: CODE_EXISTS } }
+  /admin/posts:
+    get: { tags: [marketing], responses: { '200': { description: Danh sách bài (mọi trạng thái) } } }
+    post:
+      tags: [marketing]
+      description: Tạo/sửa bài Markdown. Khi PUBLISHED → outbox `site.rebuild` gọi Cloudflare Pages deploy hook (debounce 2 phút).
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/Post' } } } }
+      responses: { '201': { description: Created } }
+  /admin/pages/{slug}:
+    put:
+      tags: [marketing]
+      parameters: [ { name: slug, in: path, required: true, schema: { type: string } } ]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { title: { type: string }, body_md: { type: string } } } } } }
+      responses: { '200': { description: OK } }
+
+  # ---------------- Webhooks ----------------
+  /webhooks/bank/{provider}:
+    post:
+      tags: [webhooks]
+      security: []
+      description: SePay/Casso. Xác thực header API key/HMAC. Idempotent theo (provider, txn_id). Luôn trả 200 nhanh.
+      parameters: [ { name: provider, in: path, required: true, schema: { type: string, enum: [sepay, casso] } } ]
+      responses:
+        '200': { description: OK }
+        '401': { description: Sai chữ ký }
+  /webhooks/messenger:
+    get:
+      tags: [webhooks]
+      security: []
+      description: Verify token (hub.challenge).
+      responses: { '200': { description: OK } }
+    post:
+      tags: [webhooks]
+      security: []
+      description: Nhận message/postback (ref=order_xxx) → lưu messenger_psid cho customer, nút "Xác nhận đơn" của chủ shop. Verify X-Hub-Signature-256.
+      responses: { '200': { description: OK } }
+  /webhooks/zalo:
+    post:
+      tags: [webhooks]
+      security: []
+      description: Sự kiện OA (follow, user_send_text) → lưu zalo_user_id; verify X-ZEvent-Signature.
+      responses: { '200': { description: OK } }
+
+  # ---------------- Realtime ----------------
+  /events/stream:
+    get:
+      tags: [realtime]
+      description: |
+        SSE cho POS/Admin. Auth bằng access_token query param ngắn hạn (ticket 60s) do EventSource không gửi header.
+        Event: order.created, order.updated, payment.received, stock.alert. Heartbeat comment mỗi 25s.
+      parameters: [ { name: ticket, in: query, required: true, schema: { type: string } } ]
+      responses:
+        '200': { description: text/event-stream }
+
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: integer } }
+    Cursor: { name: cursor, in: query, schema: { type: string } }
+    Limit: { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+    IdempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Problem:
+      description: Lỗi
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, example: 'https://api.symaishop.vn/errors/insufficient-stock' }
+        title: { type: string, example: Không đủ tồn kho }
+        status: { type: integer, example: 409 }
+        code:
+          type: string
+          enum: [VALIDATION_ERROR, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, INSUFFICIENT_STOCK, OUT_OF_STOCK, PRICE_CHANGED,
+                 INVALID_TRANSITION, IDEMPOTENCY_CONFLICT, APPROVAL_REQUIRED, DEBT_LIMIT_EXCEEDED, PHONE_EXISTS,
+                 RATE_LIMITED, CAPTCHA_FAILED, AMOUNT_EXCEEDS_DEBT, CONFLICT]
+        detail: { type: string }
+        errors:
+          type: array
+          items: { type: object, properties: { field: { type: string }, message: { type: string } } }
+        meta: { type: object, additionalProperties: true, description: 'vd {"shortages":[{"unit_id":31,"requested":6,"available":4}]}' }
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        full_name: { type: string }
+        role: { type: string, enum: [OWNER, MANAGER, CASHIER, WAREHOUSE] }
+        max_discount_pct: { type: integer }
+    Unit:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string, example: Thùng }
+        factor: { type: integer, example: 6 }
+        is_base: { type: boolean }
+        price: { type: integer, example: 3000000 }
+        web_price: { type: [integer, 'null'] }
+        compare_at_price: { type: [integer, 'null'] }
+        barcodes: { type: array, items: { type: string } }
+    Product:
+      type: object
+      properties:
+        id: { type: integer }
+        sku: { type: string }
+        name: { type: string }
+        slug: { type: string }
+        brand: { type: object, properties: { id: { type: integer }, name: { type: string } } }
+        category: { type: object, properties: { id: { type: integer }, name: { type: string } } }
+        age_ranges: { type: array, items: { type: string, enum: [0_6M, 6_12M, 1_3Y, 3Y_PLUS, ALL] } }
+        size_label: { type: [string, 'null'] }
+        base_unit_name: { type: string }
+        units: { type: array, items: { $ref: '#/components/schemas/Unit' } }
+        tags: { type: array, items: { type: string, enum: [FAR_EXPIRY, GIFT, CASE_SAVING] } }
+        images: { type: array, items: { type: object, properties: { url: { type: string }, w: { type: integer } } } }
+        min_stock: { type: integer }
+        track_expiry: { type: boolean }
+        stock: { type: object, properties: { on_hand: { type: integer }, reserved: { type: integer } } }
+        is_active: { type: boolean }
+        is_web_visible: { type: boolean }
+    ProductInput:
+      type: object
+      required: [sku, name, base_unit_name, units]
+      properties:
+        sku: { type: string }
+        name: { type: string }
+        brand_id: { type: integer }
+        category_id: { type: integer }
+        age_ranges: { type: array, items: { type: string } }
+        size_label: { type: string }
+        base_unit_name: { type: string }
+        description: { type: string }
+        tags: { type: array, items: { type: string } }
+        min_stock: { type: integer }
+        track_expiry: { type: boolean }
+        units:
+          type: array
+          minItems: 1
+          description: Phải có đúng 1 unit is_base=true, factor=1.
+          items:
+            type: object
+            required: [name, factor, price]
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              factor: { type: integer, minimum: 1 }
+              is_base: { type: boolean }
+              price: { type: integer }
+              web_price: { type: integer }
+              barcodes: { type: array, items: { type: string } }
+    SellableUnit:
+      type: object
+      properties:
+        unit_id: { type: integer }
+        product_id: { type: integer }
+        product_name: { type: string }
+        unit_name: { type: string }
+        factor: { type: integer }
+        price: { type: integer }
+        available_base_qty: { type: integer }
+        nearest_expiry: { type: [string, 'null'], format: date }
+        image_url: { type: [string, 'null'] }
+    Batch:
+      type: object
+      properties:
+        id: { type: integer }
+        product_id: { type: integer }
+        product_name: { type: string }
+        batch_code: { type: string }
+        expiry_date: { type: [string, 'null'], format: date }
+        qty_on_hand: { type: integer }
+        unit_cost: { type: integer, description: 'Ẩn với CASHIER' }
+        is_blocked: { type: boolean }
+    GoodsReceiptInput:
+      type: object
+      required: [items]
+      properties:
+        supplier_id: { type: integer }
+        note: { type: string }
+        paid_amount: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            required: [unit_id, qty, unit_cost]
+            properties:
+              unit_id: { type: integer }
+              qty: { type: integer, minimum: 1 }
+              unit_cost: { type: integer, description: Giá nhập theo unit_id }
+              batch_code: { type: string }
+              expiry_date: { type: string, format: date }
+    OrderStatus:
+      type: string
+      enum: [NEW, CONFIRMED, PACKING, SHIPPING, READY_PICKUP, COMPLETED, CANCELLED, RETURNED]
+    PosOrderInput:
+      type: object
+      required: [items, payments]
+      properties:
+        customer_id: { type: [integer, 'null'] }
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [unit_id, qty]
+            properties:
+              unit_id: { type: integer }
+              qty: { type: integer, minimum: 1 }
+              unit_price: { type: integer, description: 'Giá client thấy; lệch giá server → 409 PRICE_CHANGED' }
+              discount_amount: { type: integer, default: 0 }
+        order_discount: { type: integer, default: 0 }
+        payments:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [method, amount]
+            properties:
+              method: { type: string, enum: [CASH, BANK_TRANSFER, DEBT] }
+              amount: { type: integer }
+              cash_received: { type: integer }
+        approval_token: { type: string }
+        note: { type: string }
+    Order:
+      type: object
+      properties:
+        id: { type: integer }
+        code: { type: string }
+        channel: { type: string, enum: [POS, WEB] }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        payment_status: { type: string, enum: [UNPAID, PARTIAL, PAID, REFUNDED] }
+        fulfillment: { type: string, enum: [IN_STORE, DELIVERY, PICKUP] }
+        customer: { type: [object, 'null'], properties: { id: { type: integer }, name: { type: string }, phone: { type: string } } }
+        shipping_address: { type: [string, 'null'] }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              product_name: { type: string }
+              unit_name: { type: string }
+              qty: { type: integer }
+              unit_price: { type: integer }
+              discount_amount: { type: integer }
+              line_total: { type: integer }
+              batches:
+                type: array
+                items: { type: object, properties: { batch_code: { type: string }, expiry_date: { type: [string, 'null'] }, base_qty: { type: integer } } }
+        subtotal: { type: integer }
+        discount_amount: { type: integer }
+        shipping_fee: { type: integer }
+        total: { type: integer }
+        paid_amount: { type: integer }
+        change_amount: { type: integer }
+        payments: { type: array, items: { type: object, properties: { method: { type: string }, amount: { type: integer } } } }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    Customer:
+      type: object
+      properties:
+        id: { type: integer }
+        code: { type: string }
+        name: { type: string }
+        phone: { type: string }
+        address: { type: [string, 'null'] }
+        debt_balance: { type: integer }
+        debt_limit: { type: integer }
+        total_spent: { type: integer }
+    CustomerInput:
+      type: object
+      required: [name, phone]
+      properties:
+        name: { type: string }
+        phone: { type: string, pattern: '^(0|\+?84)[35789][0-9]{8}$' }
+        address: { type: string }
+        debt_limit: { type: integer }
+        child_birthday: { type: string, format: date }
+    StoreProduct:
+      type: object
+      properties:
+        slug: { type: string }
+        name: { type: string }
+        brand: { type: string }
+        size_label: { type: [string, 'null'] }
+        age_ranges: { type: array, items: { type: string } }
+        tags: { type: array, items: { type: string } }
+        image: { type: string }
+        images: { type: array, items: { type: string } }
+        description: { type: [string, 'null'] }
+        units:
+          type: array
+          items:
+            type: object
+            properties:
+              unit_id: { type: integer }
+              name: { type: string }
+              price: { type: integer }
+              compare_at_price: { type: [integer, 'null'] }
+              in_stock: { type: boolean }
+        far_expiry_label: { type: [string, 'null'], example: 'Date xa T12/2027' }
+    StoreOrderInput:
+      type: object
+      required: [turnstile_token, name, phone, fulfillment, payment_method, items]
+      properties:
+        turnstile_token: { type: string }
+        name: { type: string, maxLength: 100 }
+        phone: { type: string, pattern: '^(0|\+?84)[35789][0-9]{8}$' }
+        fulfillment: { type: string, enum: [DELIVERY, PICKUP] }
+        address: { type: string, description: 'Bắt buộc khi DELIVERY' }
+        payment_method: { type: string, enum: [COD, BANK_TRANSFER] }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [unit_id, qty]
+            properties:
+              unit_id: { type: integer }
+              qty: { type: integer, minimum: 1, maximum: 99 }
+        note: { type: string, maxLength: 500 }
+        voucher_code: { type: string }
+        utm: { type: object, additionalProperties: { type: string }, description: 'utm_source, utm_campaign, ref (vd post:cach-chon-sua)' }
+    Banner:
+      type: object
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        subtitle: { type: [string, 'null'] }
+        image_url: { type: string }
+        link_url: { type: [string, 'null'] }
+        placement: { type: string, enum: [HOME_HERO, HOME_STRIP, PROMO_PAGE, CATEGORY] }
+        starts_at: { type: [string, 'null'], format: date-time }
+        ends_at: { type: [string, 'null'], format: date-time }
+    Promotion:
+      type: object
+      properties:
+        id: { type: integer }
+        slug: { type: string }
+        name: { type: string }
+        type: { type: string, enum: [ITEM_PRICE, FLASH_SALE, GIFT, BUNDLE] }
+        description: { type: [string, 'null'] }
+        cover_url: { type: [string, 'null'] }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              unit_id: { type: integer }
+              product_name: { type: string }
+              unit_name: { type: string }
+              price: { type: integer }
+              sale_price: { type: [integer, 'null'] }
+              qty_limit: { type: [integer, 'null'] }
+              sold_qty: { type: integer }
+              gift: { type: [object, 'null'], properties: { unit_id: { type: integer }, name: { type: string }, qty: { type: integer } } }
+    VoucherPublic:
+      type: object
+      properties:
+        code: { type: string, example: MOI50 }
+        name: { type: string }
+        kind: { type: string, enum: [PERCENT, AMOUNT, FREESHIP] }
+        value: { type: integer }
+        max_discount: { type: [integer, 'null'] }
+        min_order: { type: integer }
+        remaining: { type: [integer, 'null'] }
+        ends_at: { type: string, format: date-time }
+    PostSummary:
+      type: object
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        excerpt: { type: [string, 'null'] }
+        cover_url: { type: [string, 'null'] }
+        category: { type: object, properties: { slug: { type: string }, name: { type: string } } }
+        reading_minutes: { type: integer }
+        published_at: { type: string, format: date-time }
+    Post:
+      allOf:
+        - $ref: '#/components/schemas/PostSummary'
+        - type: object
+          properties:
+            html: { type: string, description: 'Render từ body_md, đã sanitize' }
+            body_md: { type: string, description: 'Chỉ trả ở admin' }
+            toc: { type: array, items: { type: object, properties: { id: { type: string }, text: { type: string } } } }
+            products: { type: array, items: { $ref: '#/components/schemas/StoreProduct' } }
+            seo_title: { type: [string, 'null'] }
+            seo_description: { type: [string, 'null'] }
+            status: { type: string, enum: [DRAFT, SCHEDULED, PUBLISHED, ARCHIVED] }
+    VietQR:
+      type: object
+      properties:
+        payload: { type: string, description: 'Chuỗi EMVCo QR (render ở client bằng thư viện qrcode)' }
+        image_url: { type: string, description: 'Dự phòng: https://img.vietqr.io/image/<bin>-<acc>-compact2.png?amount=&addInfo=' }
+        bank_bin: { type: string, example: '970436' }
+        account_no: { type: string }
+        account_name: { type: string }
+        amount: { type: integer }
+        content: { type: string, example: SM2612060013 }

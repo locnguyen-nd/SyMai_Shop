@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>POS bán hàng</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1f1a24}
+a{color:#be185d}a:hover{color:#9d174d}
+kbd{font-family:inherit;font-size:11px;font-weight:600;padding:1px 5px;border-radius:4px;background:#f3e8ee;color:#6b4a5c}
+</style>
+</helmet>
+<div style="min-height: 768px; display: flex; flex-direction: column; background: #f7f4f6; font-size: 15px">
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 10px 20px; background: #ffffff; border-bottom: 1px solid #eadfe5">
+<div style="font-weight: 700; font-size: 18px; color: #be185d">Sỹ Mai Shop <span style="color: #6b6470; font-weight: 500; font-size: 14px">POS</span></div>
+<div style="font-size: 13px; color: #5f5866">Ca: Lan · mở 08:00 · Quầy 1</div>
+<nav style="display: flex; gap: 6px; margin-left: 12px" aria-label="Đơn đang mở">
+<button style="padding: 8px 14px; border-radius: 8px; border: 1px solid #be185d; background: #fdf2f8; color: #9d174d; font: inherit; font-weight: 600">Đơn 1</button>
+<button style="padding: 8px 14px; border-radius: 8px; border: 1px solid #e3d8de; background: #ffffff; color: #4a4350; font: inherit">Đơn 2 (treo)</button>
+<button aria-label="Thêm đơn mới" style="padding: 8px 12px; border-radius: 8px; border: 1px dashed #cbbfc6; background: #ffffff; font: inherit">+</button>
+</nav>
+<div style="flex: 1"></div>
+<a href="#" style="display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: #fff7ed; color: #9a3412; text-decoration: none; font-weight: 600; font-size: 14px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>2 đơn web mới</a>
+<div style="font-size: 13px; color: #5f5866">Lan (Thu ngân)</div>
+</header>
+<main style="flex: 1; display: flex; flex-wrap: wrap; gap: 16px; padding: 16px 20px">
+<section style="flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+<div style="position: relative">
+<label for="scan" style="position: absolute; left: -9999px">Quét mã hoặc tìm sản phẩm</label>
+<div style="display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: #ffffff; border: 2px solid #be185d; border-radius: 12px">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#be185d" stroke-width="2" aria-hidden="true"><path d="M3 5v14M7 5v14M11 5v14M15 5v14M19 5v14"/></svg>
+<input id="scan" value="mej 0" style="flex: 1; border: 0; outline: 0; font: inherit; font-size: 17px; background: transparent">
+<kbd>F2</kbd>
+</div>
+<div style="position: absolute; left: 0; right: 0; top: 56px; background: #ffffff; border: 1px solid #eadfe5; border-radius: 12px; box-shadow: 0 12px 28px rgba(60,20,40,.12); overflow: hidden; z-index: 2">
+<div style="display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: #fdf2f8"><b style="flex: 1">Sữa Meiji số 0 800g</b><span style="width: 64px">Lon</span><span style="width: 96px; text-align: right; font-weight: 600">520.000</span><span style="width: 80px; text-align: right; color: #047857">Tồn 8</span></div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 10px 16px"><span style="flex: 1">Sữa Meiji số 0 800g</span><span style="width: 64px">Thùng 6</span><span style="width: 96px; text-align: right; font-weight: 600">3.000.000</span><span style="width: 80px; text-align: right; color: #047857">Tồn 1</span></div>
+<div style="padding: 6px 16px; font-size: 12px; color: #6b6470; border-top: 1px solid #f1e8ed">↑↓ chọn · Enter thêm · Quét mã vạch thêm ngay</div>
+</div>
+</div>
+<div style="height: 96px"></div>
+<div style="background: #ffffff; border: 1px solid #eadfe5; border-radius: 12px; overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; font-size: 15px">
+<thead><tr style="text-align: left; color: #5f5866; font-size: 13px; background: #faf6f8">
+<th style="padding: 10px 12px; width: 32px">#</th><th style="padding: 10px 12px">Sản phẩm</th><th style="padding: 10px 12px; width: 110px">ĐVT</th><th style="padding: 10px 12px; width: 120px">SL</th><th style="padding: 10px 12px; width: 110px; text-align: right">Đơn giá</th><th style="padding: 10px 12px; width: 120px; text-align: right">Thành tiền</th><th style="width: 40px"></th></tr></thead>
+<tbody>
+<tr style="border-top: 1px solid #f1e8ed"><td style="padding: 12px">1</td><td style="padding: 12px"><b>Sữa Meiji số 0 800g</b><div style="font-size: 12px; color: #b45309; margin-top: 2px">Lô xuất FEFO: HSD 20/12/2026 · còn 14 ngày</div></td><td style="padding: 12px"><select aria-label="Đơn vị tính" style="font: inherit; padding: 6px; border-radius: 6px; border: 1px solid #e3d8de"><option>Lon</option><option>Thùng 6</option></select></td><td style="padding: 12px"><div style="display: flex; align-items: center; gap: 4px"><button aria-label="Giảm" style="width: 32px; height: 32px; border-radius: 6px; border: 1px solid #e3d8de; background: #fff">−</button><input aria-label="Số lượng" value="2" style="width: 36px; text-align: center; font: inherit; border: 1px solid #e3d8de; border-radius: 6px; padding: 5px 0"><button aria-label="Tăng" style="width: 32px; height: 32px; border-radius: 6px; border: 1px solid #e3d8de; background: #fff">+</button></div></td><td style="padding: 12px; text-align: right">520.000</td><td style="padding: 12px; text-align: right; font-weight: 600">1.040.000</td><td><button aria-label="Xóa dòng" style="border: 0; background: none; color: #9b8f97; font-size: 18px">×</button></td></tr>
+<tr style="border-top: 1px solid #f1e8ed"><td style="padding: 12px">2</td><td style="padding: 12px"><b>Bỉm Merries quần M58</b><div style="font-size: 12px; color: #6b6470; margin-top: 2px">HSD 03/2028</div></td><td style="padding: 12px"><select aria-label="Đơn vị tính" style="font: inherit; padding: 6px; border-radius: 6px; border: 1px solid #e3d8de"><option>Bịch</option><option>Combo 2</option></select></td><td style="padding: 12px"><div style="display: flex; align-items: center; gap: 4px"><button aria-label="Giảm" style="width: 32px; height: 32px; border-radius: 6px; border: 1px solid #e3d8de; background: #fff">−</button><input aria-label="Số lượng" value="2" style="width: 36px; text-align: center; font: inherit; border: 1px solid #e3d8de; border-radius: 6px; padding: 5px 0"><button aria-label="Tăng" style="width: 32px; height: 32px; border-radius: 6px; border: 1px solid #e3d8de; background: #fff">+</button></div></td><td style="padding: 12px; text-align: right">520.000</td><td style="padding: 12px; text-align: right; font-weight: 600">1.040.000</td><td><button aria-label="Xóa dòng" style="border: 0; background: none; color: #9b8f97; font-size: 18px">×</button></td></tr>
+</tbody></table>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: #5f5866"><span><kbd>F3</kbd> Sửa SL</span><span><kbd>Del</kbd> Xóa dòng</span><span><kbd>F6</kbd> Giảm giá</span><span><kbd>F7</kbd> Treo đơn</span><span><kbd>F4</kbd> Khách hàng</span></div>
+</section>
+<aside style="flex: 1 1 340px; display: flex; flex-direction: column; gap: 12px">
+<div style="background: #ffffff; border: 1px solid #eadfe5; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+<label for="cust" style="font-size: 13px; color: #5f5866">Khách hàng <kbd>F4</kbd></label>
+<input id="cust" value="0912 345 678" style="font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid #e3d8de">
+<div style="display: flex; justify-content: space-between"><b>Chị Hoa</b><span style="color: #b91c1c; font-weight: 600">Nợ 350.000</span></div>
+<div style="font-size: 12px; color: #6b6470">Hạn mức nợ 2.000.000 · Bé 14 tháng</div>
+</div>
+<div style="background: #ffffff; border: 1px solid #eadfe5; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between"><span>Tạm tính (4 món)</span><span>2.080.000</span></div>
+<div style="display: flex; justify-content: space-between"><span>Giảm giá <kbd>F6</kbd></span><span style="color: #047857">−20.000</span></div>
+<div style="border-top: 1px dashed #e3d8de; padding-top: 10px; display: flex; justify-content: space-between; align-items: baseline"><b>Khách cần trả</b><b style="font-size: 28px; color: #9d174d">2.060.000</b></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<button style="padding: 16px 10px; border-radius: 12px; border: 0; background: #be185d; color: #ffffff; font: inherit; font-weight: 700; font-size: 16px">Tiền mặt <kbd style="background: #9d174d; color: #fce7f3">F8</kbd></button>
+<button style="padding: 16px 10px; border-radius: 12px; border: 0; background: #047857; color: #ffffff; font: inherit; font-weight: 700; font-size: 16px">Chuyển khoản <kbd style="background: #065f46; color: #d1fae5">F9</kbd></button>
+<button style="padding: 14px 10px; border-radius: 12px; border: 1px solid #e3d8de; background: #ffffff; font: inherit; font-weight: 600">Ghi nợ <kbd>F10</kbd></button>
+<button style="padding: 14px 10px; border-radius: 12px; border: 1px solid #e3d8de; background: #ffffff; font: inherit; font-weight: 600">Kết hợp</button>
+</div>
+<label for="note" style="font-size: 13px; color: #5f5866">Ghi chú đơn</label>
+<textarea id="note" rows="2" style="font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid #e3d8de; resize: none"></textarea>
+</aside>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1366,"height":768}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

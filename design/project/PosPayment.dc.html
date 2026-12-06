@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Thanh toán và hóa đơn K80</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;family=Roboto+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1f1a24}
+a{color:#be185d}a:hover{color:#9d174d}
+</style>
+</helmet>
+<div style="width: 1180px; height: 768px; box-sizing: border-box; padding: 40px; background: #3b2f37; display: flex; gap: 32px; align-items: flex-start">
+<section aria-label="Thanh toán tiền mặt" style="width: 380px; background: #ffffff; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px; box-sizing: border-box">
+<h1 style="margin: 0; font-size: 20px">Thanh toán – Tiền mặt</h1>
+<div style="display: flex; justify-content: space-between; align-items: baseline"><span style="color: #5f5866">Khách cần trả</span><b style="font-size: 26px; color: #9d174d">2.060.000</b></div>
+<label for="cash" style="font-size: 13px; color: #5f5866">Tiền khách đưa</label>
+<input id="cash" value="2.100.000" style="font: inherit; font-size: 22px; font-weight: 600; padding: 10px 14px; border: 2px solid #be185d; border-radius: 10px; text-align: right">
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+<button style="padding: 10px 0; border-radius: 8px; border: 1px solid #e3d8de; background: #fff; font: inherit; font-size: 13px">2.060k</button>
+<button style="padding: 10px 0; border-radius: 8px; border: 1px solid #be185d; background: #fdf2f8; font: inherit; font-size: 13px; font-weight: 600">2.100k</button>
+<button style="padding: 10px 0; border-radius: 8px; border: 1px solid #e3d8de; background: #fff; font: inherit; font-size: 13px">2.200k</button>
+<button style="padding: 10px 0; border-radius: 8px; border: 1px solid #e3d8de; background: #fff; font: inherit; font-size: 13px">2.500k</button>
+</div>
+<div style="display: flex; justify-content: space-between; padding: 12px 14px; background: #ecfdf5; border-radius: 10px"><span>Tiền thừa trả khách</span><b style="color: #047857; font-size: 20px">40.000</b></div>
+<fieldset style="border: 0; padding: 0; margin: 0; display: flex; gap: 16px; font-size: 14px"><legend style="font-size: 13px; color: #5f5866; margin-bottom: 6px">Khổ in</legend>
+<label><input type="radio" name="paper" checked> K80</label><label><input type="radio" name="paper"> K58</label><label><input type="checkbox"> Không in</label></fieldset>
+<div style="display: flex; gap: 10px; margin-top: 6px">
+<button style="flex: 1; padding: 14px; border-radius: 10px; border: 1px solid #e3d8de; background: #fff; font: inherit">Hủy (Esc)</button>
+<button style="flex: 2; padding: 14px; border-radius: 10px; border: 0; background: #be185d; color: #fff; font: inherit; font-weight: 700">Hoàn tất & In (Enter)</button>
+</div>
+</section>
+<section aria-label="Thanh toán chuyển khoản" style="width: 340px; background: #ffffff; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 12px; align-items: center; box-sizing: border-box">
+<h2 style="margin: 0; font-size: 20px; align-self: flex-start">Chuyển khoản VietQR</h2>
+<div role="img" aria-label="Mã VietQR động" style="width: 220px; height: 220px; border-radius: 12px; border: 1px solid #e3d8de; background-color: #ffffff; background-image: repeating-linear-gradient(0deg, #1f1a24 0 10px, transparent 10px 20px), repeating-linear-gradient(90deg, #1f1a24 0 10px, transparent 10px 20px); background-blend-mode: difference; opacity: .85"></div>
+<div style="text-align: center; font-size: 14px; line-height: 22px">VCB · 0123 456 789<br>SY MAI SHOP<br><b style="font-size: 20px; color: #047857">2.060.000đ</b><br>Nội dung: <b>SM2612060012</b></div>
+<div style="width: 100%; padding: 10px 12px; border-radius: 10px; background: #fff7ed; color: #9a3412; font-size: 14px; text-align: center; box-sizing: border-box">Đang chờ tiền về… tự xác nhận qua SePay</div>
+<button style="width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #e3d8de; background: #fff; font: inherit">Xác nhận tay (đã thấy tiền)</button>
+</section>
+<section aria-label="Hóa đơn K80" style="width: 302px; background: #ffffff; padding: 16px 15px; box-sizing: border-box; font-family: 'Roboto Mono', monospace; font-size: 11.5px; line-height: 16px; color: #000000; box-shadow: 0 10px 30px rgba(0,0,0,.35)">
+<div style="text-align: center"><b style="font-size: 16px; line-height: 22px">SỸ MAI SHOP</b><br>Sữa – Bỉm – Mẹ &amp; Bé<br>[ĐỊA CHỈ SHOP]<br>Hotline: [SĐT SHOP]</div>
+<div style="border-top: 1px dashed #000; margin: 8px 0"></div>
+<div>HĐ: SM2612060012<br>Ngày: 06/12/26 10:21<br>TN: Lan · KH: Chị Hoa</div>
+<div style="border-top: 1px dashed #000; margin: 8px 0"></div>
+<div>Meiji số 0 800g (Lon)</div>
+<div style="display: flex; justify-content: space-between"><span>  2 x 520.000</span><span>1.040.000</span></div>
+<div>Merries quần M58 (Bịch)</div>
+<div style="display: flex; justify-content: space-between"><span>  2 x 520.000</span><span>1.040.000</span></div>
+<div style="border-top: 1px dashed #000; margin: 8px 0"></div>
+<div style="display: flex; justify-content: space-between"><span>Tạm tính</span><span>2.080.000</span></div>
+<div style="display: flex; justify-content: space-between"><span>Giảm giá</span><span>-20.000</span></div>
+<div style="display: flex; justify-content: space-between; font-weight: 600; font-size: 14px; line-height: 20px"><span>TỔNG</span><span>2.060.000</span></div>
+<div style="display: flex; justify-content: space-between"><span>Tiền mặt</span><span>2.100.000</span></div>
+<div style="display: flex; justify-content: space-between"><span>Tiền thừa</span><span>40.000</span></div>
+<div style="display: flex; justify-content: space-between"><span>Nợ cũ / còn nợ</span><span>350.000</span></div>
+<div style="border-top: 1px dashed #000; margin: 8px 0"></div>
+<div style="display: flex; justify-content: space-around; text-align: center">
+<div><div role="img" aria-label="QR Zalo" style="width: 72px; height: 72px; border: 2px solid #000; background-image: repeating-linear-gradient(45deg, #000 0 4px, #fff 4px 8px)"></div>Zalo</div>
+<div><div role="img" aria-label="QR Messenger" style="width: 72px; height: 72px; border: 2px solid #000; background-image: repeating-linear-gradient(-45deg, #000 0 4px, #fff 4px 8px)"></div>Messenger</div>
+</div>
+<div style="text-align: center; margin-top: 6px">Quét để đặt hàng lần sau<br>Cảm ơn mẹ &amp; bé!</div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":768}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

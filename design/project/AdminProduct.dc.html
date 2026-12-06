@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Admin sản phẩm và đơn vị tính</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1f1a24}
+a{color:#be185d}a:hover{color:#9d174d}
+td,th{padding:8px 10px;text-align:left}
+input,select{font:inherit;padding:8px 10px;border:1px solid #e3d8de;border-radius:8px;background:#fff;box-sizing:border-box;width:100%}
+label{font-size:13px;color:#5f5866;display:flex;flex-direction:column;gap:4px}
+</style>
+</helmet>
+<div style="min-height: 1100px; background: #f7f4f6; font-size: 14px; padding: 24px 28px; box-sizing: border-box">
+<div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<a href="#" style="text-decoration: none">← Sản phẩm</a>
+<h1 style="margin: 0; font-size: 24px; flex: 1">Sữa Meiji số 0 800g</h1>
+<span style="padding: 4px 10px; border-radius: 999px; background: #ecfdf5; color: #065f46; font-weight: 600; font-size: 12px">Đang bán · Hiện trên web</span>
+<button style="padding: 10px 16px; border-radius: 8px; border: 1px solid #e3d8de; background: #fff; font: inherit">Hủy</button>
+<button style="padding: 10px 18px; border-radius: 8px; border: 0; background: #be185d; color: #fff; font: inherit; font-weight: 700">Lưu</button>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+<div style="flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 18px">
+<section style="background: #fff; border: 1px solid #eadfe5; border-radius: 12px; padding: 18px">
+<h2 style="margin: 0 0 14px; font-size: 17px">Thông tin chung</h2>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+<label>Mã hàng (SKU)<input value="MEIJI0-800"></label>
+<label style="grid-column: span 2">Tên sản phẩm<input value="Sữa Meiji số 0 800g"></label>
+<label>Thương hiệu<select><option>Meiji</option></select></label>
+<label>Nhóm hàng<select><option>Sữa bột</option></select></label>
+<label>Size / quy cách<input value="800g"></label>
+<label>Đơn vị gốc (tồn kho)<input value="Lon"></label>
+<label>Tồn tối thiểu (Lon)<input value="6"></label>
+<label>Theo dõi HSD<select><option>Có – bắt buộc nhập lô/HSD</option></select></label>
+</div>
+<fieldset style="border: 0; padding: 0; margin: 14px 0 0; display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 14px"><legend style="font-size: 13px; color: #5f5866; margin-bottom: 6px">Độ tuổi của bé</legend>
+<label style="flex-direction: row; color: #1f1a24"><input type="checkbox" checked style="width: auto"> 0-6M</label><label style="flex-direction: row; color: #1f1a24"><input type="checkbox" checked style="width: auto"> 6-12M</label><label style="flex-direction: row; color: #1f1a24"><input type="checkbox" style="width: auto"> 1-3Y</label><label style="flex-direction: row; color: #1f1a24"><input type="checkbox" style="width: auto"> 3Y+</label></fieldset>
+<fieldset style="border: 0; padding: 0; margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 14px"><legend style="font-size: 13px; color: #5f5866; margin-bottom: 6px">Nhãn nổi bật trên web</legend>
+<label style="flex-direction: row; color: #1f1a24"><input type="checkbox" checked style="width: auto"> Date xa (tự tính từ lô)</label><label style="flex-direction: row; color: #1f1a24"><input type="checkbox" style="width: auto"> Tặng quà</label><label style="flex-direction: row; color: #1f1a24"><input type="checkbox" checked style="width: auto"> Giá thùng tiết kiệm</label></fieldset>
+</section>
+<section style="background: #fff; border: 1px solid #eadfe5; border-radius: 12px; padding: 18px">
+<div style="display: flex; align-items: center; margin-bottom: 10px"><h2 style="margin: 0; font-size: 17px; flex: 1">Đơn vị bán & mã vạch</h2><button style="padding: 8px 12px; border-radius: 8px; border: 1px dashed #be185d; background: #fff; color: #9d174d; font: inherit">+ Thêm đơn vị</button></div>
+<p style="margin: 0 0 10px; font-size: 13px; color: #5f5866">Tồn luôn tính theo đơn vị gốc. Quét mã thùng tự quy đổi: 1 Thùng = 6 Lon.</p>
+<div style="overflow-x: auto"><table style="width: 100%; border-collapse: collapse">
+<thead><tr style="background: #faf6f8; color: #5f5866; font-size: 13px"><th>Đơn vị</th><th style="width: 90px">Quy đổi</th><th>Giá POS</th><th>Giá web</th><th>Mã vạch</th><th style="width: 70px">Gốc</th></tr></thead>
+<tbody>
+<tr style="border-top: 1px solid #f1e8ed"><td><input aria-label="Tên đơn vị" value="Lon"></td><td><input aria-label="Quy đổi" value="1" disabled></td><td><input aria-label="Giá POS" value="520.000"></td><td><input aria-label="Giá web" placeholder="= giá POS"></td><td><span style="display: inline-block; padding: 4px 8px; border-radius: 6px; background: #f3e8ee; font-family: monospace">4902705116542</span></td><td style="color: #047857; font-weight: 600">✓</td></tr>
+<tr style="border-top: 1px solid #f1e8ed"><td><input aria-label="Tên đơn vị" value="Thùng"></td><td><input aria-label="Quy đổi" value="6"></td><td><input aria-label="Giá POS" value="3.000.000"></td><td><input aria-label="Giá web" value="2.990.000"></td><td><span style="display: inline-block; padding: 4px 8px; border-radius: 6px; background: #f3e8ee; font-family: monospace">14902705116549</span> <a href="#" style="font-size: 12px">+ mã</a></td><td></td></tr>
+</tbody></table></div>
+</section>
+<section style="background: #fff; border: 1px solid #eadfe5; border-radius: 12px; padding: 18px">
+<h2 style="margin: 0 0 10px; font-size: 17px">Tồn theo lô (FEFO – xuất từ trên xuống)</h2>
+<table style="width: 100%; border-collapse: collapse">
+<thead><tr style="background: #faf6f8; color: #5f5866; font-size: 13px"><th>Số lô</th><th>HSD</th><th>Tồn (Lon)</th><th>Giá vốn/Lon</th><th>Ngày nhập</th><th>Trạng thái</th></tr></thead>
+<tbody>
+<tr style="border-top: 1px solid #f1e8ed"><td>MJ2405A</td><td>20/12/2026</td><td>3</td><td>[GIÁ VỐN]</td><td>02/06/2026</td><td><span style="color: #991b1b; font-weight: 600">Cận date &lt; 90 ngày</span></td></tr>
+<tr style="border-top: 1px solid #f1e8ed"><td>MJ2409C</td><td>01/03/2027</td><td>5</td><td>[GIÁ VỐN]</td><td>15/09/2026</td><td><span style="color: #92400e">&lt; 180 ngày</span></td></tr>
+<tr style="border-top: 1px solid #f1e8ed"><td>MJ2411B</td><td>10/12/2027</td><td>12</td><td>[GIÁ VỐN]</td><td>28/11/2026</td><td>Bình thường</td></tr>
+<tr style="border-top: 1px solid #f1e8ed; color: #6b6470"><td>MJ2312X</td><td>05/11/2026</td><td>1</td><td>[GIÁ VỐN]</td><td>10/12/2025</td><td>Hết hạn · khóa bán</td></tr>
+</tbody></table>
+<div style="margin-top: 10px; font-size: 13px; color: #5f5866">Tổng tồn: <b>20 Lon</b> (≈ 3 Thùng + 2 Lon) · Đang giữ cho đơn web: <b>2 Lon</b> · Khả dụng: <b>18 Lon</b></div>
+</section>
+</div>
+<aside style="flex: 1 1 300px; display: flex; flex-direction: column; gap: 18px">
+<section style="background: #fff; border: 1px solid #eadfe5; border-radius: 12px; padding: 18px">
+<h2 style="margin: 0 0 12px; font-size: 17px">Ảnh sản phẩm</h2>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<div role="img" aria-label="Ảnh chính" style="grid-column: span 3; height: 200px; border-radius: 10px; background: #fdf2f8; display: flex; align-items: center; justify-content: center; color: #9d174d">[ẢNH LON SỮA]</div>
+<div style="height: 70px; border-radius: 8px; background: #faf6f8"></div><div style="height: 70px; border-radius: 8px; background: #faf6f8"></div>
+<button style="height: 70px; border-radius: 8px; border: 1px dashed #cbbfc6; background: #fff; font: inherit; font-size: 12px; color: #5f5866">+ Tải ảnh</button>
+</div>
+<p style="margin: 10px 0 0; font-size: 12px; color: #5f5866">Tự resize WebP 400/1200px trước khi tải lên R2.</p>
+</section>
+<section style="background: #fff; border: 1px solid #eadfe5; border-radius: 12px; padding: 18px">
+<h2 style="margin: 0 0 12px; font-size: 17px">Xem trước trên web</h2>
+<div style="border: 1px solid #eadfe5; border-radius: 12px; padding: 12px">
+<div style="height: 120px; border-radius: 8px; background: #fdf2f8"></div>
+<div style="margin-top: 8px; font-weight: 600">Sữa Meiji số 0 800g</div>
+<div style="display: flex; gap: 6px; margin: 6px 0"><span style="font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #ecfdf5; color: #065f46">Date xa T12/2027</span><span style="font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #fdf2f8; color: #9d174d">Giá thùng tiết kiệm</span></div>
+<b style="color: #9d174d">520.000đ</b>
+</div>
+</section>
+</aside>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

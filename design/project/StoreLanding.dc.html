@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Storefront trang chủ</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1f1a24}
+a{color:#be185d}a:hover{color:#9d174d}
+h2{margin:0;font-size:18px}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; min-height: 2480px; background: #fff8fb; font-size: 14px; padding-bottom: 76px; box-sizing: border-box">
+<div style="background: #9d174d; color: #fff; font-size: 12px; text-align: center; padding: 6px 12px">Giao nhanh 2h nội thành · Freeship đơn từ [MỨC FREESHIP]</div>
+<header style="display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #fff">
+<div style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 20px; color: #be185d; line-height: 24px">Sỹ Mai Shop</b><span style="font-size: 11px; color: #5f5866">Sữa – Bỉm – Mẹ &amp; Bé chính hãng</span></div>
+<a href="#" aria-label="Gọi hotline" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 999px; background: #ecfdf5"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></a>
+<a href="StoreCheckout.dc.html" aria-label="Giỏ hàng, 2 món" style="position: relative; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1f1a24" stroke-width="2" aria-hidden="true"><path d="M6 6h15l-1.5 9h-12z"/><path d="M6 6 5 3H2"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg><span style="position: absolute; top: 4px; right: 2px; background: #be185d; color: #fff; font-size: 11px; border-radius: 999px; padding: 0 6px">2</span></a>
+</header>
+<div style="padding: 0 14px 10px; background: #fff"><label for="hq" style="position: absolute; left: -9999px">Tìm sản phẩm</label><input id="hq" placeholder="Tìm sữa, bỉm, ăn dặm…" style="width: 100%; box-sizing: border-box; font: inherit; padding: 12px 14px; border-radius: 12px; border: 1px solid #ead7e1; background: #fff8fb"></div>
+<div style="padding: 14px; display: flex; flex-direction: column; gap: 22px">
+<a href="StorePromo.dc.html" style="position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; height: 180px; padding: 18px; border-radius: 18px; background: #be185d; color: #fff; text-decoration: none; box-sizing: border-box; overflow: hidden">
+<span style="position: absolute; right: -30px; top: -30px; width: 170px; height: 170px; border-radius: 999px; background: #f472b6; opacity: .45"></span>
+<span style="font-size: 12px; font-weight: 600; background: #fff; color: #9d174d; padding: 3px 10px; border-radius: 999px; align-self: flex-start">Đến hết 31/12</span>
+<b style="font-size: 22px; line-height: 28px">Tuần lễ Sữa Nhật<br>Giảm đến [X]% + quà tặng</b>
+<span style="font-size: 13px">Xem ưu đãi →</span>
+<span style="position: absolute; bottom: 12px; right: 16px; display: flex; gap: 5px" aria-hidden="true"><i style="width: 18px; height: 6px; border-radius: 3px; background: #fff"></i><i style="width: 6px; height: 6px; border-radius: 3px; background: #fbcfe8"></i><i style="width: 6px; height: 6px; border-radius: 3px; background: #fbcfe8"></i></span>
+</a>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; text-align: center; font-size: 11px; color: #3f3845">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.5 9 8 11 4.5-2 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>Chính hãng 100%</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Date xa, rõ lô</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2" aria-hidden="true"><path d="M1 3h15v13H1zM16 8h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></svg>Giao 2h</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Đổi trả dễ</div>
+</div>
+<section style="display: flex; flex-direction: column; gap: 10px"><h2>Danh mục</h2>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; text-align: center; font-size: 12px">
+<a href="StoreHome.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 6px; text-decoration: none; color: #1f1a24"><span style="width: 60px; height: 60px; border-radius: 18px; background: #fdf2f8"></span>Sữa bột</a>
+<a href="StoreHome.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 6px; text-decoration: none; color: #1f1a24"><span style="width: 60px; height: 60px; border-radius: 18px; background: #ecfdf5"></span>Bỉm/Tã</a>
+<a href="StoreHome.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 6px; text-decoration: none; color: #1f1a24"><span style="width: 60px; height: 60px; border-radius: 18px; background: #eff6ff"></span>Sữa nước</a>
+<a href="StoreHome.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 6px; text-decoration: none; color: #1f1a24"><span style="width: 60px; height: 60px; border-radius: 18px; background: #fff7ed"></span>Ăn dặm</a>
+<a href="StoreHome.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 6px; text-decoration: none; color: #1f1a24"><span style="width: 60px; height: 60px; border-radius: 18px; background: #f5f3ff"></span>Bình &amp; ti</a>
+<a href="StoreHome.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 6px; text-decoration: none; color: #1f1a24"><span style="width: 60px; height: 60px; border-radius: 18px; background: #fdf2f8"></span>Vệ sinh bé</a>
+<a href="StoreHome.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 6px; text-decoration: none; color: #1f1a24"><span style="width: 60px; height: 60px; border-radius: 18px; background: #ecfdf5"></span>Cho mẹ</a>
+<a href="StoreHome.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 6px; text-decoration: none; color: #1f1a24"><span style="width: 60px; height: 60px; border-radius: 18px; background: #eff6ff"></span>Thương hiệu</a>
+</div></section>
+<section style="display: flex; flex-direction: column; gap: 10px"><h2>Chọn theo tuổi bé</h2>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+<a href="StoreHome.dc.html" style="padding: 12px 0; border-radius: 12px; background: #fff; border: 1px solid #f3e4ec; text-align: center; text-decoration: none; color: #1f1a24; font-weight: 600">0-6M</a>
+<a href="StoreHome.dc.html" style="padding: 12px 0; border-radius: 12px; background: #fff; border: 1px solid #f3e4ec; text-align: center; text-decoration: none; color: #1f1a24; font-weight: 600">6-12M</a>
+<a href="StoreHome.dc.html" style="padding: 12px 0; border-radius: 12px; background: #fff; border: 1px solid #f3e4ec; text-align: center; text-decoration: none; color: #1f1a24; font-weight: 600">1-3Y</a>
+<a href="StoreHome.dc.html" style="padding: 12px 0; border-radius: 12px; background: #fff; border: 1px solid #f3e4ec; text-align: center; text-decoration: none; color: #1f1a24; font-weight: 600">3Y+</a>
+</div></section>
+<section style="display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px; background: #fff1f2">
+<div style="display: flex; align-items: center; gap: 8px"><h2 style="color: #be123c; flex: 1">Flash sale</h2><span style="font-size: 12px; color: #5f5866">Kết thúc sau</span><b style="font-family: monospace; background: #be123c; color: #fff; padding: 3px 6px; border-radius: 6px">02:14:37</b></div>
+<div style="display: flex; gap: 10px; overflow: hidden">
+<a href="StoreProduct.dc.html" style="flex: none; width: 140px; background: #fff; border-radius: 12px; padding: 8px; text-decoration: none; color: #1f1a24; display: flex; flex-direction: column; gap: 4px"><span style="height: 100px; border-radius: 8px; background: #fdf2f8"></span><span style="font-size: 13px; line-height: 17px">Meiji số 0 800g</span><b style="color: #be123c">[GIÁ SALE]</b><span style="height: 6px; border-radius: 3px; background: #fecdd3"><i style="display: block; width: 70%; height: 6px; border-radius: 3px; background: #e11d48"></i></span><span style="font-size: 11px; color: #5f5866">Đã bán 14/20</span></a>
+<a href="#" style="flex: none; width: 140px; background: #fff; border-radius: 12px; padding: 8px; text-decoration: none; color: #1f1a24; display: flex; flex-direction: column; gap: 4px"><span style="height: 100px; border-radius: 8px; background: #ecfdf5"></span><span style="font-size: 13px; line-height: 17px">Merries quần L44</span><b style="color: #be123c">[GIÁ SALE]</b><span style="height: 6px; border-radius: 3px; background: #fecdd3"><i style="display: block; width: 40%; height: 6px; border-radius: 3px; background: #e11d48"></i></span><span style="font-size: 11px; color: #5f5866">Đã bán 8/20</span></a>
+<a href="#" style="flex: none; width: 140px; background: #fff; border-radius: 12px; padding: 8px; text-decoration: none; color: #1f1a24; display: flex; flex-direction: column; gap: 4px"><span style="height: 100px; border-radius: 8px; background: #eff6ff"></span><span style="font-size: 13px; line-height: 17px">Nan Optipro 1</span><b style="color: #be123c">[GIÁ SALE]</b></a>
+</div></section>
+<section style="display: flex; flex-direction: column; gap: 10px"><div style="display: flex; align-items: baseline"><h2 style="flex: 1">Combo tiết kiệm</h2><a href="StorePromo.dc.html" style="font-size: 13px">Xem tất cả</a></div>
+<a href="StorePromo.dc.html" style="display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 14px; background: #fff; border: 1px solid #f3e4ec; text-decoration: none; color: #1f1a24"><span style="width: 72px; height: 72px; border-radius: 10px; background: #fdf2f8; flex: none"></span><span style="display: flex; flex-direction: column; gap: 3px"><b>Thùng 6 lon Meiji số 0</b><span style="font-size: 12px; color: #047857">Tiết kiệm 130.000đ so với mua lẻ</span><b style="color: #9d174d">2.990.000đ</b></span></a>
+<a href="StorePromo.dc.html" style="display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 14px; background: #fff; border: 1px solid #f3e4ec; text-decoration: none; color: #1f1a24"><span style="width: 72px; height: 72px; border-radius: 10px; background: #ecfdf5; flex: none"></span><span style="display: flex; flex-direction: column; gap: 3px"><b>Combo 2 bịch Bobby quần M</b><span style="font-size: 12px; color: #047857">Tặng khăn ướt</span><b style="color: #9d174d">[GIÁ COMBO]</b></span></a>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px"><div style="display: flex; align-items: baseline"><h2 style="flex: 1">Bán chạy tuần này</h2><a href="StoreHome.dc.html" style="font-size: 13px">Xem thêm</a></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<a href="StoreProduct.dc.html" style="background: #fff; border-radius: 14px; padding: 10px; text-decoration: none; color: #1f1a24; display: flex; flex-direction: column; gap: 5px; border: 1px solid #f3e4ec"><span style="height: 120px; border-radius: 10px; background: #fdf2f8"></span><span style="font-weight: 600; line-height: 18px">Sữa Meiji số 0 800g</span><span style="font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #ecfdf5; color: #065f46; align-self: flex-start">Date xa T12/2027</span><b style="color: #9d174d">520.000đ</b></a>
+<a href="#" style="background: #fff; border-radius: 14px; padding: 10px; text-decoration: none; color: #1f1a24; display: flex; flex-direction: column; gap: 5px; border: 1px solid #f3e4ec"><span style="height: 120px; border-radius: 10px; background: #ecfdf5"></span><span style="font-weight: 600; line-height: 18px">Bỉm Merries quần M58</span><span style="font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #fdf2f8; color: #9d174d; align-self: flex-start">Tặng quà</span><b style="color: #9d174d">520.000đ</b></a>
+</div></section>
+<a href="#" style="display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 16px; background: #0068ff; color: #fff; text-decoration: none"><span style="display: flex; flex-direction: column; gap: 2px; flex: 1"><b style="font-size: 16px">Nhóm Zalo “Mẹ bỉm Sỹ Mai”</b><span style="font-size: 12px">Nhận mã giảm giá riêng, hỏi đáp chăm bé mỗi ngày</span></span><span style="padding: 8px 12px; border-radius: 10px; background: #fff; color: #0052cc; font-weight: 700">Tham gia</span></a>
+<section style="display: flex; flex-direction: column; gap: 10px"><div style="display: flex; align-items: baseline"><h2 style="flex: 1">Kiến thức mẹ &amp; bé</h2><a href="StoreBlog.dc.html" style="font-size: 13px">Xem tất cả</a></div>
+<a href="StoreArticle.dc.html" style="display: flex; flex-direction: column; gap: 6px; text-decoration: none; color: #1f1a24"><span style="height: 150px; border-radius: 14px; background: #eff6ff"></span><span style="font-size: 12px; color: #1d4ed8; font-weight: 600">Dinh dưỡng 0–6 tháng</span><b style="font-size: 16px; line-height: 22px">Cách chọn sữa công thức cho bé sơ sinh: 5 điều mẹ cần biết</b></a>
+<a href="StoreArticle.dc.html" style="display: flex; gap: 10px; text-decoration: none; color: #1f1a24"><span style="width: 96px; height: 72px; border-radius: 10px; background: #fff7ed; flex: none"></span><span style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 12px; color: #c2410c; font-weight: 600">Chọn bỉm</span><b style="line-height: 20px">Bảng size bỉm theo cân nặng các hãng Nhật</b></span></a>
+</section>
+<section style="display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 16px; background: #fff; border: 1px solid #f3e4ec">
+<h2>Sỹ Mai Shop</h2>
+<span style="color: #4a4350; line-height: 20px">[ĐỊA CHỈ SHOP]<br>Mở cửa 7:00–21:30 hằng ngày · Hotline [SĐT]</span>
+<span role="img" aria-label="Bản đồ vị trí shop" style="height: 110px; border-radius: 10px; background: #f1f5f9; display: flex; align-items: center; justify-content: center; color: #475569; font-size: 12px">[BẢN ĐỒ GOOGLE MAPS]</span>
+<a href="StoreAbout.dc.html" style="font-weight: 600">Về chúng tôi &amp; cam kết chính hãng →</a>
+</section>
+</div>
+<nav aria-label="Điều hướng chính" style="position: absolute; left: 0; right: 0; bottom: 0; height: 64px; background: #fff; border-top: 1px solid #f3e4ec; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); font-size: 11px; text-align: center">
+<a href="StoreLanding.dc.html" aria-current="page" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #be185d; font-weight: 700; text-decoration: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Trang chủ</a>
+<a href="StoreHome.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #4a4350; text-decoration: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Danh mục</a>
+<a href="StorePromo.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #4a4350; text-decoration: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 12v10H4V12M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/></svg>Khuyến mãi</a>
+<a href="StoreBlog.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #4a4350; text-decoration: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 4h7a3 3 0 0 1 3 3v14a2 2 0 0 0-2-2H2zM22 4h-7a3 3 0 0 0-3 3v14a2 2 0 0 1 2-2h8z"/></svg>Kiến thức</a>
+<a href="StoreCheckout.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #4a4350; text-decoration: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6h15l-1.5 9h-12z"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg>Giỏ (2)</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":2480}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

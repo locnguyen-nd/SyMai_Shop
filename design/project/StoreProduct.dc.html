@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Storefront chi tiết sản phẩm</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1f1a24}
+a{color:#be185d}a:hover{color:#9d174d}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #ffffff; font-size: 14px">
+<header style="display: flex; align-items: center; gap: 8px; padding: 10px 12px">
+<a href="StoreHome.dc.html" aria-label="Quay lại" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1f1a24" stroke-width="2" aria-hidden="true"><path d="M15 18 9 12l6-6"/></svg></a>
+<div style="flex: 1; font-weight: 600">Chi tiết sản phẩm</div>
+</header>
+<div role="img" aria-label="Ảnh lon sữa Meiji số 0" style="margin: 0 16px; height: 260px; border-radius: 16px; background: #fdf2f8; display: flex; align-items: center; justify-content: center; color: #9d174d">[ẢNH LON SỮA – vuốt xem thêm]</div>
+<div style="padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+<h1 style="margin: 0; font-size: 20px; line-height: 26px">Sữa Meiji số 0 800g</h1>
+<div style="display: flex; gap: 6px; flex-wrap: wrap"><span style="font-size: 12px; padding: 3px 10px; border-radius: 999px; background: #ecfdf5; color: #065f46">Date xa T12/2027</span><span style="font-size: 12px; padding: 3px 10px; border-radius: 999px; background: #fdf2f8; color: #9d174d">Giá thùng tiết kiệm</span><span style="font-size: 12px; padding: 3px 10px; border-radius: 999px; background: #f3f4f6; color: #374151">0-12 tháng</span></div>
+<div style="display: flex; align-items: baseline; gap: 8px"><b style="font-size: 24px; color: #9d174d">520.000đ</b><s style="color: #6b6470">550.000đ</s></div>
+<fieldset style="border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px"><legend style="font-size: 13px; color: #5f5866; margin-bottom: 6px">Chọn quy cách</legend>
+<label style="display: flex; align-items: center; gap: 10px; padding: 12px; border: 2px solid #be185d; border-radius: 12px; background: #fdf2f8"><input type="radio" name="u" checked> <span style="flex: 1"><b>Lon</b></span><b>520.000đ</b></label>
+<label style="display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid #ead7e1; border-radius: 12px"><input type="radio" name="u"> <span style="flex: 1"><b>Thùng 6 lon</b><br><span style="font-size: 12px; color: #047857">Tiết kiệm 130.000đ</span></span><b>2.990.000đ</b></label>
+</fieldset>
+<div style="display: flex; align-items: center; gap: 12px"><span style="color: #5f5866">Số lượng</span>
+<button aria-label="Giảm" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid #ead7e1; background: #fff; font-size: 18px">−</button><b style="width: 24px; text-align: center">1</b><button aria-label="Tăng" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid #ead7e1; background: #fff; font-size: 18px">+</button>
+<span style="margin-left: auto; color: #047857; font-size: 13px">Còn hàng</span></div>
+<p style="margin: 0; color: #4a4350; line-height: 20px">Sữa công thức cho bé 0–12 tháng. [MÔ TẢ / THÀNH PHẦN]</p>
+</div>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px 20px; background: #fff; border-top: 1px solid #f3e4ec; display: flex; gap: 8px">
+<a href="#" style="flex: 1; display: flex; align-items: center; justify-content: center; border-radius: 12px; border: 1px solid #0068ff; color: #0052cc; text-decoration: none; font-weight: 600; min-height: 48px">Hỏi Zalo</a>
+<a href="#" style="flex: 1; display: flex; align-items: center; justify-content: center; border-radius: 12px; border: 1px solid #7c3aed; color: #6d28d9; text-decoration: none; font-weight: 600; min-height: 48px">Messenger</a>
+<a href="StoreCheckout.dc.html" style="flex: 2; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: #be185d; color: #fff; text-decoration: none; font-weight: 700; min-height: 48px">Thêm vào giỏ</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

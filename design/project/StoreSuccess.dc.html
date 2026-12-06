@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Storefront đặt hàng thành công</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1f1a24}
+a{color:#be185d}a:hover{color:#9d174d}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; overflow: hidden; background: #fff8fb; font-size: 14px; padding: 28px 20px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center">
+<div style="width: 64px; height: 64px; border-radius: 999px; background: #ecfdf5; display: flex; align-items: center; justify-content: center"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2.5" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></div>
+<h1 style="margin: 0; font-size: 22px">Đặt hàng thành công!</h1>
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 10px; background: #fff; border: 1px solid #f3e4ec"><span style="color: #5f5866">Mã đơn</span><b style="font-size: 18px; letter-spacing: .5px">SM2612060013</b><button aria-label="Sao chép mã đơn" style="border: 0; background: none; color: #be185d; font: inherit; font-weight: 600; min-height: 32px">Copy</button></div>
+<section aria-label="Chuyển khoản" style="width: 100%; background: #fff; border-radius: 16px; border: 1px solid #f3e4ec; padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 10px">
+<div role="img" aria-label="Mã VietQR" style="width: 190px; height: 190px; border-radius: 10px; border: 1px solid #ead7e1; background-image: repeating-linear-gradient(0deg, #1f1a24 0 9px, transparent 9px 18px), repeating-linear-gradient(90deg, #1f1a24 0 9px, transparent 9px 18px); background-blend-mode: difference; opacity: .85"></div>
+<div style="line-height: 22px">VCB · 0123 456 789 · SY MAI SHOP<br>Số tiền: <b style="color: #047857">1.560.000đ</b><br>Nội dung: <b>SM2612060013</b></div>
+<div style="font-size: 12px; color: #5f5866">Shop tự nhận diện khi tiền về và nhắn xác nhận.</div>
+</section>
+<a href="#" style="width: 100%; min-height: 50px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: #0068ff; color: #fff; text-decoration: none; font-weight: 700">Gửi mã đơn qua Zalo</a>
+<a href="#" style="width: 100%; min-height: 50px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: #7c3aed; color: #fff; text-decoration: none; font-weight: 700">Gửi qua Messenger</a>
+<a href="StoreLanding.dc.html" style="font-weight: 600">Tiếp tục mua sắm</a>
+<div style="font-size: 12px; color: #5f5866">Tra cứu đơn: mã đơn + 4 số cuối SĐT</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Admin dashboard kho</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1f1a24}
+a{color:#be185d}a:hover{color:#9d174d}
+td,th{padding:10px 12px;text-align:left}
+</style>
+</helmet>
+<div style="min-height: 1000px; display: flex; flex-wrap: wrap; background: #f7f4f6; font-size: 14px">
+<nav aria-label="Menu quản trị" style="flex: 1 1 220px; max-width: 240px; background: #ffffff; border-right: 1px solid #eadfe5; padding: 20px 14px; display: flex; flex-direction: column; gap: 4px; box-sizing: border-box">
+<div style="font-weight: 700; font-size: 18px; color: #be185d; padding: 0 10px 16px">Sỹ Mai Shop</div>
+<a href="#" style="padding: 10px 12px; border-radius: 8px; background: #fdf2f8; color: #9d174d; font-weight: 600; text-decoration: none">Tổng quan</a>
+<a href="#" style="padding: 10px 12px; border-radius: 8px; color: #3f3845; text-decoration: none">Bán hàng (POS)</a>
+<a href="#" style="padding: 10px 12px; border-radius: 8px; color: #3f3845; text-decoration: none">Đơn hàng <span style="float: right; background: #be185d; color: #fff; border-radius: 999px; padding: 0 8px; font-size: 12px">2</span></a>
+<a href="#" style="padding: 10px 12px; border-radius: 8px; color: #3f3845; text-decoration: none">Sản phẩm</a>
+<a href="#" style="padding: 10px 12px; border-radius: 8px; color: #3f3845; text-decoration: none">Nhập hàng</a>
+<a href="#" style="padding: 10px 12px; border-radius: 8px; color: #3f3845; text-decoration: none">Kiểm kê</a>
+<a href="#" style="padding: 10px 12px; border-radius: 8px; color: #3f3845; text-decoration: none">Khách hàng & công nợ</a>
+<a href="#" style="padding: 10px 12px; border-radius: 8px; color: #3f3845; text-decoration: none">CK chưa gán</a>
+<a href="#" style="padding: 10px 12px; border-radius: 8px; color: #3f3845; text-decoration: none">Báo cáo</a>
+<a href="#" style="padding: 10px 12px; border-radius: 8px; color: #3f3845; text-decoration: none">Cài đặt</a>
+<a href="#" style="padding: 10px 12px; border-radius: 8px; color: #3f3845; text-decoration: none">Migrate KiotViet</a>
+</nav>
+<main style="flex: 999 1 560px; min-width: 0; padding: 24px 28px; display: flex; flex-direction: column; gap: 20px; box-sizing: border-box">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<h1 style="margin: 0; font-size: 24px; flex: 1">Tổng quan hôm nay</h1>
+<span style="color: #5f5866">Chủ nhật, 06/12/2026</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px">
+<div style="background: #fff; border: 1px solid #eadfe5; border-radius: 12px; padding: 16px"><div style="color: #5f5866">Doanh thu</div><div style="font-size: 26px; font-weight: 700">[SỐ LIỆU]</div><div style="font-size: 12px; color: #5f5866">POS + Web</div></div>
+<div style="background: #fff; border: 1px solid #eadfe5; border-radius: 12px; padding: 16px"><div style="color: #5f5866">Số đơn</div><div style="font-size: 26px; font-weight: 700">[SỐ LIỆU]</div><div style="font-size: 12px; color: #5f5866">Tại quầy / Online</div></div>
+<div style="background: #fff; border: 1px solid #eadfe5; border-radius: 12px; padding: 16px"><div style="color: #5f5866">Lãi gộp (giá vốn theo lô)</div><div style="font-size: 26px; font-weight: 700">[SỐ LIỆU]</div><div style="font-size: 12px; color: #5f5866">Chỉ OWNER thấy</div></div>
+<div style="background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 16px"><div style="color: #9a3412">Đơn web chờ xác nhận</div><div style="font-size: 26px; font-weight: 700; color: #9a3412">2</div><a href="#" style="font-size: 12px">Xem đơn →</a></div>
+</div>
+<section style="background: #fff; border: 1px solid #eadfe5; border-radius: 12px; padding: 18px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px">
+<h2 style="margin: 0; font-size: 18px; flex: 1">Lô hàng cận date</h2>
+<div role="tablist" aria-label="Lọc theo hạn" style="display: flex; gap: 6px">
+<button role="tab" aria-selected="true" style="padding: 7px 12px; border-radius: 999px; border: 0; background: #b91c1c; color: #fff; font: inherit; font-weight: 600">Dưới 90 ngày · 6</button>
+<button role="tab" aria-selected="false" style="padding: 7px 12px; border-radius: 999px; border: 1px solid #fcd34d; background: #fffbeb; color: #92400e; font: inherit">Dưới 180 ngày · 14</button>
+<button role="tab" aria-selected="false" style="padding: 7px 12px; border-radius: 999px; border: 1px solid #e3d8de; background: #fff; color: #3f3845; font: inherit">Đã hết hạn · 1</button>
+</div>
+</div>
+<div style="overflow-x: auto"><table style="width: 100%; border-collapse: collapse">
+<thead><tr style="background: #faf6f8; color: #5f5866; font-size: 13px"><th>Sản phẩm</th><th>Số lô</th><th>HSD</th><th>Còn</th><th>Tồn (gốc)</th><th>Giá trị vốn</th><th></th></tr></thead>
+<tbody>
+<tr style="border-top: 1px solid #f1e8ed"><td><b>Sữa Meiji số 0 800g</b></td><td>MJ2405A</td><td>20/12/2026</td><td><span style="background: #fee2e2; color: #991b1b; padding: 2px 8px; border-radius: 999px; font-weight: 600">14 ngày</span></td><td>3 Lon</td><td>[GIÁ VỐN]</td><td><a href="#">Đẩy bán</a></td></tr>
+<tr style="border-top: 1px solid #f1e8ed"><td><b>Sữa Aptamil Profutura 1</b></td><td>AP2311</td><td>15/01/2027</td><td><span style="background: #fee2e2; color: #991b1b; padding: 2px 8px; border-radius: 999px; font-weight: 600">40 ngày</span></td><td>7 Lon</td><td>[GIÁ VỐN]</td><td><a href="#">Đẩy bán</a></td></tr>
+<tr style="border-top: 1px solid #f1e8ed"><td><b>Sữa nước Morinaga 180ml</b></td><td>MN0912</td><td>20/02/2027</td><td><span style="background: #fee2e2; color: #991b1b; padding: 2px 8px; border-radius: 999px; font-weight: 600">76 ngày</span></td><td>2 Lốc (8 Hộp)</td><td>[GIÁ VỐN]</td><td><a href="#">Đẩy bán</a></td></tr>
+</tbody></table></div>
+</section>
+<div style="display: flex; flex-wrap: wrap; gap: 20px">
+<section style="flex: 1 1 420px; background: #fff; border: 1px solid #eadfe5; border-radius: 12px; padding: 18px">
+<h2 style="margin: 0 0 12px; font-size: 18px">Sắp hết hàng</h2>
+<table style="width: 100%; border-collapse: collapse">
+<thead><tr style="background: #faf6f8; color: #5f5866; font-size: 13px"><th>Sản phẩm</th><th>Khả dụng</th><th>Tối thiểu</th><th></th></tr></thead>
+<tbody>
+<tr style="border-top: 1px solid #f1e8ed"><td>Bỉm Huggies dán NB74</td><td style="color: #b91c1c; font-weight: 600">2 Bịch</td><td>5</td><td><a href="#">Nhập hàng</a></td></tr>
+<tr style="border-top: 1px solid #f1e8ed"><td>Bobby quần XL38</td><td style="color: #b91c1c; font-weight: 600">1 Bịch</td><td>4</td><td><a href="#">Nhập hàng</a></td></tr>
+<tr style="border-top: 1px solid #f1e8ed"><td>Bình sữa Pigeon 160ml</td><td style="color: #b91c1c; font-weight: 600">0</td><td>3</td><td><a href="#">Nhập hàng</a></td></tr>
+</tbody></table>
+</section>
+<section style="flex: 1 1 420px; background: #fff; border: 1px solid #eadfe5; border-radius: 12px; padding: 18px">
+<h2 style="margin: 0 0 12px; font-size: 18px">Đơn web mới</h2>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px; border: 1px solid #fed7aa; background: #fffbf5; border-radius: 10px"><div style="flex: 1"><b>SM2612060013</b> · Nguyễn Thị Lan · 0912 345 678<div style="font-size: 12px; color: #5f5866">Giao tận nơi · Chuyển khoản (chưa nhận) · 2 món</div></div><button style="padding: 8px 14px; border-radius: 8px; border: 0; background: #be185d; color: #fff; font: inherit; font-weight: 600">Xác nhận</button></div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px; border: 1px solid #eadfe5; border-radius: 10px"><div style="flex: 1"><b>SM2612060014</b> · Trần Mai · 0987 *** 321<div style="font-size: 12px; color: #5f5866">Lấy tại shop · COD · 1 món</div></div><button style="padding: 8px 14px; border-radius: 8px; border: 0; background: #be185d; color: #fff; font: inherit; font-weight: 600">Xác nhận</button></div>
+</div>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

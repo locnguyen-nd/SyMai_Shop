@@ -1,0 +1,169 @@
+{
+"v": 3,
+"createdOnFiles": {
+"v": 1,
+"at": "2026-12-06T08:25:00Z"
+},
+"title": "Sỹ Mai Shop – Thiết kế giao diện & DB",
+"launch": {
+"view": "canvas"
+},
+"pages": [],
+"boards": {
+"Main.dc.html": {
+"x": 0,
+"y": 0,
+"w": 1366,
+"h": 768,
+"title": "POS – Bán hàng",
+"expand": "fill"
+},
+"PosPayment.dc.html": {
+"x": 1446,
+"y": 0,
+"w": 1180,
+"h": 768,
+"title": "POS – Thanh toán & Hóa đơn K80"
+},
+"AdminDashboard.dc.html": {
+"x": 0,
+"y": 1240,
+"w": 1440,
+"h": 1000,
+"title": "Admin – Dashboard kho & cận date",
+"expand": "fill"
+},
+"AdminProduct.dc.html": {
+"x": 1520,
+"y": 1240,
+"w": 1440,
+"h": 1100,
+"title": "Admin – Sản phẩm & đơn vị tính",
+"expand": "fill"
+},
+"StoreHome.dc.html": {
+"x": 0,
+"y": 2720,
+"w": 390,
+"h": 844,
+"title": "Web – Danh mục"
+},
+"StoreProduct.dc.html": {
+"x": 470,
+"y": 2720,
+"w": 390,
+"h": 844,
+"title": "Web – Chi tiết SP"
+},
+"StoreCheckout.dc.html": {
+"x": 940,
+"y": 2720,
+"w": 390,
+"h": 844,
+"title": "Web – Checkout 1 bước"
+},
+"StoreSuccess.dc.html": {
+"x": 1410,
+"y": 2720,
+"w": 390,
+"h": 844,
+"title": "Web – Đặt hàng thành công"
+},
+"DbErd.dc.html": {
+"x": 0,
+"y": 6740,
+"w": 2612,
+"h": 2256,
+"title": "Database – ERD"
+},
+"StoreLanding.dc.html": {
+"x": 0,
+"y": 3864,
+"w": 390,
+"h": 2480,
+"title": "Web – Trang chủ"
+},
+"StorePromo.dc.html": {
+"x": 470,
+"y": 3864,
+"w": 390,
+"h": 1520,
+"title": "Web – Khuyến mãi"
+},
+"StoreBlog.dc.html": {
+"x": 940,
+"y": 3864,
+"w": 390,
+"h": 1240,
+"title": "Web – Blog kiến thức"
+},
+"StoreArticle.dc.html": {
+"x": 1410,
+"y": 3864,
+"w": 390,
+"h": 1480,
+"title": "Web – Bài viết (gắn sản phẩm)"
+},
+"StoreAbout.dc.html": {
+"x": 1880,
+"y": 3864,
+"w": 390,
+"h": 1500,
+"title": "Web – Giới thiệu & cam kết"
+}
+},
+"order": [
+"Main.dc.html",
+"PosPayment.dc.html",
+"AdminDashboard.dc.html",
+"AdminProduct.dc.html",
+"StoreHome.dc.html",
+"StoreProduct.dc.html",
+"StoreCheckout.dc.html",
+"StoreSuccess.dc.html",
+"StoreLanding.dc.html",
+"StorePromo.dc.html",
+"StoreBlog.dc.html",
+"StoreArticle.dc.html",
+"StoreAbout.dc.html",
+"DbErd.dc.html"
+],
+"notes": {
+"t1": {
+"x": 0,
+"y": -300,
+"text": "POS tại quầy",
+"kind": "title1",
+"maxW": 2626
+},
+"t2": {
+"x": 0,
+"y": 940,
+"text": "Admin & Kho",
+"kind": "title1",
+"maxW": 2960
+},
+"t3": {
+"x": 0,
+"y": 2420,
+"text": "Storefront mobile – mua hàng",
+"kind": "title1",
+"maxW": 1800
+},
+"t4": {
+"x": 0,
+"y": 6440,
+"text": "Database (PostgreSQL 16, schema v0.2)",
+"kind": "title1",
+"maxW": 2612
+},
+"t5": {
+"x": 0,
+"y": 3564,
+"text": "Storefront mobile – kéo khách (trang chủ, khuyến mãi, kiến thức)",
+"kind": "title1",
+"maxW": 2350
+}
+},
+"designSystems": []
+}

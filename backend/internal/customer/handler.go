@@ -14,11 +14,11 @@ import (
 // Handler là HTTP handler cho /customers.
 type Handler struct{ Svc *Service }
 
-// Mount gắn route /customers vào router /v1. OWNER/MANAGER/CASHIER được dùng; WAREHOUSE không.
+// Mount gắn route /customers vào router /v1. OWNER/STAFF được dùng.
 func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.Store) {
 	h := &Handler{Svc: svc}
 	r.Route("/customers", func(c chi.Router) {
-		c.Use(auth.Authenticate(tm), auth.RequireRole(auth.RoleOwner, auth.RoleManager, auth.RoleCashier))
+		c.Use(auth.Authenticate(tm), auth.RequireRole(auth.RoleOwner, auth.RoleStaff))
 		c.Get("/", httpx.Handle(h.List))
 		c.Post("/", httpx.Handle(h.Create))
 		c.Get("/{id}/debt", httpx.Handle(h.Debt))

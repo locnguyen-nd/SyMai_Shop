@@ -28,7 +28,7 @@ type ReceiptInput struct {
 	SupplierID      *int64             `json:"supplier_id"`
 	Note            string             `json:"note"`
 	PaidAmount      int64              `json:"paid_amount"`
-	AllowPastExpiry bool               `json:"allow_past_expiry"` // chỉ OWNER/MANAGER
+	AllowPastExpiry bool               `json:"allow_past_expiry"` // chỉ OWNER
 	Items           []ReceiptItemInput `json:"items"`
 }
 

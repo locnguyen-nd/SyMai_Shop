@@ -10,7 +10,7 @@ import (
 )
 
 // QA bổ sung: nhập hàng và kiểm kê đồng thời trên cùng lô -> bất bội Σ movements = qty_on_hand,
-// product_stock = Σ lô, không deadlock; unit_cost trong alerts chỉ OWNER/MANAGER.
+// product_stock = Σ lô, không deadlock; unit_cost trong alerts chỉ OWNER/OWNER.
 func TestQA_ConcurrentReceiptAndAdjustmentSameBatch(t *testing.T) {
 	e := newEnv(t)
 	p := e.seedProduct("SKUQA", true, 0)
@@ -46,7 +46,7 @@ func TestQA_AlertsUnitCostByRole(t *testing.T) {
 	e := newEnv(t)
 	p := e.seedProduct("SKUQB", true, 0)
 	e.receiptAndComplete(fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1,"unit_cost":1000,"batch_code":"E","expiry_date":%q}]}`, p.baseUnit, ds(today().AddDate(0, 0, 10))))
-	for role, want := range map[auth.Role]bool{auth.RoleOwner: true, auth.RoleManager: true, auth.RoleCashier: false, auth.RoleWarehouse: false} {
+	for role, want := range map[auth.Role]bool{auth.RoleOwner: true, auth.RoleStaff: false} {
 		code, r := e.call(role, http.MethodGet, "/inventory/alerts", "")
 		if code != 200 {
 			t.Fatalf("%s %d", role, code)

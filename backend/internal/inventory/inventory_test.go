@@ -25,7 +25,7 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{t: t, app: testutil.NewApp(t), tok: map[auth.Role]string{}, uid: map[auth.Role]int64{}}
-	for _, r := range []auth.Role{auth.RoleOwner, auth.RoleManager, auth.RoleCashier, auth.RoleWarehouse} {
+	for _, r := range []auth.Role{auth.RoleOwner, auth.RoleStaff} {
 		var id int64
 		if err := e.app.Pool.QueryRow(context.Background(),
 			`INSERT INTO users (username, full_name, password_hash, role) VALUES ($1::citext,$1::text,'x',$2::user_role) RETURNING id`,
@@ -112,11 +112,11 @@ func (e *env) receipt(role auth.Role, body string) (int, map[string]any) {
 
 func (e *env) receiptAndComplete(body string) map[string]any {
 	e.t.Helper()
-	code, r := e.receipt(auth.RoleWarehouse, body)
+	code, r := e.receipt(auth.RoleStaff, body)
 	if code != 201 {
 		e.t.Fatalf("create receipt %d %v", code, r)
 	}
-	code, r = e.call(auth.RoleWarehouse, http.MethodPost, fmt.Sprintf("/inventory/receipts/%d/complete", num(r, "id")), "")
+	code, r = e.call(auth.RoleStaff, http.MethodPost, fmt.Sprintf("/inventory/receipts/%d/complete", num(r, "id")), "")
 	if code != 200 {
 		e.t.Fatalf("complete %d %v", code, r)
 	}
@@ -129,7 +129,7 @@ func TestAC1_AC2_ReceiptCreatesAndMergesBatch(t *testing.T) {
 	exp := ds(today().AddDate(1, 0, 0))
 
 	// DRAFT chưa đổi tồn
-	code, r := e.receipt(auth.RoleWarehouse, fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":2,"unit_cost":100000,"batch_code":"B1","expiry_date":%q}]}`, p.boxUnit, exp))
+	code, r := e.receipt(auth.RoleStaff, fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":2,"unit_cost":100000,"batch_code":"B1","expiry_date":%q}]}`, p.boxUnit, exp))
 	if code != 201 || r["status"] != "DRAFT" || !strings.HasPrefix(r["code"].(string), "PN") {
 		t.Fatalf("create: %d %v", code, r)
 	}
@@ -139,7 +139,7 @@ func TestAC1_AC2_ReceiptCreatesAndMergesBatch(t *testing.T) {
 	if n := e.q1(`SELECT count(*) FROM stock_batches`); n != 0 {
 		t.Fatal("draft must not create batches")
 	}
-	code, r = e.call(auth.RoleWarehouse, http.MethodPost, fmt.Sprintf("/inventory/receipts/%d/complete", num(r, "id")), "")
+	code, r = e.call(auth.RoleStaff, http.MethodPost, fmt.Sprintf("/inventory/receipts/%d/complete", num(r, "id")), "")
 	if code != 200 || r["status"] != "COMPLETED" {
 		t.Fatalf("complete: %d %v", code, r)
 	}
@@ -191,7 +191,7 @@ func TestAC3_CompleteIdempotentAndCancelled(t *testing.T) {
 	r1 := e.receiptAndComplete(fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1,"unit_cost":60000,"batch_code":"X","expiry_date":%q}]}`, p.boxUnit, exp))
 	id := num(r1, "id")
 	for i := 0; i < 2; i++ {
-		code, r2 := e.call(auth.RoleWarehouse, http.MethodPost, fmt.Sprintf("/inventory/receipts/%d/complete", id), "")
+		code, r2 := e.call(auth.RoleStaff, http.MethodPost, fmt.Sprintf("/inventory/receipts/%d/complete", id), "")
 		if code != 200 || num(r2, "id") != id || r2["status"] != "COMPLETED" {
 			t.Fatalf("replay: %d %v", code, r2)
 		}
@@ -204,15 +204,15 @@ func TestAC3_CompleteIdempotentAndCancelled(t *testing.T) {
 	}
 
 	// CANCELLED -> 409
-	_, d := e.receipt(auth.RoleWarehouse, fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1,"unit_cost":60000,"batch_code":"Y","expiry_date":%q}]}`, p.boxUnit, exp))
+	_, d := e.receipt(auth.RoleStaff, fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1,"unit_cost":60000,"batch_code":"Y","expiry_date":%q}]}`, p.boxUnit, exp))
 	if _, err := e.app.Pool.Exec(context.Background(), `UPDATE goods_receipts SET status='CANCELLED' WHERE id=$1`, num(d, "id")); err != nil {
 		t.Fatal(err)
 	}
-	code, _ := e.call(auth.RoleWarehouse, http.MethodPost, fmt.Sprintf("/inventory/receipts/%d/complete", num(d, "id")), "")
+	code, _ := e.call(auth.RoleStaff, http.MethodPost, fmt.Sprintf("/inventory/receipts/%d/complete", num(d, "id")), "")
 	if code != 409 {
 		t.Fatalf("cancelled complete: %d", code)
 	}
-	if code, _ := e.call(auth.RoleWarehouse, http.MethodPost, "/inventory/receipts/999999/complete", ""); code != 404 {
+	if code, _ := e.call(auth.RoleStaff, http.MethodPost, "/inventory/receipts/999999/complete", ""); code != 404 {
 		t.Fatalf("missing receipt: %d", code)
 	}
 	e.invariants()
@@ -227,36 +227,36 @@ func TestAC4_ExpiryRules(t *testing.T) {
 	body := func(unit int64, extra string) string {
 		return fmt.Sprintf(`{%s"items":[{"unit_id":%d,"qty":1,"unit_cost":1000,"batch_code":"L"%s}]}`, "", unit, extra)
 	}
-	if code, _ := e.receipt(auth.RoleWarehouse, body(p.baseUnit, "")); code != 422 {
+	if code, _ := e.receipt(auth.RoleStaff, body(p.baseUnit, "")); code != 422 {
 		t.Fatalf("missing expiry: %d", code)
 	}
-	if code, _ := e.receipt(auth.RoleWarehouse, body(p.baseUnit, `,"expiry_date":"`+past+`"`)); code != 422 {
+	if code, _ := e.receipt(auth.RoleStaff, body(p.baseUnit, `,"expiry_date":"`+past+`"`)); code != 422 {
 		t.Fatalf("past expiry: %d", code)
 	}
-	if code, _ := e.receipt(auth.RoleWarehouse, body(p.baseUnit, `,"expiry_date":"2027-13-40"`)); code != 422 {
+	if code, _ := e.receipt(auth.RoleStaff, body(p.baseUnit, `,"expiry_date":"2027-13-40"`)); code != 422 {
 		t.Fatalf("bad date: %d", code)
 	}
 	// hôm nay vẫn hợp lệ
-	if code, _ := e.receipt(auth.RoleWarehouse, body(p.baseUnit, `,"expiry_date":"`+ds(today())+`"`)); code != 201 {
+	if code, _ := e.receipt(auth.RoleStaff, body(p.baseUnit, `,"expiry_date":"`+ds(today())+`"`)); code != 201 {
 		t.Fatalf("today expiry: %d", code)
 	}
 	pastBody := fmt.Sprintf(`{"allow_past_expiry":true,"items":[{"unit_id":%d,"qty":3,"unit_cost":1000,"batch_code":"OLD","expiry_date":%q}]}`, p.baseUnit, past)
-	if code, _ := e.receipt(auth.RoleWarehouse, pastBody); code != 403 {
+	if code, _ := e.receipt(auth.RoleStaff, pastBody); code != 403 {
 		t.Fatalf("warehouse with flag: %d", code)
 	}
-	if code, _ := e.receipt(auth.RoleCashier, pastBody); code != 403 {
+	if code, _ := e.receipt(auth.RoleStaff, pastBody); code != 403 {
 		t.Fatalf("cashier: %d", code)
 	}
-	code, r := e.receipt(auth.RoleManager, pastBody)
+	code, r := e.receipt(auth.RoleOwner, pastBody)
 	if code != 201 {
 		t.Fatalf("manager with flag: %d %v", code, r)
 	}
 	id := num(r, "id")
-	// complete không kèm cờ -> 422; kèm cờ (MANAGER) -> OK
-	if code, _ := e.call(auth.RoleWarehouse, http.MethodPost, fmt.Sprintf("/inventory/receipts/%d/complete", id), ""); code != 422 {
+	// complete không kèm cờ -> 422; kèm cờ (OWNER) -> OK
+	if code, _ := e.call(auth.RoleStaff, http.MethodPost, fmt.Sprintf("/inventory/receipts/%d/complete", id), ""); code != 422 {
 		t.Fatalf("complete past without flag: %d", code)
 	}
-	if code, r := e.call(auth.RoleManager, http.MethodPost, fmt.Sprintf("/inventory/receipts/%d/complete", id), `{"allow_past_expiry":true}`); code != 200 {
+	if code, r := e.call(auth.RoleOwner, http.MethodPost, fmt.Sprintf("/inventory/receipts/%d/complete", id), `{"allow_past_expiry":true}`); code != 200 {
 		t.Fatalf("complete past with flag: %d %v", code, r)
 	}
 	if q := e.q1(`SELECT qty_on_hand FROM stock_batches WHERE product_id=$1 AND batch_code='OLD'`, p.id); q != 3 {
@@ -293,7 +293,7 @@ func TestReceiptValidationAndAuthz(t *testing.T) {
 		"unknown fld": `{"foo":1,"items":[]}`,
 	}
 	for name, b := range cases {
-		if code, _ := e.receipt(auth.RoleWarehouse, b); code != 422 {
+		if code, _ := e.receipt(auth.RoleStaff, b); code != 422 {
 			t.Errorf("%s: want 422 got %d", name, code)
 		}
 	}
@@ -301,11 +301,8 @@ func TestReceiptValidationAndAuthz(t *testing.T) {
 	if code, _ := e.receipt("", ok); code != 401 {
 		t.Errorf("anon: %d", code)
 	}
-	if code, _ := e.receipt(auth.RoleCashier, ok); code != 403 {
-		t.Errorf("cashier create receipt: %d", code)
-	}
-	if code, _ := e.call(auth.RoleCashier, http.MethodPost, "/inventory/receipts/1/complete", ""); code != 403 {
-		t.Errorf("cashier complete: %d", code)
+	if code, _ := e.receipt(auth.RoleStaff, ok); code != 201 {
+		t.Errorf("staff create receipt: %d", code)
 	}
 }
 
@@ -330,7 +327,7 @@ func TestAC5_Alerts(t *testing.T) {
 	mk("empty", 10, 0) // hết hàng, bỏ qua
 	want := map[string]string{"m1": "EXPIRED", "d0": "LT_90", "d89": "LT_90", "d90": "LT_180", "d179": "LT_180"}
 
-	code, r := e.call(auth.RoleCashier, http.MethodGet, "/inventory/alerts", "")
+	code, r := e.call(auth.RoleStaff, http.MethodGet, "/inventory/alerts", "")
 	if code != 200 {
 		t.Fatalf("%d %v", code, r)
 	}
@@ -339,7 +336,7 @@ func TestAC5_Alerts(t *testing.T) {
 		m := x.(map[string]any)
 		got[m["batch_code"].(string)] = m["bucket"].(string)
 		if _, has := m["unit_cost"]; has {
-			t.Error("unit_cost leaked to CASHIER in alerts")
+			t.Error("unit_cost leaked to STAFF in alerts")
 		}
 		if m["batch_code"] == "d89" && num(m, "days_left") != 89 {
 			t.Errorf("days_left %v", m["days_left"])
@@ -356,7 +353,7 @@ func TestAC5_Alerts(t *testing.T) {
 
 	// low stock: available = on_hand - reserved <= min_stock
 	low := func(id int64) (bool, int64) {
-		_, r := e.call(auth.RoleCashier, http.MethodGet, "/inventory/alerts", "")
+		_, r := e.call(auth.RoleStaff, http.MethodGet, "/inventory/alerts", "")
 		for _, x := range r["low_stock"].([]any) {
 			m := x.(map[string]any)
 			if num(m, "product_id") == id {
@@ -391,7 +388,7 @@ func TestAC8_UnitCostVisibility(t *testing.T) {
 	p := e.seedProduct("SKU8", true, 0)
 	exp := ds(today().AddDate(1, 0, 0))
 	e.receiptAndComplete(fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1,"unit_cost":9000,"batch_code":"C","expiry_date":%q}]}`, p.baseUnit, exp))
-	for role, want := range map[auth.Role]bool{auth.RoleOwner: true, auth.RoleManager: true, auth.RoleCashier: false, auth.RoleWarehouse: false} {
+	for role, want := range map[auth.Role]bool{auth.RoleOwner: true, auth.RoleStaff: false} {
 		code, r := e.call(role, http.MethodGet, fmt.Sprintf("/inventory/batches?product_id=%d", p.id), "")
 		if code != 200 {
 			t.Fatalf("%s: %d", role, code)
@@ -434,24 +431,20 @@ func TestAC6_Adjustments(t *testing.T) {
 
 	// reason bắt buộc, kind hợp lệ
 	bad := fmt.Sprintf(`{"kind":"STOCKTAKE","reason":"  ","items":[{"batch_id":%d,"actual_qty":1}]}`, bid)
-	if code, _ := e.call(auth.RoleWarehouse, http.MethodPost, "/inventory/adjustments", bad); code != 422 {
+	if code, _ := e.call(auth.RoleStaff, http.MethodPost, "/inventory/adjustments", bad); code != 422 {
 		t.Fatalf("empty reason: %d", code)
 	}
-	if code, _ := e.call(auth.RoleWarehouse, http.MethodPost, "/inventory/adjustments",
+	if code, _ := e.call(auth.RoleStaff, http.MethodPost, "/inventory/adjustments",
 		fmt.Sprintf(`{"kind":"NOPE","reason":"x","items":[{"batch_id":%d,"actual_qty":1}]}`, bid)); code != 422 {
 		t.Fatalf("bad kind: %d", code)
 	}
-	if code, _ := e.call(auth.RoleCashier, http.MethodPost, "/inventory/adjustments",
-		fmt.Sprintf(`{"kind":"OTHER","reason":"x","items":[{"batch_id":%d,"actual_qty":1}]}`, bid)); code != 403 {
-		t.Fatalf("cashier create: %d", code)
-	}
 
-	// Tạo (WAREHOUSE) — chưa đổi tồn
+	// Tạo (STAFF) — chưa đổi tồn
 	newExp := ds(today().AddDate(0, 6, 0))
 	body := fmt.Sprintf(`{"kind":"STOCKTAKE","reason":"Kiểm kê tháng 12","items":[
 		{"batch_id":%d,"actual_qty":10},
 		{"product_id":%d,"batch_code":"NEW1","expiry_date":%q,"actual_qty":4,"unit_cost":18000}]}`, bid, p.id, newExp)
-	code, a := e.call(auth.RoleWarehouse, http.MethodPost, "/inventory/adjustments", body)
+	code, a := e.call(auth.RoleStaff, http.MethodPost, "/inventory/adjustments", body)
 	if code != 201 || a["status"] != "DRAFT" {
 		t.Fatalf("create adj: %d %v", code, a)
 	}
@@ -459,14 +452,14 @@ func TestAC6_Adjustments(t *testing.T) {
 		t.Fatalf("draft changed stock: %d", q)
 	}
 	path := fmt.Sprintf("/inventory/adjustments/%d/complete", num(a, "id"))
-	if code, _ := e.call(auth.RoleWarehouse, http.MethodPost, path, ""); code != 403 {
+	if code, _ := e.call(auth.RoleStaff, http.MethodPost, path, ""); code != 403 {
 		t.Fatalf("warehouse complete: %d", code)
 	}
-	if code, _ := e.call(auth.RoleCashier, http.MethodPost, path, ""); code != 403 {
+	if code, _ := e.call(auth.RoleStaff, http.MethodPost, path, ""); code != 403 {
 		t.Fatalf("cashier complete: %d", code)
 	}
-	code, a = e.call(auth.RoleManager, http.MethodPost, path, "")
-	if code != 200 || a["status"] != "COMPLETED" || num(a, "approved_by") != e.uid[auth.RoleManager] {
+	code, a = e.call(auth.RoleOwner, http.MethodPost, path, "")
+	if code != 200 || a["status"] != "COMPLETED" || num(a, "approved_by") != e.uid[auth.RoleOwner] {
 		t.Fatalf("complete: %d %v", code, a)
 	}
 	if q := e.q1(`SELECT qty_on_hand FROM stock_batches WHERE id=$1`, bid); q != 10 {
@@ -541,12 +534,12 @@ func TestAC7_ConcurrentReceiptsSameBatch(t *testing.T) {
 				{"unit_id":%d,"qty":1,"unit_cost":60000,"batch_code":"S","expiry_date":%q},
 				{"unit_id":%d,"qty":1,"unit_cost":30000,"batch_code":"S","expiry_date":%q}]}`,
 				first.boxUnit, exp, second.baseUnit, exp)
-			code, r := e.receipt(auth.RoleWarehouse, body)
+			code, r := e.receipt(auth.RoleStaff, body)
 			if code != 201 {
 				errs <- fmt.Sprintf("create %d %v", code, r)
 				return
 			}
-			code, r = e.call(auth.RoleWarehouse, http.MethodPost, fmt.Sprintf("/inventory/receipts/%d/complete", num(r, "id")), "")
+			code, r = e.call(auth.RoleStaff, http.MethodPost, fmt.Sprintf("/inventory/receipts/%d/complete", num(r, "id")), "")
 			if code != 200 {
 				errs <- fmt.Sprintf("complete %d %v", code, r)
 			}
@@ -573,14 +566,14 @@ func TestAC7_ConcurrentCompleteSameReceipt(t *testing.T) {
 	e := newEnv(t)
 	p := e.seedProduct("SKUR", true, 0)
 	exp := ds(today().AddDate(1, 0, 0))
-	_, r := e.receipt(auth.RoleWarehouse, fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1,"unit_cost":6000,"batch_code":"Q","expiry_date":%q}]}`, p.boxUnit, exp))
+	_, r := e.receipt(auth.RoleStaff, fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1,"unit_cost":6000,"batch_code":"Q","expiry_date":%q}]}`, p.boxUnit, exp))
 	path := fmt.Sprintf("/inventory/receipts/%d/complete", num(r, "id"))
 	var wg sync.WaitGroup
 	for i := 0; i < 10; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if code, _ := e.call(auth.RoleWarehouse, http.MethodPost, path, ""); code != 200 {
+			if code, _ := e.call(auth.RoleStaff, http.MethodPost, path, ""); code != 200 {
 				t.Errorf("complete: %d", code)
 			}
 		}()

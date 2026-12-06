@@ -21,7 +21,7 @@ func newTM(t *testing.T) *TokenManager {
 
 func TestTokenRoundTrip(t *testing.T) {
 	tm := newTM(t)
-	tok, exp, err := tm.Issue(42, RoleManager, "sid-1")
+	tok, exp, err := tm.Issue(42, RoleStaff, "sid-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestTokenRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	uid, _ := c.UserID()
-	if uid != 42 || c.Role != RoleManager || c.SessionID != "sid-1" {
+	if uid != 42 || c.Role != RoleStaff || c.SessionID != "sid-1" {
 		t.Fatalf("claims=%+v", c)
 	}
 }
@@ -85,9 +85,8 @@ func serve(tm *TokenManager, header string, roles ...Role) *httptest.ResponseRec
 
 func TestRBAC(t *testing.T) {
 	tm := newTM(t)
-	cashier, _, _ := tm.Issue(1, RoleCashier, "s")
+	staff, _, _ := tm.Issue(1, RoleStaff, "s")
 	owner, _, _ := tm.Issue(2, RoleOwner, "s")
-	manager, _, _ := tm.Issue(3, RoleManager, "s")
 
 	cases := []struct {
 		name, header string
@@ -96,17 +95,34 @@ func TestRBAC(t *testing.T) {
 		{"no token", "", 401},
 		{"garbage", "Bearer xyz", 401},
 		{"wrong scheme", "Basic abc", 401},
-		{"cashier forbidden", "Bearer " + cashier, 403},
+		{"staff forbidden", "Bearer " + staff, 403},
 		{"owner ok", "Bearer " + owner, 200},
-		{"manager ok", "bearer " + manager, 200},
+		{"owner lowercase scheme", "bearer " + owner, 200},
 	}
 	for _, c := range cases {
-		rec := serve(tm, c.header, RoleOwner, RoleManager)
+		rec := serve(tm, c.header, RoleOwner)
 		if rec.Code != c.want {
 			t.Errorf("%s: got %d want %d", c.name, rec.Code, c.want)
 		}
 		if c.want >= 400 && !strings.Contains(rec.Body.String(), map[int]string{401: "UNAUTHORIZED", 403: "FORBIDDEN"}[c.want]) {
 			t.Errorf("%s: body=%s", c.name, rec.Body.String())
+		}
+	}
+}
+
+// AC1: token mang role cũ (MANAGER/CASHIER/WAREHOUSE) bị từ chối ở tầng ứng dụng.
+func TestLegacyRoleTokenRejected(t *testing.T) {
+	tm := newTM(t)
+	for _, r := range []Role{"MANAGER", "CASHIER", "WAREHOUSE", ""} {
+		tok, _, err := tm.Issue(1, r, "s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tm.Parse(tok); err == nil {
+			t.Errorf("role %q must be rejected", r)
+		}
+		if rec := serve(tm, "Bearer "+tok, RoleOwner, RoleStaff); rec.Code != 401 {
+			t.Errorf("role %q: got %d want 401", r, rec.Code)
 		}
 	}
 }

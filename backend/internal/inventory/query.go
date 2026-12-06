@@ -7,7 +7,7 @@ import (
 	"github.com/symaishop/symaishop/internal/platform/auth"
 )
 
-// Batch khớp openapi Batch; unit_cost chỉ có với OWNER/MANAGER.
+// Batch khớp openapi Batch; unit_cost chỉ có với OWNER.
 type Batch struct {
 	ID          int64   `json:"id"`
 	ProductID   int64   `json:"product_id"`

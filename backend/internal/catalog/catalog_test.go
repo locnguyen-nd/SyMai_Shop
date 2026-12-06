@@ -56,7 +56,7 @@ func product(sku, name string, units ...map[string]any) map[string]any {
 
 func mustCreate(t *testing.T, e env, body map[string]any) map[string]any {
 	t.Helper()
-	code, out := e.do(t, auth.RoleManager, "POST", "/v1/products", body)
+	code, out := e.do(t, auth.RoleOwner, "POST", "/v1/products", body)
 	if code != 201 {
 		t.Fatalf("create: %d %v", code, out)
 	}
@@ -159,7 +159,7 @@ func TestUpdateSyncUnits_AC3(t *testing.T) {
 		map[string]any{"id": lon, "name": "Lon", "factor": 1, "is_base": true, "price": 2, "barcodes": []string{"111"}},
 		map[string]any{"id": thung, "name": "Thùng", "factor": 6, "price": 7, "barcodes": []string{"667"}},
 		unit("Combo 2", 2, false, 4))
-	code, out := e.do(t, auth.RoleManager, "PUT", path, body)
+	code, out := e.do(t, auth.RoleOwner, "PUT", path, body)
 	if code != 200 {
 		t.Fatalf("put: %d %v", code, out)
 	}
@@ -180,7 +180,7 @@ func TestUpdateSyncUnits_AC3(t *testing.T) {
 	body = product("SKU1", "A",
 		map[string]any{"id": lon, "name": "Thùng", "factor": 1, "is_base": true, "price": 2},
 		map[string]any{"id": thung, "name": "Lon", "factor": 6, "price": 7})
-	code, out = e.do(t, auth.RoleManager, "PUT", path, body)
+	code, out = e.do(t, auth.RoleOwner, "PUT", path, body)
 	if code != 200 {
 		t.Fatalf("swap names: %d %v", code, out)
 	}
@@ -190,18 +190,18 @@ func TestUpdateSyncUnits_AC3(t *testing.T) {
 	var uid, orderID int64
 	_ = e.app.Pool.QueryRow(ctx, "SELECT id FROM product_units WHERE product_id=$1 AND NOT is_base", id).Scan(&uid)
 	insertOrderItem(t, e, id, uid, &orderID)
-	code, out = e.do(t, auth.RoleManager, "PUT", path,
+	code, out = e.do(t, auth.RoleOwner, "PUT", path,
 		product("SKU1", "A", map[string]any{"id": lon, "name": "Thùng", "factor": 1, "is_base": true, "price": 2}))
 	if code != 409 {
 		t.Fatalf("delete used unit: %d %v", code, out)
 	}
 	// Unit vẫn còn nguyên (rollback).
-	code, out = e.do(t, auth.RoleManager, "GET", path, nil)
+	code, out = e.do(t, auth.RoleOwner, "GET", path, nil)
 	if code != 200 || len(out["units"].([]any)) != 2 {
 		t.Fatalf("rollback failed: %v", out)
 	}
 
-	code, _ = e.do(t, auth.RoleManager, "PUT", "/v1/products/999999", product("X", "A", unit("Lon", 1, true, 1)))
+	code, _ = e.do(t, auth.RoleOwner, "PUT", "/v1/products/999999", product("X", "A", unit("Lon", 1, true, 1)))
 	if code != 404 {
 		t.Fatalf("missing product: %d", code)
 	}
@@ -264,19 +264,19 @@ func TestListSearchPaging_AC4(t *testing.T) {
 	}
 	mustCreate(t, e, product("ZZ", "Bỉm Bobby", unit("Gói", 1, true, 100)))
 
-	_, out := e.do(t, auth.RoleCashier, "GET", "/v1/products?q=sua+meji", nil)
+	_, out := e.do(t, auth.RoleStaff, "GET", "/v1/products?q=sua+meji", nil)
 	if n := len(out["items"].([]any)); n != 5 {
 		t.Fatalf("q unaccent: %d", n)
 	}
-	_, out = e.do(t, auth.RoleCashier, "GET", "/v1/products?q=BC3", nil)
+	_, out = e.do(t, auth.RoleStaff, "GET", "/v1/products?q=BC3", nil)
 	if n := len(out["items"].([]any)); n != 1 {
 		t.Fatalf("q barcode: %d", n)
 	}
-	_, out = e.do(t, auth.RoleWarehouse, "GET", "/v1/products?brand_id="+itoa(brandID), nil)
+	_, out = e.do(t, auth.RoleStaff, "GET", "/v1/products?brand_id="+itoa(brandID), nil)
 	if n := len(out["items"].([]any)); n != 3 {
 		t.Fatalf("brand filter: %d", n)
 	}
-	_, out = e.do(t, auth.RoleCashier, "GET", "/v1/products?is_active=false", nil)
+	_, out = e.do(t, auth.RoleStaff, "GET", "/v1/products?is_active=false", nil)
 	if n := len(out["items"].([]any)); n != 0 {
 		t.Fatalf("inactive: %d", n)
 	}
@@ -285,7 +285,7 @@ func TestListSearchPaging_AC4(t *testing.T) {
 	path := "/v1/products?limit=4"
 	pages := 0
 	for {
-		code, out := e.do(t, auth.RoleCashier, "GET", path, nil)
+		code, out := e.do(t, auth.RoleStaff, "GET", path, nil)
 		if code != 200 {
 			t.Fatalf("page: %d %v", code, out)
 		}
@@ -309,10 +309,10 @@ func TestListSearchPaging_AC4(t *testing.T) {
 	if len(seen) != 6 || pages != 2 {
 		t.Fatalf("seen=%d pages=%d", len(seen), pages)
 	}
-	if code, _ := e.do(t, auth.RoleCashier, "GET", "/v1/products?limit=0", nil); code != 422 {
+	if code, _ := e.do(t, auth.RoleStaff, "GET", "/v1/products?limit=0", nil); code != 422 {
 		t.Fatalf("bad limit: %d", code)
 	}
-	if code, _ := e.do(t, auth.RoleCashier, "GET", "/v1/products?cursor=!!", nil); code != 422 {
+	if code, _ := e.do(t, auth.RoleStaff, "GET", "/v1/products?cursor=!!", nil); code != 422 {
 		t.Fatalf("bad cursor: %d", code)
 	}
 }
@@ -323,7 +323,7 @@ func TestAuthz_AC5(t *testing.T) {
 	path := "/v1/products/" + itoa(fid(p, "id"))
 	body := product("SKU9", "B", unit("Lon", 1, true, 1))
 
-	for _, r := range []auth.Role{auth.RoleCashier, auth.RoleWarehouse} {
+	for _, r := range []auth.Role{auth.RoleStaff} {
 		if c, _ := e.do(t, r, "POST", "/v1/products", body); c != 403 {
 			t.Errorf("%s POST: %d", r, c)
 		}
@@ -388,7 +388,7 @@ func TestBrandsCategories(t *testing.T) {
 	if c, _ = e.do(t, auth.RoleOwner, "POST", "/v1/categories", map[string]any{"name": "x", "parent_id": 9999}); c != 422 {
 		t.Fatalf("bad parent: %d", c)
 	}
-	c, out = e.do(t, auth.RoleCashier, "GET", "/v1/categories", nil)
+	c, out = e.do(t, auth.RoleStaff, "GET", "/v1/categories", nil)
 	if c != 200 || len(out["items"].([]any)) != 2 {
 		t.Fatalf("%d %v", c, out)
 	}
@@ -403,7 +403,7 @@ func TestPresignEndpoint_AC6(t *testing.T) {
 	e := newEnv(t) // R2 chưa cấu hình
 	p := mustCreate(t, e, product("SKU1", "A", unit("Lon", 1, true, 1)))
 	path := "/v1/products/" + itoa(fid(p, "id")) + "/images/presign"
-	c, out := e.do(t, auth.RoleManager, "POST", path, map[string]any{"content_type": "image/webp"})
+	c, out := e.do(t, auth.RoleOwner, "POST", path, map[string]any{"content_type": "image/webp"})
 	if c != 503 {
 		t.Fatalf("unconfigured: %d %v", c, out)
 	}
@@ -416,7 +416,7 @@ func TestPresignEndpoint_AC6(t *testing.T) {
 	p = mustCreate(t, e, product("SKU1", "A", unit("Lon", 1, true, 1)))
 	id := itoa(fid(p, "id"))
 	path = "/v1/products/" + id + "/images/presign"
-	c, out = e.do(t, auth.RoleManager, "POST", path, map[string]any{"content_type": "image/webp", "sizes": []int{400, 1200}})
+	c, out = e.do(t, auth.RoleOwner, "POST", path, map[string]any{"content_type": "image/webp", "sizes": []int{400, 1200}})
 	if c != 200 {
 		t.Fatalf("%d %v", c, out)
 	}
@@ -431,16 +431,16 @@ func TestPresignEndpoint_AC6(t *testing.T) {
 	if !strings.Contains(u0["put_url"].(string), "X-Amz-Expires=300") {
 		t.Fatalf("url=%v", u0["put_url"])
 	}
-	if c, _ = e.do(t, auth.RoleManager, "POST", path, map[string]any{"content_type": "image/png"}); c != 422 {
+	if c, _ = e.do(t, auth.RoleOwner, "POST", path, map[string]any{"content_type": "image/png"}); c != 422 {
 		t.Fatalf("png: %d", c)
 	}
-	if c, _ = e.do(t, auth.RoleManager, "POST", path, map[string]any{"sizes": []int{800}}); c != 422 {
+	if c, _ = e.do(t, auth.RoleOwner, "POST", path, map[string]any{"sizes": []int{800}}); c != 422 {
 		t.Fatalf("size: %d", c)
 	}
-	if c, _ = e.do(t, auth.RoleManager, "POST", "/v1/products/99999/images/presign", nil); c != 404 {
+	if c, _ = e.do(t, auth.RoleOwner, "POST", "/v1/products/99999/images/presign", nil); c != 404 {
 		t.Fatalf("404: %d", c)
 	}
-	if c, _ = e.do(t, auth.RoleManager, "POST", path, nil); c != 200 {
+	if c, _ = e.do(t, auth.RoleOwner, "POST", path, nil); c != 200 {
 		t.Fatalf("defaults: %d", c)
 	}
 	_ = http.StatusOK

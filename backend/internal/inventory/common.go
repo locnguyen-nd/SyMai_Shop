@@ -58,7 +58,7 @@ func (s *Service) Today() time.Time {
 	return time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC)
 }
 
-func canSeeCost(r auth.Role) bool { return r == auth.RoleOwner || r == auth.RoleManager }
+func canSeeCost(r auth.Role) bool { return r == auth.RoleOwner }
 
 func (s *Service) withTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 	tx, err := s.pool.Begin(ctx)

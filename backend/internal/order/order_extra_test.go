@@ -38,7 +38,7 @@ func TestTxRollback_HookFailureLeavesNothing(t *testing.T) {
 			{Method: "DEBT", Amount: 40000},
 		},
 	}
-	_, err := svc.CreatePosOrder(context.Background(), auth.Principal{UserID: e.uid[auth.RoleCashier], Role: auth.RoleCashier}, in)
+	_, err := svc.CreatePosOrder(context.Background(), auth.Principal{UserID: e.uid[auth.RoleStaff], Role: auth.RoleStaff}, in)
 	if !errors.Is(err, boom) {
 		t.Fatalf("want boom, got %v", err)
 	}
@@ -60,7 +60,7 @@ func TestTxRollback_HookFailureLeavesNothing(t *testing.T) {
 
 	// Service vẫn dùng được sau lỗi (khóa đã nhả): hook thành công -> đơn tạo bình thường.
 	svc.AfterComplete = nil
-	o, err := svc.CreatePosOrder(context.Background(), auth.Principal{UserID: e.uid[auth.RoleCashier], Role: auth.RoleCashier}, in)
+	o, err := svc.CreatePosOrder(context.Background(), auth.Principal{UserID: e.uid[auth.RoleStaff], Role: auth.RoleStaff}, in)
 	if err != nil || o.COGS() != 66000 {
 		t.Fatalf("retry: %v %+v", err, o)
 	}
@@ -79,7 +79,7 @@ func TestMixedPayments_ThungConversion_Movements(t *testing.T) {
 	// 2 Thùng (12 Lon) + 1 Lon = 13 Lon -> A=5, B=8 ; total = 280000 + 25000 = 305000
 	pay := `[{"method":"CASH","amount":100000,"cash_received":150000},{"method":"BANK_TRANSFER","amount":105000},{"method":"DEBT","amount":100000}]`
 	body := fmt.Sprintf(`{"customer_id":%d,"items":[{"unit_id":%d,"qty":2},{"unit_id":%d,"qty":1}],"payments":%s}`, cust, p.thung, p.lon, pay)
-	c, m := e.sell(auth.RoleCashier, body)
+	c, m := e.sell(auth.RoleStaff, body)
 	if c != 201 {
 		t.Fatalf("%d %v", c, m)
 	}
@@ -148,7 +148,7 @@ func TestConcurrentMultiSKU_SumMovementsEqualsSold(t *testing.T) {
 				a, b = b, a
 			}
 			body := fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1},{"unit_id":%d,"qty":1}],"payments":%s}`, a, b, cash(50000))
-			c, _ := e.sell(auth.RoleCashier, body)
+			c, _ := e.sell(auth.RoleStaff, body)
 			done <- c
 		}(i)
 	}
@@ -206,18 +206,18 @@ func TestMoreValidationAndErrors(t *testing.T) {
 		{"debt limit zero cashier", fmt.Sprintf(`{"customer_id":%d,"items":[{"unit_id":%d,"qty":1}],"payments":[{"method":"DEBT","amount":25000}]}`, cust, p.lon), 403, "DEBT_LIMIT_EXCEEDED"},
 	}
 	for _, c := range cases {
-		st, m := e.sell(auth.RoleCashier, c.body)
+		st, m := e.sell(auth.RoleStaff, c.body)
 		if st != c.status || (c.code != "" && code(m) != c.code) {
 			t.Errorf("%s: got %d %v", c.name, st, m)
 		}
 	}
 	// unit không sellable / sản phẩm ngừng bán
 	e.q1(`WITH u AS (UPDATE product_units SET is_sellable=false WHERE id=$1 RETURNING 1) SELECT count(*) FROM u`, p.thung)
-	if st, m := e.sell(auth.RoleCashier, one(p.thung, 1, cash(140000))); st != 422 {
+	if st, m := e.sell(auth.RoleStaff, one(p.thung, 1, cash(140000))); st != 422 {
 		t.Errorf("unsellable: %d %v", st, m)
 	}
 	e.q1(`WITH u AS (UPDATE products SET is_active=false WHERE id=$1 RETURNING 1) SELECT count(*) FROM u`, p.id)
-	if st, m := e.sell(auth.RoleCashier, one(p.lon, 1, cash(25000))); st != 422 {
+	if st, m := e.sell(auth.RoleStaff, one(p.lon, 1, cash(25000))); st != 422 {
 		t.Errorf("inactive product: %d %v", st, m)
 	}
 	// không token

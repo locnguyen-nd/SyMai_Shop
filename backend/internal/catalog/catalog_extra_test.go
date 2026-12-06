@@ -32,9 +32,9 @@ func TestPresignKeyFormatAndMissingEnv_AC6(t *testing.T) {
 	e := newEnv(t)
 	p := mustCreate(t, e, product("SKU1", "A", unit("Lon", 1, true, 1)))
 	id := itoa(fid(p, "id"))
-	c, out := e.do(t, auth.RoleManager, "POST", "/v1/products/"+id+"/images/presign", map[string]any{"sizes": []int{400, 800, 1200}})
+	c, out := e.do(t, auth.RoleOwner, "POST", "/v1/products/"+id+"/images/presign", map[string]any{"sizes": []int{400, 800, 1200}})
 	if c == 422 { // kích thước 800 không hợp lệ theo code -> dùng bộ hợp lệ
-		c, out = e.do(t, auth.RoleManager, "POST", "/v1/products/"+id+"/images/presign", map[string]any{"sizes": []int{400, 1200}})
+		c, out = e.do(t, auth.RoleOwner, "POST", "/v1/products/"+id+"/images/presign", map[string]any{"sizes": []int{400, 1200}})
 	}
 	if c != 200 {
 		t.Fatalf("%d %v", c, out)
@@ -56,16 +56,16 @@ func TestPresignKeyFormatAndMissingEnv_AC6(t *testing.T) {
 	}
 }
 
-// AC3: sửa/ngừng bán qua PUT (is_active) và lọc danh sách; CASHIER không thấy trường giá nhập.
+// AC3: sửa/ngừng bán qua PUT (is_active) và lọc danh sách; STAFF không thấy trường giá nhập.
 func TestDeactivateAndNoCost_AC3_AC4(t *testing.T) {
 	e := newEnv(t)
 	p := mustCreate(t, e, product("SKU1", "Sữa A", unit("Lon", 1, true, 5)))
 	body := product("SKU1", "Sữa A", unit("Lon", 1, true, 5))
 	body["is_active"] = false
-	if c, out := e.do(t, auth.RoleManager, "PUT", "/v1/products/"+itoa(fid(p, "id")), body); c != 200 {
+	if c, out := e.do(t, auth.RoleOwner, "PUT", "/v1/products/"+itoa(fid(p, "id")), body); c != 200 {
 		t.Fatalf("%d %v", c, out)
 	}
-	_, out := e.do(t, auth.RoleCashier, "GET", "/v1/products?is_active=false", nil)
+	_, out := e.do(t, auth.RoleStaff, "GET", "/v1/products?is_active=false", nil)
 	items := out["items"].([]any)
 	if len(items) != 1 {
 		t.Fatalf("inactive items=%d", len(items))
@@ -75,7 +75,7 @@ func TestDeactivateAndNoCost_AC3_AC4(t *testing.T) {
 			t.Errorf("leaked %s", f)
 		}
 	}
-	_, out = e.do(t, auth.RoleCashier, "GET", "/v1/products?is_active=true", nil)
+	_, out = e.do(t, auth.RoleStaff, "GET", "/v1/products?is_active=true", nil)
 	if n := len(out["items"].([]any)); n != 0 {
 		t.Fatalf("active=%d", n)
 	}

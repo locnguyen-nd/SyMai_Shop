@@ -31,7 +31,7 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{t: t, app: testutil.NewApp(t), tok: map[auth.Role]string{}, uid: map[auth.Role]int64{}}
-	for _, r := range []auth.Role{auth.RoleOwner, auth.RoleManager, auth.RoleCashier, auth.RoleWarehouse} {
+	for _, r := range []auth.Role{auth.RoleOwner, auth.RoleStaff} {
 		var id int64
 		if err := e.app.Pool.QueryRow(context.Background(),
 			`INSERT INTO users (username, full_name, password_hash, role, max_discount_pct) VALUES ($1::citext,$1::text,'x',$2::user_role,5) RETURNING id`,
@@ -160,7 +160,7 @@ func TestAC1_FEFOSplitsAcrossBatches(t *testing.T) {
 	p := e.seedProduct("A1")
 	a := e.seedBatch(p, "A", 14, 3, 10000)
 	b := e.seedBatch(p, "B", 90, 5, 12000)
-	c, m := e.sell(auth.RoleCashier, one(p.thung, 1, cash(140000)))
+	c, m := e.sell(auth.RoleStaff, one(p.thung, 1, cash(140000)))
 	if c != 201 {
 		t.Fatalf("status %d %v", c, m)
 	}
@@ -196,7 +196,7 @@ func TestAC2_ExpiredBatchNotSold_InsufficientStock(t *testing.T) {
 	p := e.seedProduct("A2")
 	x := e.seedBatch(p, "X", -1, 9, 10000) // hết hạn hôm qua
 	y := e.seedBatch(p, "Y", 30, 2, 10000)
-	c, m := e.sell(auth.RoleCashier, one(p.lon, 3, cash(75000)))
+	c, m := e.sell(auth.RoleStaff, one(p.lon, 3, cash(75000)))
 	if c != 409 || code(m) != "INSUFFICIENT_STOCK" {
 		t.Fatalf("got %d %v", c, m)
 	}
@@ -229,9 +229,9 @@ func TestAC3_Concurrent20Requests(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			role := auth.RoleCashier
+			role := auth.RoleStaff
 			if i%2 == 1 {
-				role = auth.RoleManager
+				role = auth.RoleOwner
 			}
 			codes[i], bodies[i] = e.sell(role, one(p.lon, 1, cash(25000)))
 		}(i)
@@ -270,8 +270,8 @@ func TestAC4_IdempotencyReplay(t *testing.T) {
 	e.seedBatch(p, "B", 30, 10, 10000)
 	key := uuid.NewString()
 	body := one(p.lon, 2, cash(50000))
-	c1, m1, _ := e.post(auth.RoleCashier, body, key)
-	c2, m2, h2 := e.post(auth.RoleCashier, body, key)
+	c1, m1, _ := e.post(auth.RoleStaff, body, key)
+	c2, m2, h2 := e.post(auth.RoleStaff, body, key)
 	if c1 != 201 || c2 != 201 {
 		t.Fatalf("%d %d %v", c1, c2, m2)
 	}
@@ -285,16 +285,16 @@ func TestAC4_IdempotencyReplay(t *testing.T) {
 		t.Fatalf("stock = %d", n)
 	}
 	// cùng key, body khác -> 409 IDEMPOTENCY_CONFLICT
-	if c, m, _ := e.post(auth.RoleCashier, one(p.lon, 3, cash(75000)), key); c != 409 || code(m) != "IDEMPOTENCY_CONFLICT" {
+	if c, m, _ := e.post(auth.RoleStaff, one(p.lon, 3, cash(75000)), key); c != 409 || code(m) != "IDEMPOTENCY_CONFLICT" {
 		t.Fatalf("got %d %v", c, m)
 	}
 	// cùng key nhưng user khác -> không phát lại đơn của người khác
-	c3, m3, h3 := e.post(auth.RoleManager, body, key)
+	c3, m3, h3 := e.post(auth.RoleOwner, body, key)
 	if c3 != 201 || h3.Get("Idempotent-Replayed") != "" || num(m3, "id") == num(m1, "id") {
 		t.Fatalf("other user must create own order: %d %v", c3, m3)
 	}
 	// thiếu key
-	if c, m, _ := e.post(auth.RoleCashier, body, ""); c != 422 {
+	if c, m, _ := e.post(auth.RoleStaff, body, ""); c != 422 {
 		t.Fatalf("missing key: %d %v", c, m)
 	}
 }
@@ -312,7 +312,7 @@ func TestAC4_ConcurrentSameKeyCreatesOneOrder(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			c, m, _ := e.post(auth.RoleCashier, body, key)
+			c, m, _ := e.post(auth.RoleStaff, body, key)
 			sts[i] = c
 			if c == 201 {
 				ids[i] = num(m, "id")
@@ -343,7 +343,7 @@ func TestAC4_ConcurrentSameKeyCreatesOneOrder(t *testing.T) {
 
 func issue(t *testing.T, e *env, action string) string {
 	t.Helper()
-	tok, err := order.IssueApproval(context.Background(), e.app.Pool, e.uid[auth.RoleManager], action, time.Now())
+	tok, err := order.IssueApproval(context.Background(), e.app.Pool, e.uid[auth.RoleOwner], action, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +358,7 @@ func TestAC5_DiscountApproval(t *testing.T) {
 	body := func(extra string) string {
 		return fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":4,"discount_amount":10000}],"payments":%s%s}`, p.lon, cash(90000), extra)
 	}
-	c, m := e.sell(auth.RoleCashier, body(""))
+	c, m := e.sell(auth.RoleStaff, body(""))
 	if c != 403 || code(m) != "APPROVAL_REQUIRED" {
 		t.Fatalf("got %d %v", c, m)
 	}
@@ -366,31 +366,31 @@ func TestAC5_DiscountApproval(t *testing.T) {
 		t.Fatal("DB changed on 403")
 	}
 	// giảm đúng 5% (5.000) được phép
-	if c, m := e.sell(auth.RoleCashier, fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":4,"discount_amount":5000}],"payments":%s}`, p.lon, cash(95000))); c != 201 {
+	if c, m := e.sell(auth.RoleStaff, fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":4,"discount_amount":5000}],"payments":%s}`, p.lon, cash(95000))); c != 201 {
 		t.Fatalf("5%% discount: %d %v", c, m)
 	}
 	// token sai / sai action
-	if c, m := e.sell(auth.RoleCashier, body(`,"approval_token":"nope"`)); c != 403 || code(m) != "APPROVAL_REQUIRED" {
+	if c, m := e.sell(auth.RoleStaff, body(`,"approval_token":"nope"`)); c != 403 || code(m) != "APPROVAL_REQUIRED" {
 		t.Fatalf("bad token: %d %v", c, m)
 	}
 	wrong := issue(t, e, order.ActionDebtOverLimit)
-	if c, m := e.sell(auth.RoleCashier, body(`,"approval_token":"`+wrong+`"`)); c != 403 {
+	if c, m := e.sell(auth.RoleStaff, body(`,"approval_token":"`+wrong+`"`)); c != 403 {
 		t.Fatalf("wrong action token: %d %v", c, m)
 	}
 	// token đúng dùng được 1 lần
 	tok := issue(t, e, order.ActionDiscountOverLimit)
-	if c, m := e.sell(auth.RoleCashier, body(`,"approval_token":"`+tok+`"`)); c != 201 {
+	if c, m := e.sell(auth.RoleStaff, body(`,"approval_token":"`+tok+`"`)); c != 201 {
 		t.Fatalf("with token: %d %v", c, m)
 	}
-	if c, m := e.sell(auth.RoleCashier, body(`,"approval_token":"`+tok+`"`)); c != 403 || code(m) != "APPROVAL_REQUIRED" {
+	if c, m := e.sell(auth.RoleStaff, body(`,"approval_token":"`+tok+`"`)); c != 403 || code(m) != "APPROVAL_REQUIRED" {
 		t.Fatalf("token reuse: %d %v", c, m)
 	}
-	// MANAGER không cần token
-	if c, m := e.sell(auth.RoleManager, body("")); c != 201 {
+	// OWNER không cần token
+	if c, m := e.sell(auth.RoleOwner, body("")); c != 201 {
 		t.Fatalf("manager: %d %v", c, m)
 	}
 	// giảm cấp đơn cũng tính
-	if c, m := e.sell(auth.RoleCashier, fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":4}],"order_discount":20000,"payments":%s}`, p.lon, cash(80000))); c != 403 {
+	if c, m := e.sell(auth.RoleStaff, fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":4}],"order_discount":20000,"payments":%s}`, p.lon, cash(80000))); c != 403 {
 		t.Fatalf("order discount: %d %v", c, m)
 	}
 	e.invariants()
@@ -406,7 +406,7 @@ func TestAC6_DebtLimit(t *testing.T) {
 	body := func(extra string) string {
 		return fmt.Sprintf(`{"customer_id":%d,"items":[{"unit_id":%d,"qty":32}],"payments":%s%s}`, cust, p.lon, pay, extra)
 	}
-	c, m := e.sell(auth.RoleCashier, body("")) // 32*25000 = 800000
+	c, m := e.sell(auth.RoleStaff, body("")) // 32*25000 = 800000
 	if c != 403 || code(m) != "DEBT_LIMIT_EXCEEDED" {
 		t.Fatalf("got %d %v", c, m)
 	}
@@ -415,7 +415,7 @@ func TestAC6_DebtLimit(t *testing.T) {
 	}
 	// token DEBT_OVER_LIMIT cho phép
 	tok := issue(t, e, order.ActionDebtOverLimit)
-	c, m = e.sell(auth.RoleCashier, body(`,"approval_token":"`+tok+`"`))
+	c, m = e.sell(auth.RoleStaff, body(`,"approval_token":"`+tok+`"`))
 	if c != 201 || m["payment_status"] != "PARTIAL" || num(m, "paid_amount") != 500000 {
 		t.Fatalf("with token: %d %v", c, m)
 	}
@@ -425,24 +425,24 @@ func TestAC6_DebtLimit(t *testing.T) {
 	if n := e.q1(`SELECT count(*) FROM payments WHERE method='DEBT' AND amount=300000`); n != 1 {
 		t.Fatalf("debt payment rows %d", n)
 	}
-	// MANAGER bỏ qua hạn mức
-	if c, m := e.sell(auth.RoleManager, body("")); c != 201 {
+	// OWNER bỏ qua hạn mức
+	if c, m := e.sell(auth.RoleOwner, body("")); c != 201 {
 		t.Fatalf("manager bypass: %d %v", c, m)
 	}
 	// trong hạn mức: khách mới limit 400k
 	cust2 := e.seedCustomer(&phone2, 400000)
 	ok := fmt.Sprintf(`{"customer_id":%d,"items":[{"unit_id":%d,"qty":4}],"payments":[{"method":"DEBT","amount":100000}]}`, cust2, p.lon)
-	if c, m := e.sell(auth.RoleCashier, ok); c != 201 || m["payment_status"] != "UNPAID" {
+	if c, m := e.sell(auth.RoleStaff, ok); c != 201 || m["payment_status"] != "UNPAID" {
 		t.Fatalf("within limit: %d %v", c, m)
 	}
 	// khách không SĐT không được nợ
 	cust3 := e.seedCustomer(nil, 1000000)
 	nophone := fmt.Sprintf(`{"customer_id":%d,"items":[{"unit_id":%d,"qty":1}],"payments":[{"method":"DEBT","amount":25000}]}`, cust3, p.lon)
-	if c, m := e.sell(auth.RoleManager, nophone); c != 422 || code(m) != "CUSTOMER_PHONE_REQUIRED" {
+	if c, m := e.sell(auth.RoleOwner, nophone); c != 422 || code(m) != "CUSTOMER_PHONE_REQUIRED" {
 		t.Fatalf("no phone: %d %v", c, m)
 	}
 	// DEBT không có khách
-	if c, _ := e.sell(auth.RoleCashier, one(p.lon, 1, `[{"method":"DEBT","amount":25000}]`)); c != 422 {
+	if c, _ := e.sell(auth.RoleStaff, one(p.lon, 1, `[{"method":"DEBT","amount":25000}]`)); c != 422 {
 		t.Fatalf("debt without customer: %d", c)
 	}
 	e.invariants()
@@ -456,7 +456,7 @@ func TestAC7_COGSFromBatchCosts(t *testing.T) {
 	e.seedBatch(p, "A", 10, 3, 10000)
 	e.seedBatch(p, "B", 50, 5, 12000)
 	body := fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1},{"unit_id":%d,"qty":1}],"payments":%s}`, p.thung, p.lon, cash(165000))
-	c, m := e.sell(auth.RoleCashier, body)
+	c, m := e.sell(auth.RoleStaff, body)
 	if c != 201 {
 		t.Fatalf("%d %v", c, m)
 	}
@@ -484,14 +484,13 @@ func TestValidationAndPriceChanged(t *testing.T) {
 		status     int
 		code       string
 	}{
-		{"price changed", fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1,"unit_price":20000}],"payments":%s}`, p.lon, cash(20000)), auth.RoleCashier, 409, "PRICE_CHANGED"},
-		{"payments mismatch", one(p.lon, 1, cash(24000)), auth.RoleCashier, 422, "VALIDATION_ERROR"},
-		{"unknown unit", one(999999, 1, cash(25000)), auth.RoleCashier, 422, "VALIDATION_ERROR"},
-		{"qty zero", one(p.lon, 0, cash(25000)), auth.RoleCashier, 422, "VALIDATION_ERROR"},
-		{"empty items", `{"items":[],"payments":` + cash(1) + `}`, auth.RoleCashier, 422, "VALIDATION_ERROR"},
-		{"cash_received < amount", one(p.lon, 1, `[{"method":"CASH","amount":25000,"cash_received":1000}]`), auth.RoleCashier, 422, "VALIDATION_ERROR"},
-		{"voucher unsupported", fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1}],"voucher_code":"X","payments":%s}`, p.lon, cash(25000)), auth.RoleCashier, 422, "VALIDATION_ERROR"},
-		{"warehouse forbidden", one(p.lon, 1, cash(25000)), auth.RoleWarehouse, 403, "FORBIDDEN"},
+		{"price changed", fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1,"unit_price":20000}],"payments":%s}`, p.lon, cash(20000)), auth.RoleStaff, 409, "PRICE_CHANGED"},
+		{"payments mismatch", one(p.lon, 1, cash(24000)), auth.RoleStaff, 422, "VALIDATION_ERROR"},
+		{"unknown unit", one(999999, 1, cash(25000)), auth.RoleStaff, 422, "VALIDATION_ERROR"},
+		{"qty zero", one(p.lon, 0, cash(25000)), auth.RoleStaff, 422, "VALIDATION_ERROR"},
+		{"empty items", `{"items":[],"payments":` + cash(1) + `}`, auth.RoleStaff, 422, "VALIDATION_ERROR"},
+		{"cash_received < amount", one(p.lon, 1, `[{"method":"CASH","amount":25000,"cash_received":1000}]`), auth.RoleStaff, 422, "VALIDATION_ERROR"},
+		{"voucher unsupported", fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1}],"voucher_code":"X","payments":%s}`, p.lon, cash(25000)), auth.RoleStaff, 422, "VALIDATION_ERROR"},
 		{"discount > line", fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1,"discount_amount":30000}],"payments":%s}`, p.lon, cash(1)), auth.RoleOwner, 422, "VALIDATION_ERROR"},
 	}
 	for _, c := range cases {
@@ -504,12 +503,12 @@ func TestValidationAndPriceChanged(t *testing.T) {
 		t.Fatal("DB changed by rejected requests")
 	}
 	// tiền thừa
-	c, m := e.sell(auth.RoleCashier, one(p.lon, 1, `[{"method":"CASH","amount":25000,"cash_received":50000}]`))
+	c, m := e.sell(auth.RoleStaff, one(p.lon, 1, `[{"method":"CASH","amount":25000,"cash_received":50000}]`))
 	if c != 201 || num(m, "change_amount") != 25000 {
 		t.Fatalf("change: %d %v", c, m)
 	}
 	// nhiều dòng cùng sản phẩm + 2 đơn vị khác nhau; mã đơn tuần tự
-	c, m2 := e.sell(auth.RoleCashier, fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1},{"unit_id":%d,"qty":2}],"payments":%s}`, p.thung, p.lon, cash(190000)))
+	c, m2 := e.sell(auth.RoleStaff, fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1},{"unit_id":%d,"qty":2}],"payments":%s}`, p.thung, p.lon, cash(190000)))
 	if c != 201 {
 		t.Fatalf("%d %v", c, m2)
 	}
@@ -542,7 +541,7 @@ func TestAC8_LatencyFiveLines(t *testing.T) {
 	d := make([]time.Duration, 0, n)
 	for i := 0; i < n; i++ {
 		t0 := time.Now()
-		c, m, _ := e.post(auth.RoleCashier, body, uuid.NewString())
+		c, m, _ := e.post(auth.RoleStaff, body, uuid.NewString())
 		if c != 201 {
 			t.Fatalf("%d %v", c, m)
 		}

@@ -51,7 +51,7 @@ func newEnvKeepEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{t: t, app: testutil.NewApp(t)}
 	if err := e.app.Pool.QueryRow(context.Background(),
-		`INSERT INTO users (username, full_name, password_hash, role) VALUES ('cashier','c','x','CASHIER') RETURNING id`).Scan(&e.user); err != nil {
+		`INSERT INTO users (username, full_name, password_hash, role) VALUES ('staff','c','x','STAFF') RETURNING id`).Scan(&e.user); err != nil {
 		t.Fatal(err)
 	}
 	return e

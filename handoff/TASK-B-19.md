@@ -1,5 +1,5 @@
 # TASK-B-19: Chốt ca và đối soát két (BE)
-Status: PLANNED | Owner: code | Sprint: W2 | Spec version: v0.5
+Status: IN_TEST | Owner: code | Sprint: W2 | Spec version: v0.5
 
 ## Mục tiêu
 Mở/đóng ca, expected_cash, chênh lệch + lý do, nhập theo mệnh giá, chi/thu tiền mặt trong ca (cash_entries), báo cáo ca. Chỉ đọc: BR-19 và O-01 trong docs/01-requirements/business-requirements.md; bảng shifts/cash_entries (và cột generated variance) trong docs/03-database/schema.sql; path /pos/shifts/*, /cash-entries* trong docs/04-api/openapi.yaml. Hợp nhất B-09 (đã gồm trong phiếu này).
@@ -20,7 +20,14 @@ backend/internal/shift/** (hoặc payment/shift), 1 dòng route trong server.go;
 Integration Postgres thật AC1–AC7, gồm đóng ca đồng thời 2 request.
 
 ## Code notes
+- Migration `0150_shift_close.sql` (idempotent): schema v0.5 chưa có trong migration nên thêm cột `shifts.cash_count/variance_reason/variance(generated)`, unique index 1 ca mở/user, và tạo `cash_direction/cash_account`, `cash_categories`, `recurring_expenses`, `cash_entries` (đúng schema.sql, IF NOT EXISTS) + seed 2 danh mục "Chi khác"(OUT, id 1) / "Thu khác"(IN). Task O-13 sau này cần tái dùng, không tạo lại.
+- Package `backend/internal/shift` (service/handler/test); route trong server.go 1 dòng + import. Role dùng OWNER/STAFF (B-18 đã đổi). Endpoint: POST /pos/shifts/open, GET /pos/shifts/current, GET /pos/shifts (STAFF chỉ ca mình; OWNER lọc user_id, has_variance=true), GET /pos/shifts/{id} (báo cáo), POST /pos/shifts/{id}/close, POST/GET /cash-entries (GET cần shift_id). openapi chỉ có /pos/shifts/open|close và /cash/entries; các path còn lại và /cash-entries là bổ sung — Spec issue nhỏ cho plan: thống nhất /cash/entries vs /cash-entries.
+- Giả định: OWNER chỉ xem ca người khác, đóng ca chỉ chính chủ (403 nếu khác). Thu/chi TIỀN MẶT bắt buộc có ca mở của chính người ghi (409 NO_OPEN_SHIFT), gắn shift_id; khóa hàng ca FOR UPDATE nên không ghi vào ca đang đóng. Chi BANK chỉ OWNER, không gắn ca. OUT bắt buộc `note` (lý do). Danh mục phải đúng hướng và active. Idempotency-Key cho /cash-entries theo user (scope cash.entry:<uid>); open/close không bắt buộc key (đóng đã an toàn nhờ khóa).
+- closing_cash có thể bỏ nếu có cash_count (server tính tổng); có cả hai mà lệch → 422. Mệnh giá hợp lệ 500k…1k. Outbox `shift.closed` 2 dòng (zalo_bot, sse), payload không chứa PII.
+- order/service.go: chỉ thêm `FOR SHARE` vào truy vấn ca mở (gắn shift_id đã có từ B-05) để đóng ca (FOR UPDATE) chờ đơn đang tạo xong, expected_cash không sót thanh toán. gofmt -w cũng đã chạy trên vài file order/server (chỉ định dạng).
+- Báo cáo: revenue_by_method = Σ payments theo phương thức (hoàn trừ vào), order_count = đơn khác CANCELLED gắn ca.
 ## Test report
 ## Review
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
+- 2026-12-06 code → IN_TEST

@@ -69,7 +69,7 @@ func fieldErr(field, msg string) *httpx.Error {
 	return httpx.Validation(httpx.FieldError{Field: field, Message: msg})
 }
 
-func canBypass(r auth.Role) bool { return r == auth.RoleOwner || r == auth.RoleManager }
+func canBypass(r auth.Role) bool { return r == auth.RoleOwner }
 
 type unitRow struct {
 	ID        int64
@@ -249,6 +249,9 @@ func (s *Service) CreatePosOrder(ctx context.Context, p auth.Principal, in PosOr
 			}
 			return nil, err
 		}
+		if maxPct == 0 { // chưa đặt hạn mức riêng -> dùng ngưỡng chung O-17 (settings.staff_max_discount_pct)
+			maxPct = auth.SettingInt(ctx, s.pool, auth.KeyStaffMaxDiscountPct)
+		}
 		needDiscApproval = totalDisc*100 > maxPct*gross
 		if needDiscApproval && in.ApprovalToken == "" {
 			return nil, httpx.New(403, CodeApprovalRequired, "Cần quản lý duyệt giảm giá",
@@ -352,7 +355,7 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 	}
 
 	var shiftID *int64
-	if err := tx.QueryRow(ctx, `SELECT id FROM shifts WHERE user_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1`, p.UserID).Scan(&shiftID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err := tx.QueryRow(ctx, `SELECT id FROM shifts WHERE user_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR SHARE`, p.UserID).Scan(&shiftID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
 

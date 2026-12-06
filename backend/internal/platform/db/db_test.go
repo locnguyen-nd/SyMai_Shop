@@ -2,10 +2,12 @@ package db_test
 
 import (
 	"context"
+	"io/fs"
 	"testing"
 
 	"github.com/symaishop/symaishop/internal/platform/db"
 	"github.com/symaishop/symaishop/internal/platform/testutil"
+	"github.com/symaishop/symaishop/migrations"
 )
 
 func TestMigrateUpIdempotent(t *testing.T) {
@@ -16,8 +18,9 @@ func TestMigrateUpIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first up: %v", err)
 	}
-	if len(res) != 2 {
-		t.Fatalf("want 2 migrations applied, got %d", len(res))
+	files, _ := fs.Glob(migrations.FS, "*.sql")
+	if len(res) != len(files) {
+		t.Fatalf("want %d migrations applied, got %d", len(files), len(res))
 	}
 	res, err = db.MigrateUp(ctx, url)
 	if err != nil || len(res) != 0 {

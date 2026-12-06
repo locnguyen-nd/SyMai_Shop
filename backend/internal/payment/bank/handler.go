@@ -33,10 +33,10 @@ func Mount(r chi.Router, pool *pgxpool.Pool, tm *auth.TokenManager, log *slog.Lo
 	r.Post("/webhooks/bank/{provider}", httpx.Handle(h.Webhook))
 
 	authn := auth.Authenticate(tm)
-	r.With(authn, auth.RequireRole(auth.RoleOwner, auth.RoleManager, auth.RoleCashier)).
+	r.With(authn, auth.RequireRole(auth.RoleOwner, auth.RoleStaff)).
 		Post("/pos/vietqr", httpx.Handle((&vietqr.Handler{Pool: pool}).Generate))
 	r.Route("/bank-transactions", func(b chi.Router) {
-		b.Use(authn, auth.RequireRole(auth.RoleOwner, auth.RoleManager, auth.RoleCashier))
+		b.Use(authn, auth.RequireRole(auth.RoleOwner, auth.RoleStaff))
 		b.Get("/unmatched", httpx.Handle(h.ListUnmatched))
 		b.Post("/{id}/assign", httpx.Handle(h.Assign))
 	})

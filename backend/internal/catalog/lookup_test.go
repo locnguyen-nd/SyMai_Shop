@@ -90,7 +90,7 @@ func TestLookup(t *testing.T) {
 	}
 
 	t.Run("AC1 mej 0", func(t *testing.T) {
-		code, out := getLookup(t, e, auth.RoleCashier, "q="+url.QueryEscape("mej 0"))
+		code, out := getLookup(t, e, auth.RoleStaff, "q="+url.QueryEscape("mej 0"))
 		if code != 200 {
 			t.Fatalf("%d %v", code, out)
 		}
@@ -123,7 +123,7 @@ func TestLookup(t *testing.T) {
 	})
 
 	t.Run("AC2 barcode unit", func(t *testing.T) {
-		code, out := getLookup(t, e, auth.RoleWarehouse, "barcode=8930000000001")
+		code, out := getLookup(t, e, auth.RoleStaff, "barcode=8930000000001")
 		if code != 200 {
 			t.Fatalf("%d %v", code, out)
 		}
@@ -131,7 +131,7 @@ func TestLookup(t *testing.T) {
 		if int64(it["unit_id"].(float64)) != m0.box || it["unit_name"] != "Thùng" || int64(it["price"].(float64)) != 2500000 || int(it["factor"].(float64)) != 6 {
 			t.Fatalf("got %v", it)
 		}
-		code, out = getLookup(t, e, auth.RoleManager, "barcode=0000none")
+		code, out = getLookup(t, e, auth.RoleOwner, "barcode=0000none")
 		if code != 404 || out["code"] != "NOT_FOUND" {
 			t.Fatalf("%d %v", code, out)
 		}
@@ -139,12 +139,12 @@ func TestLookup(t *testing.T) {
 
 	t.Run("AC3 special chars and limit", func(t *testing.T) {
 		for _, q := range []string{"", "   ", `(((`, `.*`, `\`, `[a-`, `%_'; DROP TABLE products;--`, `\m\w*`, "((a|b)", "\x01"} {
-			code, out := getLookup(t, e, auth.RoleCashier, "q="+url.QueryEscape(q))
+			code, out := getLookup(t, e, auth.RoleStaff, "q="+url.QueryEscape(q))
 			if code != 200 {
 				t.Fatalf("q=%q: %d %v", q, code, out)
 			}
 		}
-		if code, _ := getLookup(t, e, auth.RoleCashier, ""); code != 422 {
+		if code, _ := getLookup(t, e, auth.RoleStaff, ""); code != 422 {
 			t.Fatalf("no params: %d", code)
 		}
 		if _, err := e.app.Pool.Exec(ctx, `INSERT INTO products(sku,name,slug,base_unit_name)
@@ -155,28 +155,28 @@ func TestLookup(t *testing.T) {
 			SELECT id,'Cai',1,true,1000 FROM products WHERE sku LIKE 'BULK%'`); err != nil {
 			t.Fatal(err)
 		}
-		_, out := getLookup(t, e, auth.RoleCashier, "q=bulk")
+		_, out := getLookup(t, e, auth.RoleStaff, "q=bulk")
 		if n := len(out["items"].([]any)); n != 20 {
 			t.Fatalf("limit: %d", n)
 		}
 	})
 
 	t.Run("AC4 inactive and unsellable hidden", func(t *testing.T) {
-		_, out := getLookup(t, e, auth.RoleCashier, "q=ngung")
+		_, out := getLookup(t, e, auth.RoleStaff, "q=ngung")
 		if len(out["items"].([]any)) != 0 {
 			t.Fatalf("inactive leaked: %v", out)
 		}
-		_, out = getLookup(t, e, auth.RoleCashier, "q=abbott")
+		_, out = getLookup(t, e, auth.RoleStaff, "q=abbott")
 		if len(out["items"].([]any)) != 0 {
 			t.Fatalf("unsellable leaked: %v", out)
 		}
-		if code, _ := getLookup(t, e, auth.RoleCashier, "barcode=8931111111111"); code != 404 {
+		if code, _ := getLookup(t, e, auth.RoleStaff, "barcode=8931111111111"); code != 404 {
 			t.Fatalf("inactive barcode: %d", code)
 		}
 	})
 
 	t.Run("AC6 auth", func(t *testing.T) {
-		for _, r := range []auth.Role{auth.RoleOwner, auth.RoleManager, auth.RoleCashier, auth.RoleWarehouse} {
+		for _, r := range []auth.Role{auth.RoleOwner, auth.RoleStaff} {
 			if code, _ := getLookup(t, e, r, "q=meiji"); code != 200 {
 				t.Fatalf("%s: %d", r, code)
 			}
@@ -207,7 +207,7 @@ func TestLookupP95(t *testing.T) {
 	if _, err := app.Pool.Exec(ctx, `ANALYZE`); err != nil {
 		t.Fatal(err)
 	}
-	tok, _, err := app.Tokens.Issue(1, auth.RoleCashier, "sid")
+	tok, _, err := app.Tokens.Issue(1, auth.RoleStaff, "sid")
 	if err != nil {
 		t.Fatal(err)
 	}

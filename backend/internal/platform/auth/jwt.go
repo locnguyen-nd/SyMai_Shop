@@ -14,11 +14,12 @@ import (
 type Role string
 
 const (
-	RoleOwner     Role = "OWNER"
-	RoleManager   Role = "MANAGER"
-	RoleCashier   Role = "CASHIER"
-	RoleWarehouse Role = "WAREHOUSE"
+	RoleOwner Role = "OWNER"
+	RoleStaff Role = "STAFF"
 )
+
+// Valid báo role có thuộc 2 vai trò hiện hành không (token mang role cũ MANAGER/CASHIER/WAREHOUSE bị từ chối).
+func (r Role) Valid() bool { return r == RoleOwner || r == RoleStaff }
 
 // Claims là payload JWT access token.
 type Claims struct {
@@ -79,7 +80,7 @@ func (m *TokenManager) Parse(token string) (*Claims, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse token: %w", err)
 	}
-	if _, err := c.UserID(); err != nil || c.SessionID == "" {
+	if _, err := c.UserID(); err != nil || c.SessionID == "" || !c.Role.Valid() {
 		return nil, errors.New("invalid token claims")
 	}
 	return &c, nil

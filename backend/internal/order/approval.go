@@ -29,7 +29,7 @@ func hashToken(tok string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// IssueApproval sinh token duyệt 1 lần cho action do approverID (OWNER/MANAGER, người gọi đã kiểm PIN/quyền) cấp.
+// IssueApproval sinh token duyệt 1 lần cho action do approverID (OWNER, người gọi đã kiểm PIN/quyền) cấp.
 // Dành cho handler POST /auth/verify-pin; trả token thô (chỉ lưu hash).
 func IssueApproval(ctx context.Context, q interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)

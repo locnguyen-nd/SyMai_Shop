@@ -105,10 +105,15 @@ func (s *Service) Login(ctx context.Context, username, password, userAgent strin
 	if err != nil {
 		return nil, fmt.Errorf("query user: %w", err)
 	}
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil || !active {
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil || !active || !u.Role.Valid() {
 		return nil, badCredentials()
 	}
 
+	return s.startSession(ctx, u, userAgent, ip)
+}
+
+// startSession tạo session + access token cho user đã xác thực (mật khẩu hoặc PIN).
+func (s *Service) startSession(ctx context.Context, u User, userAgent string, ip netip.Addr) (*LoginResult, error) {
 	secretBytes := make([]byte, 32)
 	if _, err := rand.Read(secretBytes); err != nil {
 		return nil, err
@@ -158,7 +163,7 @@ func (s *Service) Refresh(ctx context.Context, cookie string) (*LoginResult, err
 	if err != nil {
 		return nil, fmt.Errorf("query session: %w", err)
 	}
-	if subtle.ConstantTimeCompare([]byte(hash), []byte(hashRefresh(secret))) != 1 || !active {
+	if subtle.ConstantTimeCompare([]byte(hash), []byte(hashRefresh(secret))) != 1 || !active || !u.Role.Valid() {
 		return nil, httpx.Unauthorized("invalid refresh token")
 	}
 	access, _, err := s.tokens.Issue(u.ID, u.Role, sid)

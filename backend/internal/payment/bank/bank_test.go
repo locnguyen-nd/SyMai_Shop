@@ -67,10 +67,10 @@ func newEnv(t *testing.T) *env {
 	t.Setenv("SEPAY_API_KEY", apiKey)
 	e := &env{t: t, app: testutil.NewApp(t)}
 	if err := e.app.Pool.QueryRow(context.Background(),
-		`INSERT INTO users (username, full_name, password_hash, role) VALUES ('cashier','c','x','CASHIER') RETURNING id`).Scan(&e.user); err != nil {
+		`INSERT INTO users (username, full_name, password_hash, role) VALUES ('staff','c','x','STAFF') RETURNING id`).Scan(&e.user); err != nil {
 		t.Fatal(err)
 	}
-	tok, _, err := e.app.Tokens.Issue(e.user, auth.RoleCashier, "s1")
+	tok, _, err := e.app.Tokens.Issue(e.user, auth.RoleStaff, "s1")
 	if err != nil {
 		t.Fatal(err)
 	}

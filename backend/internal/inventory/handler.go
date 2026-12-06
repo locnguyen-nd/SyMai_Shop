@@ -23,12 +23,12 @@ func (h *Handler) Mount(r chi.Router, tm *auth.TokenManager) {
 		inv.Get("/batches", httpx.Handle(h.ListBatches))
 		inv.Get("/alerts", httpx.Handle(h.Alerts))
 		inv.Group(func(w chi.Router) {
-			w.Use(auth.RequireRole(auth.RoleOwner, auth.RoleManager, auth.RoleWarehouse))
+			w.Use(auth.RequireRole(auth.RoleOwner, auth.RoleStaff))
 			w.Post("/receipts", httpx.Handle(h.CreateReceipt))
 			w.Post("/receipts/{id}/complete", httpx.Handle(h.CompleteReceipt))
 			w.Post("/adjustments", httpx.Handle(h.CreateAdjustment))
 		})
-		inv.With(auth.RequireRole(auth.RoleOwner, auth.RoleManager)).
+		inv.With(auth.RequireRole(auth.RoleOwner)).
 			Post("/adjustments/{id}/complete", httpx.Handle(h.CompleteAdjustment))
 	})
 }
@@ -49,10 +49,10 @@ func pathID(r *http.Request) (int64, error) {
 	return id, nil
 }
 
-// checkPastFlag: chỉ OWNER/MANAGER được dùng allow_past_expiry.
+// checkPastFlag: chỉ OWNER được dùng allow_past_expiry.
 func checkPastFlag(p auth.Principal, allow bool) error {
 	if allow && !canSeeCost(p.Role) {
-		return httpx.Forbidden("allow_past_expiry requires OWNER or MANAGER")
+		return httpx.Forbidden("allow_past_expiry requires OWNER")
 	}
 	return nil
 }

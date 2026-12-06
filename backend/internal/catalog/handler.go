@@ -21,7 +21,7 @@ type Handler struct {
 	Now   func() time.Time
 }
 
-// Mount gắn route catalog vào router /v1: đọc cho mọi role đã đăng nhập, ghi cho OWNER/MANAGER.
+// Mount gắn route catalog vào router /v1: đọc cho mọi role đã đăng nhập, ghi cho OWNER.
 func Mount(v1 chi.Router, pool *pgxpool.Pool, tokens *auth.TokenManager, r2 R2Config) {
 	h := &Handler{Store: NewStore(pool, r2), R2: r2, Now: time.Now}
 	v1.Group(func(g chi.Router) {
@@ -31,7 +31,7 @@ func Mount(v1 chi.Router, pool *pgxpool.Pool, tokens *auth.TokenManager, r2 R2Co
 		g.Get("/brands", httpx.Handle(h.ListBrands))
 		g.Get("/categories", httpx.Handle(h.ListCategories))
 		g.Group(func(w chi.Router) {
-			w.Use(auth.RequireRole(auth.RoleOwner, auth.RoleManager))
+			w.Use(auth.RequireRole(auth.RoleOwner))
 			w.Post("/products", httpx.Handle(h.CreateProduct))
 			w.Put("/products/{id}", httpx.Handle(h.UpdateProduct))
 			w.Post("/products/{id}/images/presign", httpx.Handle(h.Presign))

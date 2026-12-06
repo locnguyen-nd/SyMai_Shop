@@ -14,13 +14,13 @@ import (
 // Handler là HTTP handler cho /pos/orders.
 type Handler struct{ Svc *Service }
 
-// Mount gắn POST /pos/orders vào router /v1. OWNER/MANAGER/CASHIER được bán; WAREHOUSE không.
+// Mount gắn POST /pos/orders vào router /v1. OWNER/STAFF được bán.
 // Idempotency scope 'pos.order' gắn theo user (scope = pos.order:<user_id>) để key của 2 thu ngân không bao giờ va nhau
 // (finding review B-01 #4).
 func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.Store) {
 	h := &Handler{Svc: svc}
 	r.Group(func(g chi.Router) {
-		g.Use(auth.Authenticate(tm), auth.RequireRole(auth.RoleOwner, auth.RoleManager, auth.RoleCashier), perUserIdempotency(idem))
+		g.Use(auth.Authenticate(tm), auth.RequireRole(auth.RoleOwner, auth.RoleStaff), perUserIdempotency(idem))
 		g.Post("/pos/orders", httpx.Handle(h.Create))
 	})
 }

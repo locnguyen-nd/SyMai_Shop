@@ -39,7 +39,7 @@ const (
 
 // Lỗi sentinel cho B-05 (tạo đơn ghi nợ) map sang HTTP.
 var (
-	// ErrDebtLimitExceeded: số dư + khoản nợ thêm > hạn mức (B-05 map 403, MANAGER có thể bỏ qua).
+	// ErrDebtLimitExceeded: số dư + khoản nợ thêm > hạn mức (B-05 map 403, OWNER có thể bỏ qua).
 	ErrDebtLimitExceeded = errors.New("customer: debt limit exceeded")
 	// ErrNoPhone: khách không có SĐT không được ghi nợ (BR-06).
 	ErrNoPhone = errors.New("customer: phone required for debt")
@@ -141,7 +141,7 @@ func scanCustomer(row pgx.Row) (*Customer, error) {
 	return &c, nil
 }
 
-// Create tạo khách. canSetLimit: người gọi là OWNER/MANAGER.
+// Create tạo khách. canSetLimit: người gọi là OWNER.
 func (s *Service) Create(ctx context.Context, p auth.Principal, in Input) (*Customer, error) {
 	name := strings.TrimSpace(in.Name)
 	var errs []httpx.FieldError
@@ -181,7 +181,7 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, in Input) (*Cust
 		return nil, httpx.Validation(errs...)
 	}
 	if limit != 0 && !CanSetDebtLimit(p.Role) {
-		return nil, httpx.Forbidden("only OWNER or MANAGER can set debt_limit")
+		return nil, httpx.Forbidden("only OWNER can set debt_limit")
 	}
 
 	var out *Customer
@@ -210,8 +210,8 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, in Input) (*Cust
 	return out, nil
 }
 
-// CanSetDebtLimit: chỉ OWNER/MANAGER đặt hạn mức nợ.
-func CanSetDebtLimit(r auth.Role) bool { return r == auth.RoleOwner || r == auth.RoleManager }
+// CanSetDebtLimit: chỉ OWNER đặt hạn mức nợ.
+func CanSetDebtLimit(r auth.Role) bool { return r == auth.RoleOwner }
 
 func getCustomer(ctx context.Context, q queryer, id int64) (*Customer, error) {
 	c, err := scanCustomer(q.QueryRow(ctx,

@@ -203,7 +203,7 @@ func TestLoginRefreshLogout(t *testing.T) {
 
 func TestInactiveUserCannotLogin(t *testing.T) {
 	app := testutil.NewApp(t)
-	seedUser(t, app, "nghi", "matkhau-dung-123", "CASHIER")
+	seedUser(t, app, "nghi", "matkhau-dung-123", "STAFF")
 	_, _ = app.Pool.Exec(context.Background(), `UPDATE users SET is_active=false WHERE username='nghi'`)
 	rec := do(t, app.Router, "POST", "/v1/auth/login", `{"username":"nghi","password":"matkhau-dung-123"}`, nil)
 	if rec.Code != 401 {
@@ -213,9 +213,9 @@ func TestInactiveUserCannotLogin(t *testing.T) {
 
 func TestRBACOnRealRouter(t *testing.T) {
 	app := testutil.NewApp(t)
-	seedUser(t, app, "thungan", "matkhau-dung-123", "CASHIER")
-	seedUser(t, app, "quanly", "matkhau-dung-123", "MANAGER")
-	app.Router.With(auth.Authenticate(app.Tokens), auth.RequireRole(auth.RoleOwner, auth.RoleManager)).
+	seedUser(t, app, "thungan", "matkhau-dung-123", "STAFF")
+	seedUser(t, app, "quanly", "matkhau-dung-123", "OWNER")
+	app.Router.With(auth.Authenticate(app.Tokens), auth.RequireRole(auth.RoleOwner)).
 		Get("/v1/test/admin-only", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 
 	cashier, _ := login(t, app, "thungan", "matkhau-dung-123")

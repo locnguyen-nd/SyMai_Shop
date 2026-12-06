@@ -40,8 +40,8 @@ func TestExpiredAndInvalidAccessToken(t *testing.T) {
 // AC3: session hết hạn (expires_at) hoặc user bị khóa sau khi login -> refresh 401.
 func TestRefreshExpiredSessionAndDeactivatedUser(t *testing.T) {
 	app := testutil.NewApp(t)
-	seedUser(t, app, "a", "matkhau-dung-123", "CASHIER")
-	seedUser(t, app, "b", "matkhau-dung-123", "CASHIER")
+	seedUser(t, app, "a", "matkhau-dung-123", "STAFF")
+	seedUser(t, app, "b", "matkhau-dung-123", "STAFF")
 	_, ca := login(t, app, "a", "matkhau-dung-123")
 	_, cb := login(t, app, "b", "matkhau-dung-123")
 	if ca.Path != "/v1/auth" {
@@ -65,10 +65,10 @@ func TestRefreshExpiredSessionAndDeactivatedUser(t *testing.T) {
 	}
 }
 
-// AC4: ma trận role cho endpoint OWNER/MANAGER; token role giả mạo (ký sai) bị 401 chứ không 403/200.
+// AC4: ma trận role cho endpoint OWNER/OWNER; token role giả mạo (ký sai) bị 401 chứ không 403/200.
 func TestRBACCashierForbiddenAfterLogoutTokenStillStateless(t *testing.T) {
 	app := testutil.NewApp(t)
-	seedUser(t, app, "tn", "matkhau-dung-123", "CASHIER")
+	seedUser(t, app, "tn", "matkhau-dung-123", "STAFF")
 	app.Router.With(auth.Authenticate(app.Tokens), auth.RequireRole(auth.RoleOwner)).
 		Get("/v1/test/owner-only", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	lr, _ := login(t, app, "tn", "matkhau-dung-123")

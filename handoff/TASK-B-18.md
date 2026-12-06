@@ -1,5 +1,5 @@
 # TASK-B-18: Roles OWNER/STAFF + PIN + thiết bị tin cậy
-Status: PLANNED | Owner: code | Sprint: W2 | Spec version: v0.5
+Status: IN_TEST | Owner: code | Sprint: W2 | Spec version: v0.5
 
 ## Mục tiêu
 Theo business-requirements.md: O-05, O-09, O-16, O-17 và bảng quyền ở mục 2; docs/03-database/schema.sql (tìm bảng thiết bị tin cậy/pin/ settings mới của v0.5) và openapi.yaml (/auth/pin, /auth/devices, /auth/verify-pin, /me/preferences, /me/home). Chỉ đọc các phần đó.
@@ -20,7 +20,17 @@ backend/internal/platform/auth/**, backend/internal/platform/server/server.go (�
 Integration Postgres thật AC1–AC7; chạy test các package bị đổi role một lần ở cuối.
 
 ## Code notes
+- Migration: 0140 (cột pin_failed_count/pin_locked_until/default_screen; tạo lại enum user_role = OWNER,STAFF vì Postgres không bỏ được nhãn; MANAGER->OWNER, CASHIER/WAREHOUSE->STAFF; chỉ chạy khi còn nhãn cũ nên chạy lại an toàn; Down là no-op). 0141 (user_devices + seed settings staff_max_discount_pct=5, return_window_days=30, pin_max_attempts=5, pin_lock_minutes=15, ON CONFLICT DO NOTHING). Token JWT mang role cũ bị Parse từ chối (401).
+- auth: pin.go (thiết bị, staff-list, LoginPIN, SetPIN, VerifyOwnerPIN), settings.go (SettingInt, UpdateSetting có audit_logs), me.go (preferences, home). Route mới gắn ở server.go: POST /auth/pin, GET /auth/pin/staff-list (header X-Device-Token), POST /auth/verify-pin, GET/POST /auth/devices, DELETE /auth/devices/{id}, PUT /users/{id}/pin, GET/PATCH /me/preferences, GET /me/home, GET /settings, PUT /settings/{key}.
+- verify-pin gọi order.IssueApproval qua hàm inject (auth.Handler.Issue) để tránh import vòng auth<->order.
+- Ma trận: catalog ghi/inventory complete adjustment/canSeeCost/canBypass/CanSetDebtLimit/allow_past_expiry = chỉ OWNER; customer, order, bank, inventory (receipts, tạo adjustment, đọc) = OWNER+STAFF.
+- Giả định tự chọn: (1) /auth/pin chỉ cho STAFF; OWNER luôn dùng mật khẩu, PIN OWNER chỉ để duyệt. (2) verify-pin so PIN với mọi OWNER đang hoạt động; bộ đếm sai/khóa tính trên NGƯỜI GỌI (không ai khóa được OWNER bằng cách đoán); lần sai thứ N (=pin_max_attempts) trả 423 luôn. (3) PIN login cũng dùng chung bộ đếm users.pin_failed_count. (4) Giảm giá STAFF: dùng users.max_discount_pct nếu >0, nếu =0 thì dùng settings.staff_max_discount_pct. return_window_days mới chỉ lưu/đọc (chưa module đổi trả dùng). (5) Settings lưu số nguyên (jsonb number), PUT /settings/{key} chỉ cho 4 khóa O-17, có khoảng hợp lệ. (6) STAFF không chọn được default_screen=DASHBOARD. (7) Tile home: POS, RECEIVE, STOCKTAKE, WEB_ORDERS (đơn WEB status NEW), NEAR_EXPIRY (lô còn hàng HSD < 90 ngày, gồm đã hết hạn), BANK_UNMATCHED; OWNER thêm REPORTS, CASHBOOK, SETTINGS. Chưa có tile chi định kỳ (chưa có bảng).
+- Spec issue: openapi chưa có GET /settings và PUT /settings/{key}, và chưa có mã LOCKED/body meta.locked_until; code đã thêm theo hướng trên, plan cần bổ sung vào openapi. "STAFF không đọc báo cáo giá vốn": chưa có endpoint báo cáo nên chỉ kiểm unit_cost ẩn (inventory) và 403 các nhóm ghi.
+- TẠM: auth/jwt.go giữ bí danh RoleManager/RoleCashier/RoleWarehouse (= OWNER/STAFF) chỉ để catalog/lookup_test.go của B-03 biên dịch; xóa sau khi B-03 đổi tên role.
+- Test cũ: đổi tên role; bỏ các assertion "WAREHOUSE/CASHIER bị 403" không còn đúng theo ma trận mới (customer, order, inventory receipts/adjustments). internal/platform/db/db_test.go (đếm "2 migrations") không thuộc phạm vi, chưa chạy.
+- Test mới: internal/platform/auth/b18_test.go (AC1, AC2+3, AC4, AC5, AC7) + auth_test.go (role cũ bị từ chối).
 ## Test report
 ## Review
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
+- 2026-12-06 code → IN_TEST

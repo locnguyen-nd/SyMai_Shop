@@ -1,0 +1,97 @@
+import { expect, test, type Page } from '@playwright/test'
+import { expectNoHorizontalScroll, login } from './helpers'
+
+async function expectTouchFriendly(page: Page) {
+  const buttons = page.locator('main button:visible')
+  const n = await buttons.count()
+  for (let i = 0; i < n; i++) {
+    const box = await buttons.nth(i).boundingBox()
+    const label = (await buttons.nth(i).innerText().catch(() => '')).trim()
+    expect(box!.height, `chiều cao nút "${label}"`).toBeGreaterThanOrEqual(44)
+  }
+}
+
+test('F-05: đơn web kanban → chi tiết → chuyển trạng thái', async ({ page }) => {
+  await login(page, 'staff', '/orders')
+  await expect(page.getByRole('heading', { name: 'Đơn hàng', level: 1 })).toBeVisible()
+  await expect(page.getByTestId('nav-badge').first()).toBeAttached()
+  const card = page.getByTestId('kanban-card').first()
+  await expect(card).toBeVisible()
+  await expectNoHorizontalScroll(page)
+  await expectTouchFriendly(page)
+  await card.click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Mới')
+  await expect(page.getByText('Hàng trong đơn')).toBeVisible()
+  await page.getByRole('button', { name: 'Xác nhận đơn' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Đã xác nhận')
+  await expectNoHorizontalScroll(page)
+  // tab Tất cả
+  await page.goto('/orders?tab=all')
+  await expect(page.getByLabel('Kênh')).toBeVisible()
+  await page.getByLabel('Kênh').selectOption('POS')
+  await expect(page.locator('[data-testid^=datatable]').first()).toContainText('SM26')
+  await expectNoHorizontalScroll(page)
+})
+
+test('F-05: khách hàng — lọc nợ, thu nợ (AMOUNT_EXCEEDS_DEBT), điểm & hạng', async ({ page }) => {
+  await login(page, 'owner', '/customers')
+  await page.getByLabel('Chỉ khách đang nợ').check()
+  await expect(page.getByText('Anh Minh')).toHaveCount(0)
+  await expectNoHorizontalScroll(page)
+  await page.getByText('Chị Thảo').first().click()
+  await expect(page.getByTestId('debt-balance')).toContainText('1.200.000')
+  await page.getByRole('button', { name: 'Thu nợ' }).first().click()
+  const dlg = page.getByRole('dialog', { name: 'Thu nợ' })
+  await dlg.getByLabel(/Số tiền thu/).fill('9999999')
+  await dlg.getByRole('button', { name: /Ghi nhận thu/ }).click()
+  await expect(dlg.getByRole('alert')).toContainText('vượt số nợ')
+  await dlg.getByLabel(/Số tiền thu/).fill('200000')
+  await dlg.getByRole('button', { name: /Ghi nhận thu/ }).click()
+  await expect(page.getByTestId('debt-balance')).toContainText('1.000.000')
+  await page.getByRole('tab', { name: 'Điểm & hạng' }).click()
+  await expect(page.getByTestId('points-balance')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Điều chỉnh' })).toBeVisible()
+  await expectNoHorizontalScroll(page)
+})
+
+test('F-05: form thêm khách báo PHONE_EXISTS tại ô SĐT', async ({ page }) => {
+  await login(page, 'staff', '/customers')
+  await page.getByRole('button', { name: '+ Thêm khách' }).click()
+  const dlg = page.getByRole('dialog', { name: 'Thêm khách hàng' })
+  await dlg.getByLabel(/Tên khách/).fill('Khách thử')
+  await dlg.getByLabel(/Số điện thoại/).fill('0912345678')
+  await dlg.getByRole('button', { name: 'Lưu' }).click()
+  await expect(dlg.getByText('SĐT này đã có khách khác')).toBeVisible()
+})
+
+test('F-05b: CK chưa gán — gán vào khách giảm hàng đợi', async ({ page }) => {
+  await login(page, 'staff', '/unmatched-transfers')
+  const rows = page.getByRole('button', { name: 'Gán', exact: true })
+  await expect(rows).toHaveCount(4)
+  await expectNoHorizontalScroll(page)
+  await rows.first().click()
+  const dlg = page.getByRole('dialog', { name: 'Gán giao dịch' })
+  await dlg.getByRole('tab', { name: 'Trừ nợ khách' }).click()
+  await dlg.getByRole('button', { name: /Chị Hoa/ }).click()
+  await dlg.getByRole('button', { name: 'Xác nhận gán' }).click()
+  await expect(page.getByRole('button', { name: 'Gán', exact: true })).toHaveCount(3)
+})
+
+test('F-03b: đổi trả đơn quá hạn cần PIN chủ shop, hoàn về đúng lô', async ({ page }) => {
+  await login(page, 'staff', '/pos/returns')
+  await page.getByLabel('SĐT khách').fill('0977888999')
+  await page.getByRole('button', { name: 'Tìm hóa đơn' }).click()
+  const old = page.getByRole('list', { name: 'Hóa đơn tìm thấy' }).getByRole('button').filter({ hasText: 'Quá hạn' })
+  await expect(old).toHaveCount(1)
+  await old.click()
+  await expect(page.getByText(/Hoàn về lô: MJ/).first()).toBeVisible()
+  await page.getByRole('button', { name: /^Tăng / }).first().click()
+  await expect(page.getByTestId('refund-preview')).not.toHaveText(/^0/)
+  await expectNoHorizontalScroll(page)
+  await page.getByRole('button', { name: 'Xác nhận trả hàng' }).click()
+  const pin = page.getByRole('dialog', { name: 'Cần PIN chủ shop' })
+  await pin.getByLabel('PIN chủ shop').fill('1234')
+  await pin.getByRole('button', { name: 'Duyệt' }).click()
+  await expect(page.getByRole('heading', { name: 'Đã trả hàng' })).toBeVisible()
+  await expect(page.getByText(/hoàn về lô/)).toBeVisible()
+})

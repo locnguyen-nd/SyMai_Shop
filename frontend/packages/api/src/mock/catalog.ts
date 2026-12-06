@@ -246,14 +246,4 @@ export const catalogHandlers = [
       rows: a.user.role === 'OWNER' ? rows : rows.map(({ cogs: _c, gross_profit: _g, ...r }) => r),
     })
   }),
-  http.get(`${API}/orders`, ({ request }) => {
-    const a = requireAuth(request, ['OWNER', 'STAFF'])
-    if (a.error) return a.error
-    const url = new URL(request.url)
-    const web: S['Order'][] = [101, 102, 103].map((id) => ({ id, code: `SM26120${id}`, channel: 'WEB', status: 'NEW' }))
-    const ch = url.searchParams.get('channel')
-    const st = url.searchParams.get('status')
-    const items = web.filter((o) => (!ch || o.channel === ch) && (!st || o.status === st))
-    return HttpResponse.json({ items, next_cursor: null })
-  }),
 ]

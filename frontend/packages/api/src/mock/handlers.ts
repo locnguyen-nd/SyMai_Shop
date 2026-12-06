@@ -2,6 +2,12 @@ import { http, HttpResponse, delay, type HttpHandler } from 'msw'
 import type { components } from '../schema'
 // mock-imports (mỗi luồng thêm 1 dòng import bên dưới)
 import { catalogHandlers } from './catalog'
+import { suppliersHandlers } from './suppliers'
+import { reportsHandlers } from './reports'
+import { marketingHandlers } from './marketing'
+import { settingsHandlers } from './settings'
+import { ordersHandlers } from './orders'
+import { customersAdminHandlers } from './customers-admin'
 import { posHandlers } from './pos'
 import { stocktakeHandlers } from './stocktake'
 import { storeHandlers } from './store'
@@ -134,6 +140,13 @@ const coreHandlers = [
  * Xem frontend/CONTRIBUTING-AGENTS.md.
  */
 const extraHandlers: HttpHandler[] = [
+  // Admin lô B: đặt TRƯỚC catalogHandlers để ghi đè /suppliers & /reports/sales sơ sài của F-02.
+  ...suppliersHandlers,
+  ...reportsHandlers,
+  ...marketingHandlers,
+  ...settingsHandlers,
+  ...ordersHandlers,
+  ...customersAdminHandlers,
   ...catalogHandlers,
   ...posHandlers,
   ...stocktakeHandlers,

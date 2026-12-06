@@ -6,6 +6,7 @@ import { Drawer } from '../components/Drawer'
 import { Icon } from '../components/Icon'
 import { cx } from '../components/cx'
 import { NAV, type NavItem } from './nav'
+import { NavBadge } from './NavBadge'
 
 /**
  * Khung ứng dụng responsive (wireframes mục Responsive, M-03):
@@ -67,13 +68,14 @@ export function AppShell() {
             end={n.to === '/'}
             className={({ isActive }) =>
               cx(
-                'flex h-16 min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-sm no-underline',
+                'relative flex h-16 min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-sm no-underline',
                 isActive ? 'font-bold text-brand-700' : 'text-ink-2',
               )
             }
           >
             <Icon name={n.icon} />
             <span className="max-w-full truncate">{n.short ?? n.label}</span>
+            <span className="absolute right-1 top-1"><NavBadge to={n.to} /></span>
           </NavLink>
         ))}
         <button
@@ -121,6 +123,7 @@ function NavList({ items }: { items: NavItem[] }) {
           >
             <Icon name={n.icon} />
             <span>{n.label}</span>
+            <NavBadge to={n.to} />
           </NavLink>
         </li>
       ))}

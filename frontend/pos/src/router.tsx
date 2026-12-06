@@ -9,11 +9,19 @@ import { LoginPage } from './pages/LoginPage'
 import { ProductsRoutes } from './features/products/ProductsRoutes'
 import { ReceiptsPage } from './features/receipts/ReceiptsPage'
 import { StocktakePage } from './features/stocktake/StocktakePage'
+import { OrdersRoutes } from './features/orders/OrdersRoutes'
+import { CustomersRoutes } from './features/customers/CustomersRoutes'
+import { UnmatchedPage } from './features/unmatched/UnmatchedPage'
+import { ReturnsPage } from './features/returns/ReturnsPage'
 import { ForbiddenPage, NotFoundPage, PlaceholderPage } from './pages/StatusPages'
 
 // Mỗi luồng thêm 1 dòng: '<đường dẫn trong NAV>': <TrangCủaFeature />
 const IMPLEMENTED: Record<string, ReactNode> = {
   '/pos': <PosPage />,
+  '/pos/returns': <ReturnsPage />,
+  '/orders': <OrdersRoutes />,
+  '/customers': <CustomersRoutes />,
+  '/unmatched-transfers': <UnmatchedPage />,
   '/products': <ProductsRoutes />,
   '/receipts': <ReceiptsPage />,
   '/stocktakes': <StocktakePage />,

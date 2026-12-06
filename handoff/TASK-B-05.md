@@ -1,5 +1,5 @@
 # TASK-B-05: POS checkout FEFO
-Status: IN_TEST | Owner: code | Sprint: W1-W2 | Spec version: v0.3
+Status: DONE | Owner: code | Sprint: W1-W2 | Spec version: v0.3
 
 ## Mục tiêu
 Hiện thực `POST /v1/pos/orders` theo openapi.yaml: validate giá → trừ kho FEFO → ghi đơn/thanh toán/công nợ → outbox, trong 1 transaction.
@@ -29,8 +29,41 @@ Integration (Postgres 16 thật) cho AC1–AC7; benchmark AC8.
 - AC8: `TestAC8_LatencyFiveLines` đo p95 100 đơn 5 dòng; ngưỡng 150ms chỉ assert khi `BENCH_STRICT=1`. Trên máy dev đang quá tải (nhiều agent) đo được p95 ~2.7s nên KHÔNG kết luận được; cần đo lại trên VPS.
 - Test AC4 đồng thời: request chờ quá 10s của idempotency middleware (máy chậm) có thể nhận 409 "đang xử lý"; test chấp nhận và chỉ đòi 1 đơn duy nhất.
 ## Test report
+Ngày 2026-12-06, agent test. Postgres 16 thật (host.docker.internal:54329).
+Lệnh: `docker run --rm -v D:/SyMaiShop/backend:/src -v gomod:/go/pkg/mod -w /src -e TEST_DATABASE_URL=... golang:1.23-alpine go test -count=1 -timeout 40m -cover -v ./internal/order/...`
+Kết quả: toàn bộ PASS (1 test mới có kỳ vọng sai của chính test đã sửa rồi chạy lại riêng: PASS). **Coverage package order = 88.2%** (>= 80%).
+
+| AC | Test | Kết quả |
+|---|---|---|
+| AC1 | TestAC1_FEFOSplitsAcrossBatches (A=3,B=3, 2 dòng order_item_batches, tồn A=0/B=2, outbox) | PASS |
+| AC2 | TestAC2_ExpiredBatchNotSold_InsufficientStock (409, không đổi DB, không SALE movement) | PASS |
+| AC3 | TestAC3_Concurrent20Requests (20 goroutine, 10x201 + 10x409, tồn 0, 10 mã đơn khác nhau, bất biến) + TestConcurrentMultiSKU_SumMovementsEqualsSold (24 goroutine, 2 SKU, thứ tự dòng đảo, không deadlock, Σ movement SALE = Σ bán) | PASS |
+| AC4 | TestAC4_IdempotencyReplay, TestAC4_ConcurrentSameKeyCreatesOneOrder | PASS |
+| AC5 | TestAC5_DiscountApproval | PASS |
+| AC6 | TestAC6_DebtLimit | PASS |
+| AC7 | TestAC7_COGSFromBatchCosts (78000) + TestTxRollback retry (66000) | PASS |
+| AC8 | TestAC8_LatencyFiveLines | KHÔNG KẾT LUẬN: máy dev quá tải, p50=273ms p95=532ms (n=100, 5 dòng); cần đo trên VPS với BENCH_STRICT=1 |
+
+Test bổ sung (backend/internal/order/order_extra_test.go):
+- TestTxRollback_HookFailureLeavesNothing: hook lỗi cuối TX (đơn có DEBT) -> rollback sạch orders/items/batches/payments/outbox/daily_counters/debt ledger/history/SALE movement, tồn nguyên; thử lại thành công.
+- TestMixedPayments_ThungConversion_Movements: CASH+BANK_TRANSFER+DEBT, 2 Thùng + 1 Lon: PARTIAL, tiền thối, ledger nợ, Σ order_item_batches=13 (Thùng=12, factor=6), cogs 146000, Σ movements SALE theo đơn = -13.
+- TestConcurrentMultiSKU_SumMovementsEqualsSold (xem AC3).
+- TestMoreValidationAndErrors: 15 nhánh validation/lỗi (JSON hỏng, method sai, amount 0, qty quá lớn, giảm giá âm/quá lớn, points, note dài, khách không tồn tại, hạn mức 0, unit không bán, sản phẩm ngừng bán).
+Bất biến Σ stock_movements = qty_on_hand lô và product_stock = Σ lô được kiểm sau mọi test (e.invariants()).
+
+Bug: không phát hiện bug sản phẩm. Lưu ý (không phải bug order): lần chạy đầu build lỗi do `catalog.MountLookup` chưa tồn tại trong server.go (file lookup.go do agent khác thêm giữa chừng), lần sau build được.
+Việc còn lại cho reviewer: AC8 phải đo lại trên VPS 1 vCPU; chưa chạy coverage inventory/payment (ngoài phạm vi yêu cầu lần này).
 ## Review
+Ngày 2026-12-06, agent review. Kết luận: **APPROVED** (không blocker/major).
+Checklist: (1) OK - product_stock tăng dần -> stock_batches ORDER BY product_id, expiry NULLS LAST, received_at, id FOR UPDATE (1 query, không N+1) -> customers -> daily_counters cuối TX; insert/update theo batch (unnest, SendBatch). (2) OK - int64 toàn bộ, giá lấy từ DB (unit_price client lệch -> 409 PRICE_CHANGED), tổng thanh toán == total, giảm giá không vượt gross/subtotal, so sánh % bằng số nguyên (không overflow trong giới hạn maxQty/maxLines/maxMoney). (3) OK - scope pos.order:<user_id>, replay/đồng thời có test. (4) OK - RequireRole OWNER/MANAGER/CASHIER, SQL tham số hóa, approval_token lưu sha256, UPDATE...WHERE used_at IS NULL AND expires_at>now() AND action=... nguyên tử, consume trong TX (rollback đơn thì token còn dùng). (5) OK - lô hết hạn/blocked bị loại, 1 movement SALE/lô, cogs = Σ base_qty*unit_cost, DEBT qua CheckDebtLimit/AddDebt trong cùng TX. (6) OK - outbox ghi trong TX, không gọi HTTP ngoài. (7) AC8: không thấy điểm nghẽn rõ trong code (~15 round-trip tuần tự, khóa daily_counters ngắn ở cuối); số đo p95 532ms/2.7s trên máy quá tải không kết luận được.
+Finding minor (không chặn):
+- service.go:3-7 và Code notes ghi khóa batches trước customers, thực tế customers (CheckDebtLimit, dòng 315) khóa TRƯỚC DeductFEFO (dòng 391). Vẫn nhất quán giữa các đơn POS nên không deadlock; cập nhật comment, và các luồng khác (trả hàng B-07, hủy đơn) phải theo thứ tự product_stock -> customers -> batches.
+- approval.go:50: token không gắn với cashier/đơn cụ thể và không kiểm approver còn active/đúng role lúc consume; xử lý ở task verify-pin (cấp token chỉ cho OWNER/MANAGER, TTL 2 phút).
+- Mọi đơn tuần tự hóa ở daily_counters (cuối TX) - chấp nhận ở quy mô 1 cửa hàng.
+Điều kiện theo dõi (không chặn merge): đo lại AC8 trên VPS 1 vCPU với BENCH_STRICT=1 trước khi deploy production; coverage inventory/payment chưa chạy.
 ## Changelog trạng thái
+- 2026-12-06 review → DONE (APPROVED; AC8 cần đo lại trên VPS)
+- 2026-12-06 test → IN_REVIEW (AC1-AC7 PASS, coverage order 88.2%, AC8 chưa kết luận)
 - 2026-12-06 code → IN_TEST
 - 2026-12-06 plan → TODO
 

@@ -65,6 +65,7 @@ func New(d Deps) *chi.Mux {
 			})
 		})
 		catalog.Mount(v1, d.Pool, d.Tokens, catalog.R2FromEnv(os.Getenv))
+		catalog.MountLookup(v1, d.Pool, d.Tokens, catalog.R2FromEnv(os.Getenv))
 		(&inventory.Handler{Svc: inventory.NewService(d.Pool)}).Mount(v1, d.Tokens)
 		bank.Mount(v1, d.Pool, d.Tokens, d.Log, os.Getenv)
 		customer.Mount(v1, customer.NewService(d.Pool), d.Tokens, d.Idempotency)

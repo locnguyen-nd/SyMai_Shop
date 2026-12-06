@@ -34,6 +34,8 @@ export function StocktakeScanPage() {
   const [msg, setMsg] = useState<{ tone: 'error' | 'info'; text: string } | null>(null)
   const [last, setLast] = useState<PendingScan | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const [autoPlus, setAutoPlus] = useState(true)
+  const panelApi = useRef<PanelApi | null>(null)
 
   const refreshPending = useCallback(() => setPending(pendingOf(id)), [id])
 
@@ -66,7 +68,7 @@ export function StocktakeScanPage() {
   const lines: Line[] = useMemo(() => overlayPending(variance.data?.items ?? [], pending), [variance.data, pending])
   const prog = summarize(lines)
 
-  async function lookup(raw: string) {
+  async function lookup(raw: string, fromCam = false) {
     const code = raw.trim()
     if (!code) return
     setMsg(null)
@@ -77,7 +79,11 @@ export function StocktakeScanPage() {
       const res = await unwrap(api.GET('/pos/lookup', { params: { query: isBarcode ? { barcode: code } : { q: code } } }))
       const items = res.items ?? []
       if (items.length === 0) setMsg({ tone: 'error', text: `Không tìm thấy “${code}”` })
-      else if (items.length === 1) await choose(items[0])
+      else if (items.length === 1) {
+        // Camera liên tục: cùng SP đã chọn lô → cộng +1 ngay, không đổi panel.
+        if (fromCam && autoPlus && product && items[0].product_id === product.id && panelApi.current?.quickAdd(items[0].unit_id!)) return
+        await choose(items[0])
+      }
       else setChoices(items)
     } catch (e) {
       const status = (e as { status?: number }).status
@@ -148,6 +154,20 @@ export function StocktakeScanPage() {
         </p>
       )}
 
+      {counting && cam && (
+        <div className="sticky top-0 z-10 flex flex-col gap-1 bg-surface pb-1">
+          <BarcodeScanner
+            compact
+            onClose={() => setCam(false)}
+            onDetect={(code) => void lookup(code, true)}
+          />
+          <label className="flex min-h-11 items-center gap-2 text-[15px] font-medium">
+            <input type="checkbox" checked={autoPlus} onChange={(e) => setAutoPlus(e.target.checked)} className="size-5 accent-brand-700" />
+            Cộng +1 mỗi lần quét (SP đã chọn lô)
+          </label>
+        </div>
+      )}
+
       {counting && (
         <Card className="!p-3">
           <form
@@ -169,7 +189,7 @@ export function StocktakeScanPage() {
             />
             <div className="flex gap-2">
               <Button type="submit" loading={looking} className="flex-1">Tìm</Button>
-              <Button variant="secondary" onClick={() => setCam(true)} className="flex-1">Quét camera</Button>
+              {!cam && <Button variant="secondary" onClick={() => setCam(true)} className="flex-1">Quét camera</Button>}
             </div>
           </form>
           {msg && <p role="alert" className={`mt-2 mb-0 ${msg.tone === 'error' ? 'text-red-800' : 'text-ink-2'}`}>{msg.text}</p>}
@@ -193,6 +213,7 @@ export function StocktakeScanPage() {
           product={product}
           initialUnit={pickedUnit}
           lines={lines}
+          apiRef={panelApi}
           onAdd={addScan}
           onDone={() => {
             setProduct(null)
@@ -209,27 +230,23 @@ export function StocktakeScanPage() {
           <Button variant="secondary" onClick={() => void undo()}>Hoàn tác</Button>
         </div>
       )}
-      {cam && (
-        <BarcodeScanner
-          onClose={() => setCam(false)}
-          onDetect={(code) => {
-            setCam(false)
-            void lookup(code)
-          }}
-        />
-      )}
     </div>
   )
 }
 
+interface PanelApi {
+  quickAdd(unitId: number): boolean
+}
+
 function CountPanel({
-  product, initialUnit, lines, onAdd, onDone,
+  product, initialUnit, lines, onAdd, onDone, apiRef,
 }: {
   product: Product
   initialUnit: number | null
   lines: Line[]
   onAdd: (p: Omit<PendingScan, 'client_scan_id' | 'stocktake_id' | 'device_id' | 'queued_at'>) => Promise<void>
   onDone: () => void
+  apiRef: React.MutableRefObject<PanelApi | null>
 }) {
   const units = product.units ?? []
   const [unitId, setUnitId] = useState<number>(initialUnit ?? units[0]?.id ?? 0)
@@ -249,6 +266,25 @@ function CountPanel({
   const canAdd = !!unit && qty !== 0 && (chosen != null || validNew)
   const target = isNew ? code.trim() || '…' : chosen?.batch_code ?? '…'
   const base = product.base_unit_name ?? ''
+
+  // Cho màn quét camera liên tục gọi: cộng +1 theo đơn vị vừa quét nếu đã chọn được lô.
+  useEffect(() => {
+    apiRef.current = {
+      quickAdd(uid) {
+        const u = units.find((x) => x.id === uid)
+        if (!u || !(chosen != null || validNew)) return false
+        void onAdd({
+          product_id: product.id!, product_name: product.name ?? '', unit_id: u.id!, unit_name: u.name ?? '', factor: u.factor ?? 1,
+          batch_id: chosen ? (chosen.batch_id ?? null) : null, batch_code: chosen ? (chosen.batch_code ?? '') : code.trim(),
+          expiry_date: chosen ? (chosen.expiry_date ?? null) : exp || null, qty: 1, barcode: u.barcodes?.[0],
+        })
+        return true
+      },
+    }
+    return () => {
+      apiRef.current = null
+    }
+  })
 
   async function add() {
     if (!unit || !canAdd) return

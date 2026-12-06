@@ -12,6 +12,8 @@ import { Button } from '../Button'
 export interface BarcodeScannerProps {
   onDetect(code: string): void
   onClose(): void
+  /** Tùy chọn: hiển thị thu nhỏ trong luồng trang (không phủ toàn màn hình, không khóa Esc). Mặc định false. */
+  compact?: boolean
 }
 
 interface DetectedBarcode {
@@ -55,7 +57,7 @@ function cameraErrorMessage(e: unknown): string {
   return 'Không mở được camera. Bạn có thể nhập mã bằng tay.'
 }
 
-export function BarcodeScanner({ onDetect, onClose }: BarcodeScannerProps) {
+export function BarcodeScanner({ onDetect, onClose, compact = false }: BarcodeScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [phase, setPhase] = useState<Phase>({ kind: 'starting' })
   const [torch, setTorch] = useState<{ supported: boolean; on: boolean }>({ supported: false, on: false })
@@ -155,10 +157,11 @@ export function BarcodeScanner({ onDetect, onClose }: BarcodeScannerProps) {
 
   // Esc đóng.
   useEffect(() => {
+    if (compact) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeRef.current()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [compact])
 
   async function toggleTorch() {
     const track = trackRef.current
@@ -170,6 +173,31 @@ export function BarcodeScanner({ onDetect, onClose }: BarcodeScannerProps) {
     } catch {
       setTorch({ supported: false, on: false })
     }
+  }
+
+  if (compact) {
+    return (
+      <div role="region" aria-label="Quét mã vạch bằng camera" className="relative h-[35dvh] min-h-40 overflow-hidden rounded-card bg-black text-white">
+        <video ref={videoRef} playsInline muted className="size-full object-cover" />
+        {phase.kind === 'scanning' && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
+            <div className="h-1/2 w-4/5 rounded-xl border-2 border-brand-300" />
+          </div>
+        )}
+        {phase.kind === 'starting' && <p role="status" className="absolute inset-x-0 top-1/2 m-0 -translate-y-1/2 text-center text-base">Đang mở camera…</p>}
+        {phase.kind === 'error' && (
+          <div role="alert" className="absolute inset-0 flex items-center justify-center bg-black p-4 text-center text-base">{phase.message}</div>
+        )}
+        <div className="absolute top-2 right-2 flex gap-2">
+          {torch.supported && (
+            <button type="button" onClick={() => void toggleTorch()} aria-pressed={torch.on} className="min-h-11 rounded-[10px] bg-black/60 px-3 text-base font-semibold">
+              {torch.on ? 'Tắt đèn' : 'Bật đèn'}
+            </button>
+          )}
+          <button type="button" onClick={onClose} className="min-h-11 rounded-[10px] bg-white px-3 text-base font-semibold text-ink">Tắt camera</button>
+        </div>
+      </div>
+    )
   }
 
   return (

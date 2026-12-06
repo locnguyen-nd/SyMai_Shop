@@ -19,6 +19,49 @@ const (
 	ActionDebtOverLimit     = "DEBT_OVER_LIMIT"
 )
 
+// ActionBelowCost: bán dưới giá vốn lô FEFO (BR-18/O-04).
+const ActionBelowCost = "BELOW_COST"
+
+const maxApprovalTokens = 5
+
+// approvalSet gom các token client gửi; mỗi token chỉ được dùng cho đúng 1 action.
+type approvalSet struct {
+	tokens []string
+	used   []bool
+}
+
+func newApprovalSet(in *PosOrderInput) *approvalSet {
+	var t []string
+	if in.ApprovalToken != "" {
+		t = append(t, in.ApprovalToken)
+	}
+	for _, x := range in.ApprovalTokens {
+		if x != "" {
+			t = append(t, x)
+		}
+	}
+	return &approvalSet{tokens: t, used: make([]bool, len(t))}
+}
+
+// take thử từng token chưa gán để duyệt action; ok=false nếu không token nào hợp lệ.
+func (a *approvalSet) take(ctx context.Context, tx pgx.Tx, action string) (approver int64, ok bool, err error) {
+	for i, tok := range a.tokens {
+		if a.used[i] {
+			continue
+		}
+		id, err := consumeApproval(ctx, tx, tok, action)
+		if errors.Is(err, errApprovalInvalid) {
+			continue
+		}
+		if err != nil {
+			return 0, false, err
+		}
+		a.used[i] = true
+		return id, true, nil
+	}
+	return 0, false, nil
+}
+
 // ApprovalTTL là thời gian sống của approval_token (openapi: 2 phút).
 const ApprovalTTL = 2 * time.Minute
 

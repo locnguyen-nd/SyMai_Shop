@@ -1,5 +1,5 @@
 # TASK-B-18: Roles OWNER/STAFF + PIN + thiết bị tin cậy
-Status: IN_TEST | Owner: code | Sprint: W2 | Spec version: v0.5
+Status: IN_REVIEW | Owner: code | Sprint: W2 | Spec version: v0.5
 
 ## Mục tiêu
 Theo business-requirements.md: O-05, O-09, O-16, O-17 và bảng quyền ở mục 2; docs/03-database/schema.sql (tìm bảng thiết bị tin cậy/pin/ settings mới của v0.5) và openapi.yaml (/auth/pin, /auth/devices, /auth/verify-pin, /me/preferences, /me/home). Chỉ đọc các phần đó.
@@ -30,7 +30,13 @@ Integration Postgres thật AC1–AC7; chạy test các package bị đổi role
 - Test cũ: đổi tên role; bỏ các assertion "WAREHOUSE/CASHIER bị 403" không còn đúng theo ma trận mới (customer, order, inventory receipts/adjustments). internal/platform/db/db_test.go (đếm "2 migrations") không thuộc phạm vi, chưa chạy.
 - Test mới: internal/platform/auth/b18_test.go (AC1, AC2+3, AC4, AC5, AC7) + auth_test.go (role cũ bị từ chối).
 ## Test report
+Lệnh: docker run --rm -v "D:/SyMaiShop/backend:/src" -v gomod:/go/pkg/mod -w /src -e TEST_DATABASE_URL=... golang:1.23-alpine go test -count=1 -timeout 60m -cover ./... (toàn repo, Postgres 16 thật; lần 1 lỗi hạ tầng Docker "could not import math/bits", chạy lại lần 2 xanh toàn bộ).
+Kết quả: PASS. platform/auth coverage 73.4% (package không thuộc nhóm bắt buộc ≥80%), order 89.7%.
+Map AC -> test: AC1 `TestAC1_MigrationMapsRoles` (b18_test.go; map role, enum, chạy lại); AC2 `TestAC2_AC3_PinLoginAndLock` (không/sai device_token 403, staff-list, PIN OWNER không login qua /auth/pin, thu hồi thiết bị 403); AC3 cùng test (pin_max_attempts hạ còn 3 -> lần 3 trả 423 LOCKED, PIN đúng khi đang khóa vẫn 423, khóa ~15 phút, hết khóa vào được, pin_hash bcrypt); AC4 `TestAC4_VerifyPin` (approval_token chỉ từ PIN OWNER, hash trong DB, STAFF PIN 403, khóa người gọi sau 5 lần); AC5 `TestAC5_StaffForbiddenMatrix` (403 theo nhóm, settings audit); AC6 các package catalog/customer/inventory/order/bank xanh; AC7 `TestAC7_HomeAndPreferences`.
+Test bổ sung (còn thiếu): `backend/internal/order/b18_discount_test.go` `TestB18_StaffMaxDiscountFromSettings` - users.max_discount_pct=0 dùng settings.staff_max_discount_pct: 5% qua, 6% 403 APPROVAL_REQUIRED (kho không đổi); nâng setting=10 -> 6% qua, 11% 403; hạn mức riêng >0 ưu tiên hơn setting. PASS.
+Ghi nhận: bí danh RoleManager/RoleCashier/RoleWarehouse trong auth/jwt.go còn tồn tại (code notes "TẠM"), cần xóa sau B-03 (review lưu ý). Không bug.
 ## Review
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
 - 2026-12-06 code → IN_TEST
+- 2026-12-06 test → IN_REVIEW

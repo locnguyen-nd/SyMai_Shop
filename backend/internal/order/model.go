@@ -22,9 +22,11 @@ type PosOrderInput struct {
 	OrderDiscount int64          `json:"order_discount"`
 	Payments      []PaymentInput `json:"payments"`
 	ApprovalToken string         `json:"approval_token"`
-	VoucherCode   string         `json:"voucher_code"`
-	PointsRedeem  int64          `json:"points_redeem"`
-	Note          string         `json:"note"`
+	// ApprovalTokens: nhiều token khi đơn cần nhiều duyệt (mỗi token dùng đúng 1 action).
+	ApprovalTokens []string `json:"approval_tokens"`
+	VoucherCode    string   `json:"voucher_code"`
+	PointsRedeem   int64    `json:"points_redeem"`
+	Note           string   `json:"note"`
 }
 
 // BatchOut là lô đã xuất cho 1 dòng.

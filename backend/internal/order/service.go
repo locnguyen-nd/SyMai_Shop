@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/bits"
 	"strings"
 	"time"
 
@@ -91,6 +92,70 @@ type line struct {
 	allocs    []inventory.Allocation
 	cogs      int64
 	itemID    int64
+
+	belowCost bool
+}
+
+type discountCheck struct {
+	need   bool
+	maxPct int64
+}
+
+// belowCostLine mô tả dòng bán dưới vốn (đơn giá thực < giá vốn lô × factor), đơn vị bán.
+type belowCostLine struct {
+	Index     int   `json:"item_index"`
+	UnitID    int64 `json:"unit_id"`
+	UnitPrice int64 `json:"unit_price"` // đơn giá thực sau giảm (làm tròn xuống)
+	UnitCost  int64 `json:"unit_cost"`  // giá vốn lô cao nhất của dòng, theo đơn vị bán
+}
+
+type approvalAudit struct {
+	action   string
+	approver int64
+	itemIdx  int // -1: cấp đơn
+	v        belowCostLine
+}
+
+// findBelowCost: dòng có đơn giá thực < giá vốn của bất kỳ lô FEFO sẽ xuất. Giảm cấp đơn phân bổ theo tỉ lệ line_total.
+// Dòng giá 0 (quà tặng, BR-13) không bị chặn.
+func findBelowCost(lines []*line, orderDiscount, subtotal int64) []belowCostLine {
+	var out []belowCostLine
+	left := orderDiscount
+	for i, l := range lines {
+		share := int64(0)
+		if orderDiscount > 0 && subtotal > 0 {
+			if i == len(lines)-1 {
+				share = left
+			} else {
+				hi, lo := bits.Mul64(uint64(orderDiscount), uint64(l.lineTotal))
+				q, _ := bits.Div64(hi, lo, uint64(subtotal))
+				share = int64(q)
+			}
+			left -= share
+		}
+		if l.price == 0 {
+			continue
+		}
+		net := l.lineTotal - share
+		if net < 0 {
+			net = 0
+		}
+		var maxCost int64
+		bad := false
+		for _, a := range l.allocs {
+			c := a.UnitCost * l.u.Factor
+			if c > maxCost {
+				maxCost = c
+			}
+			if net < l.in.Qty*c {
+				bad = true
+			}
+		}
+		if bad {
+			out = append(out, belowCostLine{Index: i, UnitID: l.u.ID, UnitPrice: net / l.in.Qty, UnitCost: maxCost})
+		}
+	}
+	return out
 }
 
 // validate kiểm tra hình dạng input (không đụng DB).
@@ -138,6 +203,9 @@ func validate(in *PosOrderInput) error {
 				add(f+"cash_received", "must be >= amount")
 			}
 		}
+	}
+	if len(in.ApprovalTokens) > maxApprovalTokens {
+		add("approval_tokens", fmt.Sprintf("at most %d tokens", maxApprovalTokens))
 	}
 	if strings.TrimSpace(in.VoucherCode) != "" {
 		add("voucher_code", "not supported yet")
@@ -240,7 +308,8 @@ func (s *Service) CreatePosOrder(ctx context.Context, p auth.Principal, in PosOr
 	}
 
 	// ---- quyền giảm giá (BR: vượt max_discount_pct của thu ngân cần approval_token) ----
-	needDiscApproval := false
+	// Việc từ chối (nếu thiếu token) dời vào TX để trả đủ danh sách action cần duyệt (kể cả BELOW_COST, chỉ biết sau FEFO).
+	disc := discountCheck{}
 	if totalDisc > 0 && !canBypass(p.Role) {
 		var maxPct int64
 		if err := s.pool.QueryRow(ctx, `SELECT max_discount_pct FROM users WHERE id=$1 AND is_active`, p.UserID).Scan(&maxPct); err != nil {
@@ -252,16 +321,12 @@ func (s *Service) CreatePosOrder(ctx context.Context, p auth.Principal, in PosOr
 		if maxPct == 0 { // chưa đặt hạn mức riêng -> dùng ngưỡng chung O-17 (settings.staff_max_discount_pct)
 			maxPct = auth.SettingInt(ctx, s.pool, auth.KeyStaffMaxDiscountPct)
 		}
-		needDiscApproval = totalDisc*100 > maxPct*gross
-		if needDiscApproval && in.ApprovalToken == "" {
-			return nil, httpx.New(403, CodeApprovalRequired, "Cần quản lý duyệt giảm giá",
-				fmt.Sprintf("discount exceeds the allowed %d%%; provide approval_token (action %s)", maxPct, ActionDiscountOverLimit))
-		}
+		disc = discountCheck{need: totalDisc*100 > maxPct*gross, maxPct: maxPct}
 	}
 
 	var out *Order
 	err = s.withTx(ctx, func(tx pgx.Tx) error {
-		o, err := s.createTx(ctx, tx, p, &in, lines, total, subtotal, paid, debt, change, needDiscApproval)
+		o, err := s.createTx(ctx, tx, p, &in, lines, total, subtotal, paid, debt, change, disc)
 		out = o
 		return err
 	})
@@ -294,15 +359,11 @@ func mapErr(err error) error {
 }
 
 func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in *PosOrderInput, lines []*line,
-	total, subtotal, paid, debt, change int64, needDiscApproval bool) (*Order, error) {
-	if needDiscApproval {
-		if _, err := consumeApproval(ctx, tx, in.ApprovalToken, ActionDiscountOverLimit); err != nil {
-			if errors.Is(err, errApprovalInvalid) {
-				return nil, httpx.New(403, CodeApprovalRequired, "Approval token không hợp lệ", "approval_token is invalid, expired or already used")
-			}
-			return nil, err
-		}
-	}
+	total, subtotal, paid, debt, change int64, disc discountCheck) (*Order, error) {
+	aps := newApprovalSet(in)
+	var audits []approvalAudit
+	var orderApprover int64
+	var reasons []string
 
 	// 1. khóa product_stock tăng dần (trước khóa khách hàng để mọi TX cùng thứ tự)
 	pids := make([]int64, 0, len(lines))
@@ -324,15 +385,19 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 			return nil, httpx.New(422, customer.CodeCustomerNoPhone, "Khách chưa có SĐT, không được ghi nợ", "customer has no phone number")
 		case errors.Is(err, customer.ErrDebtLimitExceeded):
 			if !canBypass(p.Role) {
-				if in.ApprovalToken == "" {
+				if len(aps.tokens) == 0 {
 					return nil, httpx.New(403, CodeDebtLimit, "Vượt hạn mức công nợ", "debt limit exceeded; manager approval (DEBT_OVER_LIMIT) required")
 				}
-				if _, aerr := consumeApproval(ctx, tx, in.ApprovalToken, ActionDebtOverLimit); aerr != nil {
-					if errors.Is(aerr, errApprovalInvalid) {
-						return nil, httpx.New(403, CodeDebtLimit, "Vượt hạn mức công nợ", "debt limit exceeded and approval_token is invalid, expired or already used")
-					}
+				ap, ok, aerr := aps.take(ctx, tx, ActionDebtOverLimit)
+				if aerr != nil {
 					return nil, aerr
 				}
+				if !ok {
+					return nil, httpx.New(403, CodeDebtLimit, "Vượt hạn mức công nợ", "debt limit exceeded and approval_token is invalid, expired or already used")
+				}
+				audits = append(audits, approvalAudit{action: "order.approve_debt_over_limit", approver: ap, itemIdx: -1})
+				reasons = append(reasons, ActionDebtOverLimit)
+				orderApprover = ap
 			}
 		default:
 			return nil, err
@@ -405,12 +470,61 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 	}
 	o.cogs = cogs
 
+	// 5b. duyệt: giảm quá hạn mức + bán dưới giá vốn lô FEFO (BR-18/O-04). Thiếu token -> 403 (rollback toàn bộ TX).
+	below := findBelowCost(lines, in.OrderDiscount, subtotal)
+	var missing []string
+	if disc.need {
+		if ap, ok, err := aps.take(ctx, tx, ActionDiscountOverLimit); err != nil {
+			return nil, err
+		} else if ok {
+			audits = append(audits, approvalAudit{action: "order.approve_discount", approver: ap, itemIdx: -1})
+			reasons = append(reasons, ActionDiscountOverLimit)
+			orderApprover = ap
+		} else {
+			missing = append(missing, ActionDiscountOverLimit)
+		}
+	}
+	if len(below) > 0 {
+		reasons = append(reasons, ActionBelowCost)
+		if canBypass(p.Role) {
+			orderApprover = p.UserID
+			for _, v := range below {
+				audits = append(audits, approvalAudit{action: "order.sold_below_cost", approver: p.UserID, itemIdx: v.Index, v: v})
+			}
+		} else if ap, ok, err := aps.take(ctx, tx, ActionBelowCost); err != nil {
+			return nil, err
+		} else if ok {
+			orderApprover = ap
+			for _, v := range below {
+				audits = append(audits, approvalAudit{action: "order.sold_below_cost", approver: ap, itemIdx: v.Index, v: v})
+			}
+		} else {
+			missing = append(missing, ActionBelowCost)
+		}
+	}
+	if len(missing) > 0 {
+		e := httpx.New(403, CodeApprovalRequired, "Cần quản lý duyệt",
+			fmt.Sprintf("approval_token required for actions: %s", strings.Join(missing, ", ")))
+		meta := map[string]any{"actions": missing}
+		if len(below) > 0 {
+			meta["lines"] = below
+		}
+		if disc.need {
+			meta["max_discount_pct"] = disc.maxPct
+		}
+		e.Meta = meta
+		return nil, e
+	}
+	for _, v := range below {
+		lines[v.Index].belowCost = true
+	}
+
 	// 6. dòng đơn + lô đã xuất
 	b := &pgx.Batch{}
 	for _, l := range lines {
-		b.Queue(`INSERT INTO order_items (order_id, product_id, unit_id, product_name, unit_name, factor, qty, unit_price, discount_amount, line_total, cogs_amount)
-		         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-			o.ID, l.u.ProductID, l.u.ID, l.u.Product, l.u.UnitName, l.u.Factor, l.in.Qty, l.price, l.in.DiscountAmount, l.lineTotal, l.cogs)
+		b.Queue(`INSERT INTO order_items (order_id, product_id, unit_id, product_name, unit_name, factor, qty, unit_price, discount_amount, line_total, cogs_amount, sold_below_cost)
+		         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+			o.ID, l.u.ProductID, l.u.ID, l.u.Product, l.u.UnitName, l.u.Factor, l.in.Qty, l.price, l.in.DiscountAmount, l.lineTotal, l.cogs, l.belowCost)
 	}
 	br := tx.SendBatch(ctx, b)
 	for _, l := range lines {
@@ -492,8 +606,32 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 		return nil, err
 	}
 	o.Code = fmt.Sprintf("SM%s%04d", day.Format("060102"), seq)
-	if _, err := tx.Exec(ctx, `UPDATE orders SET code=$2, cogs_amount=$3 WHERE id=$1`, o.ID, o.Code, cogs); err != nil {
+	var approvedBy *int64
+	var reason *string
+	if orderApprover != 0 {
+		r := strings.Join(reasons, ",")
+		approvedBy, reason = &orderApprover, &r
+	}
+	if _, err := tx.Exec(ctx, `UPDATE orders SET code=$2, cogs_amount=$3, approved_by=$4, approval_reason=$5 WHERE id=$1`,
+		o.ID, o.Code, cogs, approvedBy, reason); err != nil {
 		return nil, err
+	}
+	for _, a := range audits {
+		after := map[string]any{"order_id": o.ID, "order_code": o.Code, "approved_by": a.approver, "seller_id": p.UserID}
+		var entityType string
+		var entityID int64
+		if a.itemIdx >= 0 {
+			entityType, entityID = "order_item", lines[a.itemIdx].itemID
+			after["item_index"], after["unit_price"], after["unit_cost"] = a.itemIdx, a.v.UnitPrice, a.v.UnitCost
+		} else {
+			entityType, entityID = "order", o.ID
+		}
+		ab, _ := json.Marshal(after)
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO audit_logs (user_id, action, entity_type, entity_id, after) VALUES ($1,$2,$3,$4,$5)`,
+			a.approver, a.action, entityType, entityID, ab); err != nil {
+			return nil, err
+		}
 	}
 
 	// 9. outbox (worker xử lý sau, không gọi HTTP ngoài trong request)

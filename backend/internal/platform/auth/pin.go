@@ -27,6 +27,7 @@ var pinRe = regexp.MustCompile(`^[0-9]{4,6}$`)
 // Các hành động duyệt hợp lệ của /auth/verify-pin.
 var approvalActions = map[string]struct{}{
 	"DISCOUNT_OVER_LIMIT": {}, "DEBT_OVER_LIMIT": {}, "CANCEL_PAID_ORDER": {},
+	"BELOW_COST": {},
 }
 
 // IssueApprovalFunc phát approval_token (order.IssueApproval); nối ở server để tránh import vòng.

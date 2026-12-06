@@ -1,5 +1,5 @@
 # TASK-B-19: Chốt ca và đối soát két (BE)
-Status: IN_TEST | Owner: code | Sprint: W2 | Spec version: v0.5
+Status: IN_REVIEW | Owner: code | Sprint: W2 | Spec version: v0.5
 
 ## Mục tiêu
 Mở/đóng ca, expected_cash, chênh lệch + lý do, nhập theo mệnh giá, chi/thu tiền mặt trong ca (cash_entries), báo cáo ca. Chỉ đọc: BR-19 và O-01 trong docs/01-requirements/business-requirements.md; bảng shifts/cash_entries (và cột generated variance) trong docs/03-database/schema.sql; path /pos/shifts/*, /cash-entries* trong docs/04-api/openapi.yaml. Hợp nhất B-09 (đã gồm trong phiếu này).
@@ -27,7 +27,12 @@ Integration Postgres thật AC1–AC7, gồm đóng ca đồng thời 2 request.
 - order/service.go: chỉ thêm `FOR SHARE` vào truy vấn ca mở (gắn shift_id đã có từ B-05) để đóng ca (FOR UPDATE) chờ đơn đang tạo xong, expected_cash không sót thanh toán. gofmt -w cũng đã chạy trên vài file order/server (chỉ định dạng).
 - Báo cáo: revenue_by_method = Σ payments theo phương thức (hoàn trừ vào), order_count = đơn khác CANCELLED gắn ca.
 ## Test report
+Lệnh: docker run --rm -v "D:/SyMaiShop/backend:/src" -v gomod:/go/pkg/mod -w /src -e TEST_DATABASE_URL=... golang:1.23-alpine go test -count=1 -timeout 60m -cover ./... (toàn repo, Postgres 16 thật; lần 1 lỗi hạ tầng Docker "could not import math/bits", chạy lại lần 2 xanh toàn bộ).
+Kết quả: PASS. shift coverage 77.5%.
+Map AC -> test (backend/internal/shift/shift_test.go `TestShift`): AC1 `AC1 one open shift per user` (409 SHIFT_OPEN, mở lại sau đóng); AC2 `AC2 expected_cash and AC5 cash entries` (500k + 300k - 50k hoàn + IN 20k - OUT 120k - 5k = 645.000; BANK/DEBT không tính; idempotent replay không ghi 2 lần); AC3 `AC3/AC4/AC6 close` + `AC3 variance with reason and AC6 report` (lệch thiếu lý do 422, có lý do diff/variance đúng, đóng lại 409); AC4 cùng subtest (sai tổng mệnh giá 422, mệnh giá lạ 422) + `TestCountTotal`; AC5 (OUT thiếu lý do/sai hướng/amount 0 -> 422, ghi vào ca đóng 409 NO_OPEN_SHIFT); AC6 (revenue_by_method, order_count loại CANCELLED, outbox shift.closed 2 kênh zalo_bot/sse); AC7 `AC7 authz`. Đóng ca đồng thời 2 request: đúng 1x200 + 1x409, outbox đúng 2 dòng.
+Không thêm test; không bug.
 ## Review
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
 - 2026-12-06 code → IN_TEST
+- 2026-12-06 test → IN_REVIEW

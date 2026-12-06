@@ -1,0 +1,163 @@
+// Command symaishop: HTTP server, migrate và seed-owner.
+//
+//	symaishop [serve]
+//	symaishop migrate up|down|status
+//	symaishop seed-owner        (SEED_OWNER_USERNAME, SEED_OWNER_PASSWORD, SEED_OWNER_FULLNAME)
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/symaishop/symaishop/internal/platform/auth"
+	"github.com/symaishop/symaishop/internal/platform/config"
+	"github.com/symaishop/symaishop/internal/platform/db"
+	"github.com/symaishop/symaishop/internal/platform/idempotency"
+	"github.com/symaishop/symaishop/internal/platform/logger"
+	"github.com/symaishop/symaishop/internal/platform/server"
+)
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	cmd := "serve"
+	if len(args) > 0 {
+		cmd = args[0]
+	}
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	log := logger.New(os.Stdout, cfg.LogLevel)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	switch cmd {
+	case "migrate":
+		return migrate(ctx, cfg, args[1:])
+	case "seed-owner":
+		pool, err := db.NewPool(ctx, cfg.DatabaseURL)
+		if err != nil {
+			return err
+		}
+		defer pool.Close()
+		created, err := auth.SeedOwner(ctx, pool, os.Getenv("SEED_OWNER_USERNAME"), os.Getenv("SEED_OWNER_FULLNAME"), os.Getenv("SEED_OWNER_PASSWORD"))
+		if err != nil {
+			return err
+		}
+		if created {
+			fmt.Println("owner created")
+		} else {
+			fmt.Println("owner already exists, nothing changed")
+		}
+		return nil
+	case "serve":
+		return serve(ctx, cfg, log)
+	default:
+		return fmt.Errorf("unknown command %q (serve | migrate up|down|status | seed-owner)", cmd)
+	}
+}
+
+func migrate(ctx context.Context, cfg config.Config, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: migrate up|down|status")
+	}
+	switch args[0] {
+	case "up":
+		res, err := db.MigrateUp(ctx, cfg.DatabaseURL)
+		if err != nil {
+			return err
+		}
+		if len(res) == 0 {
+			fmt.Println("no migrations to apply")
+		}
+		for _, r := range res {
+			fmt.Printf("applied %s (%s)\n", r.Source.Path, r.Duration)
+		}
+	case "down":
+		r, err := db.MigrateDown(ctx, cfg.DatabaseURL)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("reverted %s\n", r.Source.Path)
+	case "status":
+		st, err := db.MigrateStatus(ctx, cfg.DatabaseURL)
+		if err != nil {
+			return err
+		}
+		for _, s := range st {
+			fmt.Printf("%-30s %s\n", s.Source.Path, s.State)
+		}
+	default:
+		return fmt.Errorf("unknown migrate command %q", args[0])
+	}
+	return nil
+}
+
+func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
+	if err := cfg.ValidateServe(); err != nil {
+		return err
+	}
+	pool, err := db.NewPool(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	tokens, err := auth.NewTokenManager(cfg.JWTSecret, cfg.AccessTTL)
+	if err != nil {
+		return err
+	}
+	idem := idempotency.NewStore(pool)
+	handler := server.New(server.Deps{
+		Pool: pool, Tokens: tokens, Auth: auth.NewService(pool, tokens, cfg.RefreshTTL),
+		Idempotency: idem, Log: log, CookieSecure: cfg.CookieSecure,
+	})
+
+	go func() { // dọn idempotency key quá 24h
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if n, err := idem.Purge(ctx); err != nil {
+					log.Warn("idempotency purge failed", "err", err)
+				} else if n > 0 {
+					log.Info("idempotency purged", "rows", n)
+				}
+			}
+		}
+	}()
+
+	srv := &http.Server{
+		Addr: cfg.HTTPAddr, Handler: handler,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
+		WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second,
+	}
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.ListenAndServe() }()
+	log.Info("listening", "addr", cfg.HTTPAddr, "env", cfg.Env)
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+	}
+	log.Info("shutting down")
+	shutCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return srv.Shutdown(shutCtx)
+}

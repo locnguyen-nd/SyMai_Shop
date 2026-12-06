@@ -1,5 +1,5 @@
 # TASK-B-08: VietQR + webhook ngân hàng
-Status: IN_REVIEW | Owner: code | Sprint: W2 | Spec version: v0.3
+Status: DONE | Owner: code | Sprint: W2 | Spec version: v0.3
 
 ## Mục tiêu
 (1) Sinh payload VietQR EMVCo động (NAPAS 247, số tiền + nội dung = mã đơn) và /pos/vietqr; (2) webhook /webhooks/bank/{provider} (SePay trước) ghi bank_transactions idempotent, khớp mã đơn `SM\d{10}` trong nội dung → tạo payments BANK_TRANSFER, cập nhật orders.paid_amount/payment_status, outbox payment.received; không khớp → "CK chưa gán" (matched_order_id NULL) kèm API liệt kê + gán tay.
@@ -46,7 +46,17 @@ File test thêm: backend/internal/payment/bank/bank_extra_test.go, backend/inter
 Bug test (không phải bug sản phẩm): emv_test.go TestBuildVector khẳng định "CRC16 trên toàn payload gồm 4 ký tự hex = 0" là sai (hex ASCII không phải byte); đã sửa thành so CRC phần thân với 4 ký tự cuối. Code sản phẩm đúng.
 Kết luận: đạt -> IN_REVIEW.
 ## Review
+Kết luận: APPROVED (2026-12-06, review). Không có blocker/major. Đã đối chiếu schema v0.4 (payments.bank_txn_id UNIQUE, bank_transactions UNIQUE(provider, provider_txn_id)).
+Đạt: CRC16/CCITT-FALSE và cấu trúc TLV đúng (emv.go:23-93: tag 00/01=12/38 {A000000727, 01{BIN, STK}, QRIBFTTA}/53=704/54/58/62.08), validate BIN/STK/amount/purpose; webhook fail-closed (503 khi chưa cấu hình, 401 khi sai), so sánh ConstantTimeCompare/hmac.Equal, mọi cơ chế đã cấu hình đều phải đạt (sepay.go:26-50); dedup ON CONFLICT DO NOTHING cùng TX với khớp đơn, request đồng thời chờ unique index (service.go:49-57); thứ tự khóa bank_transactions -> orders nhất quán giữa webhook và Assign (không deadlock); tiền BIGINT; thừa/thiếu tiền PAID/PARTIAL + ghi chú; đơn CANCELLED/RETURNED giữ "chưa gán"; Assign chặn gán lại (409) và khóa FOR UPDATE nên không race; log chỉ provider/txn_id/duplicate/matched (handler.go:71) -> AC6 đạt theo đọc code; outbox 3 kênh cùng TX không chứa PII; SQL tham số hóa; authz OWNER/MANAGER/CASHIER cho 3 route JWT.
+Finding:
+- minor | service.go:22-34 | Chuẩn hóa nội dung bỏ mọi ký tự không phải chữ/số rồi lấy SM\d{10} đầu tiên: nội dung "SM123456789 0123" có thể khớp nhầm đơn SM1234567890, và mã dài hơn 10 số vẫn khớp 10 số đầu. Rủi ro khớp nhầm đơn thấp nhưng là tiền; đề xuất thử khớp trên nội dung gốc (cho phép khoảng trắng/gạch giữa SM và số nhưng không nối số rời) hoặc yêu cầu ranh giới không-phải-số sau 10 số trên chuỗi đã chuẩn hóa, và thất bại -> "chưa gán".
+- minor | service.go:83-145 | Gán tay không ghi audit_logs (ai gán CK nào vào đơn nào); CASHIER được gán mọi CK. Đề xuất: ghi audit log, hoặc giới hạn cần OWNER/MANAGER duyệt khi lệch số tiền lớn.
+- minor | service.go:53, applyToOrder | raw payload (có accountNumber) lưu ở bank_transactions.raw và payments.bank_payload; không log nhưng nên hạn chế trả ra API (hiện chưa trả) và ghi chú retention. orders.note nối thêm dòng "thừa" không giới hạn độ dài.
+- minor | sepay.go:100 | transferAmount dạng "100000.00" bị 422 (chỉ cắt ".0"), webhook 4xx khiến giao dịch chỉ phụ thuộc SePay retry. Đề xuất chấp nhận phần thập phân toàn số 0 hoặc lưu bản ghi chưa gán khi payload xác thực nhưng khó parse.
+- minor | test | AC6 không có test tự động (đã xác minh bằng đọc code); coverage vietqr đo riêng 50% (phủ gián tiếp qua package bank).
+- SPEC: openapi thiếu GET /bank-transactions/unmatched, POST /bank-transactions/{id}/assign, settings bank.*, env SEPAY_*, tên header HMAC là giả định -> plan bổ sung; cần xác nhận định dạng xác thực thật của SePay trước khi bật production.
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
 - 2026-12-06 code → IN_TEST (sau khi test xanh)
 - 2026-12-06 test → IN_REVIEW
+- 2026-12-06 review → DONE (APPROVED, không blocker/major; spec issue chuyển plan)

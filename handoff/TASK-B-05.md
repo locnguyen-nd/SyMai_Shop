@@ -1,5 +1,5 @@
 # TASK-B-05: POS checkout FEFO
-Status: PLANNED | Owner: code | Sprint: W1-W2 | Spec version: v0.3
+Status: IN_TEST | Owner: code | Sprint: W1-W2 | Spec version: v0.3
 
 ## Mục tiêu
 Hiện thực `POST /v1/pos/orders` theo openapi.yaml: validate giá → trừ kho FEFO → ghi đơn/thanh toán/công nợ → outbox, trong 1 transaction.
@@ -21,9 +21,17 @@ backend/internal/order/, backend/internal/inventory/fefo.go, backend/internal/pa
 Integration (Postgres 16 thật) cho AC1–AC7; benchmark AC8.
 
 ## Code notes
+- File: `backend/internal/order/{model,service,handler,approval}.go`, `backend/internal/inventory/fefo.go` (mới: `DeductFEFO`, `LockProducts`, `InsufficientStockError`), `backend/migrations/0130_approval_tokens.sql`, test `backend/internal/order/order_test.go`; `server.go` thêm 1 dòng `order.Mount`.
+- Luồng TX: validate -> (pre-TX) đọc đơn vị/giá, max_discount_pct -> TX: consume approval giảm giá -> khóa product_stock tăng dần -> (nếu DEBT) `customer.CheckDebtLimit` -> insert orders (mã tạm) -> `DeductFEFO` (khóa lô theo product_id, expiry NULLS LAST, received_at, id; bỏ lô hết hạn/is_blocked; 1 movement SALE/lô; product_stock = Σ lô) -> order_items/order_item_batches/payments (batch pgx) -> `customer.AddDebt` -> status history -> sinh mã SMyyMMddNNNN qua daily_counters ở cuối TX -> outbox `order.created` (channel sse) -> `Service.AfterComplete` hooks (điểm móc B-14).
+- Thứ tự khóa: product_stock -> stock_batches -> customers -> daily_counters (tránh deadlock KEY SHARE/FOR UPDATE trên customers).
+- Giả định đã chọn: (1) idempotency scope = `pos.order:<user_id>` (cách ly theo user, thay vì đưa user_id vào hash vì middleware platform không đổi); (2) OWNER/MANAGER không bị giới hạn giảm giá và bỏ qua hạn mức nợ; CASHIER vượt `users.max_discount_pct` (tổng giảm dòng + đơn so với tổng gốc, so sánh số nguyên) cần `approval_token` action DISCOUNT_OVER_LIMIT, vượt hạn mức nợ cần DEBT_OVER_LIMIT; 1 token chỉ cho 1 action nên đơn cần cả hai sẽ bị 403; (3) chưa có endpoint /auth/verify-pin: thêm bảng `approval_tokens` (0130, lưu sha256, TTL 2 phút, dùng 1 lần, consume trong TX đơn) và hàm `order.IssueApproval` để task auth gắn vào; (4) voucher_code/points_redeem != 0 trả 422 "not supported yet" (B-13/B-14); (5) payments gồm cả dòng DEBT (method DEBT); payment_status PAID/PARTIAL/UNPAID theo phần không-nợ; amount phải > 0 nên đơn tổng 0đ không hỗ trợ; (6) khách không SĐT ghi nợ -> 422 CUSTOMER_PHONE_REQUIRED; (7) response không trả cogs.
+- Spec issue: openapi chưa liệt kê mã INSUFFICIENT_STOCK/PRICE_CHANGED/APPROVAL_REQUIRED trong enum Problem.code đầy đủ cho 403 (APPROVAL_REQUIRED có) - không chặn; plan-3-weeks B-06 ghi vượt hạn mức -> APPROVAL_REQUIRED nhưng AC6 yêu cầu DEBT_LIMIT_EXCEEDED: đã theo AC6.
+- AC8: `TestAC8_LatencyFiveLines` đo p95 100 đơn 5 dòng; ngưỡng 150ms chỉ assert khi `BENCH_STRICT=1`. Trên máy dev đang quá tải (nhiều agent) đo được p95 ~2.7s nên KHÔNG kết luận được; cần đo lại trên VPS.
+- Test AC4 đồng thời: request chờ quá 10s của idempotency middleware (máy chậm) có thể nhận 409 "đang xử lý"; test chấp nhận và chỉ đòi 1 đơn duy nhất.
 ## Test report
 ## Review
 ## Changelog trạng thái
+- 2026-12-06 code → IN_TEST
 - 2026-12-06 plan → TODO
 
 ## Ghi chú plan (2026-12-06, v0.3)

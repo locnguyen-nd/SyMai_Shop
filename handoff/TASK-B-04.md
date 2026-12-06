@@ -1,5 +1,5 @@
 # TASK-B-04: Inventory (phiếu nhập, lô/HSD, cảnh báo)
-Status: IN_REVIEW | Owner: review | Sprint: W1 | Spec version: v0.3
+Status: DONE | Owner: review | Sprint: W1 | Spec version: v0.3
 
 ## Mục tiêu
 Phiếu nhập (DRAFT → complete) tạo/cộng stock_batches, ghi stock_movements, cập nhật product_stock trong 1 TX; /inventory/batches, /inventory/alerts, /inventory/adjustments (kiểm kê/điều chỉnh theo lô, lý do bắt buộc). Chỉ phần v0.2/v0.3 đã có trong openapi cho các path này; stocktake scan (B-14) KHÔNG nằm trong task.
@@ -56,7 +56,17 @@ Map AC → test:
 Test QA thêm: backend/internal/inventory/inventory_qa_test.go (2 test). Các ca ranh giới 90/180, reserved, CASHIER không thấy unit_cost đã có sẵn trong test của code.
 Bug: không có. Ghi chú: coverage 71.9% < 80%; nhánh lỗi/validation ít chạm chưa phủ. Đề nghị code/test bổ sung ở task kế tiếp (không chặn AC).
 ## Review
+Kết luận: APPROVED (2026-12-06, review). Không có blocker/major. Đã đối chiếu code với schema v0.4 (UNIQUE NULLS NOT DISTINCT trên stock_batches, CHECK qty_on_hand >= 0) và checklist 2.4.
+Đạt: (1) khóa chứng từ FOR UPDATE -> product_stock theo product_id tăng dần -> lô theo (product, HSD NULLS LAST, id), không N+1 (common.go:144, receipt.go:233-243, adjustment.go:240-258); (2) tiền BIGINT, giá vốn round-half-up (common.go:125), total/unit_cost phiếu không bị làm tròn; (4) SQL tham số hóa (nextCode dùng table/prefix hằng nội bộ), validate input, authz theo role (handler.go:25-32), unit_cost ẩn với CASHIER/WAREHOUSE ở batches và alerts (query.go:75,140); bất biến Σ movements = qty_on_hand giữ vì mọi thay đổi lô đều kèm 1 movement cùng TX; complete idempotent dưới khóa phiếu.
+Finding:
+- minor | adjustment.go:274-286 | Điều chỉnh có thể đưa product_stock.qty_on_hand xuống dưới qty_reserved (available âm, đơn đã giữ hàng không còn đủ lô). Đề xuất: cảnh báo hoặc 422 khi on_hand mới < reserved (hoặc ghi vào task đơn hàng/B-05).
+- minor | adjustment.go:90-161 | Hai item "lô mới" cùng (product, batch_code, expiry) không bị chặn lúc tạo (chỉ chặn với lô đã tồn tại); lúc complete vẫn đúng bất biến nhưng delta item 2 tính theo item 1. Đề xuất: dedupe theo khóa tự nhiên.
+- minor | receipt.go:249,251 | Không kiểm tràn INT: qty_on_hand + base_qty > 2^31 sẽ thành lỗi DB 500 thay vì 422; onHand*cost có thể tràn int64 khi cost rất lớn. Đề xuất: chặn tổng tồn trước khi cộng.
+- minor | test | Coverage inventory 71.9% < 80% (DoD test). Không chặn vì mọi AC có test và bất biến được kiểm; yêu cầu bổ sung nhánh lỗi/validation ở task kế (đặc biệt nếu chủ dự án muốn giữ ngưỡng nghiêm).
+- minor | fefo.go | File fefo.go (DeductFEFO, phục vụ order/B-05) nằm ngoài phạm vi phiếu B-04 và chưa có trong Code notes; review khóa-thứ tự thì đúng (product_stock -> lô ORDER BY ... FOR UPDATE) nhưng cần được review riêng ở task order.
+- SPEC: openapi thiếu POST /inventory/adjustments/{id}/complete, response schema receipts/adjustments, cancel receipt, allow_past_expiry (đã nêu trong Spec issue) -> plan bổ sung; không chặn merge code.
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
 - 2026-12-06 code → IN_TEST (go build/vet/gofmt sạch; 9 integration test inventory PASS)
 - 2026-12-06 test → IN_REVIEW (11/11 test PASS, Σ movements = qty_on_hand đạt; coverage inventory 71.9% < 80%, ghi chú trong Test report)
+- 2026-12-06 review → DONE (APPROVED, không blocker/major; spec issue chuyển plan)

@@ -1,0 +1,77 @@
+---
+import Base from '../../layouts/Base.astro'
+import ProductBuy from '../../components/ProductBuy.tsx'
+import { fetchCatalog } from '../../lib/data'
+import { AGE_LONG, imgSrcSet } from '../../lib/format'
+import type { Product } from '../../lib/types'
+import { SITE_URL } from '../../lib/config'
+
+export async function getStaticPaths() {
+  const { items } = await fetchCatalog()
+  return items.map((p) => ({ params: { slug: p.slug }, props: { product: p } }))
+}
+interface Props { product: Product }
+const { product: p } = Astro.props
+
+const inStock = p.units.some((u) => u.in_stock)
+const prices = p.units.map((u) => u.price)
+const url = `${SITE_URL}/san-pham/${p.slug}`
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Product',
+  name: p.name,
+  image: p.images.map((i) => new URL(i, SITE_URL).toString()),
+  description: p.description ?? p.name,
+  brand: { '@type': 'Brand', name: p.brand },
+  offers: {
+    '@type': 'AggregateOffer',
+    priceCurrency: 'VND',
+    lowPrice: Math.min(...prices),
+    highPrice: Math.max(...prices),
+    offerCount: p.units.length,
+    availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+    url,
+  },
+}
+---
+<Base
+  title={p.name}
+  description={`${p.name} chính hãng${p.far_expiry_label ? ', ' + p.far_expiry_label.toLowerCase() : ''}. Đặt hàng online, giao nhanh.`}
+  image={p.image}
+  path={`/san-pham/${p.slug}`}
+  bare
+  jsonLd={jsonLd}
+>
+  <a href="/danh-muc" class="mb-2 inline-flex min-h-11 items-center gap-1 font-medium text-ink no-underline">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18 9 12l6-6"/></svg>Danh mục
+  </a>
+  <article class="md:grid md:grid-cols-2 md:gap-8">
+    <div class="flex snap-x snap-mandatory gap-3 overflow-x-auto rounded-2xl" aria-label="Ảnh sản phẩm (vuốt xem thêm)" role="group">
+      {p.images.map((src, i) => (
+        <img
+          src={src}
+          srcset={imgSrcSet(src)}
+          sizes="(min-width:768px) 50vw, 100vw"
+          alt={`Ảnh ${i + 1} ${p.name}`}
+          width="600"
+          height="600"
+          loading={i === 0 ? 'eager' : 'lazy'}
+          decoding="async"
+          class="aspect-square w-full flex-none snap-center rounded-2xl bg-brand-50 object-cover"
+        />
+      ))}
+    </div>
+    <div class="mt-4 flex flex-col gap-3 md:mt-0">
+      <h1 class="m-0 text-xl font-bold leading-[26px] md:text-2xl">{p.name}</h1>
+      <div class="flex flex-wrap gap-1.5">
+        {p.far_expiry_label && <span class="badge bg-mint-50 text-mint-800">{p.far_expiry_label}</span>}
+        {p.tags.includes('GIFT') && <span class="badge bg-brand-50 text-brand-800">Tặng quà</span>}
+        {p.tags.includes('CASE_SAVING') && <span class="badge bg-brand-50 text-brand-800">Giá thùng tiết kiệm</span>}
+        {p.age_ranges.length > 0 && <span class="badge bg-gray-100 text-gray-700">{p.age_ranges.map((a) => AGE_LONG[a] ?? a).join(', ')}</span>}
+        {p.size_label && <span class="badge bg-gray-100 text-gray-700">{p.size_label}</span>}
+      </div>
+      <ProductBuy client:load product={p} />
+      {p.description && <p class="m-0 leading-6 text-ink-2">{p.description}</p>}
+    </div>
+  </article>
+</Base>

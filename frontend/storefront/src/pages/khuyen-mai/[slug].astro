@@ -1,0 +1,29 @@
+---
+import Base from '../../layouts/Base.astro'
+import PromoItems from '../../components/PromoItems.tsx'
+import Countdown from '../../components/Countdown.tsx'
+import { fetchPromotions, type Promotion } from '../../lib/data'
+import { PROMO_TYPE, formatDate, formatDateShort } from '../../lib/format'
+import { FLAGS } from '../../lib/flags'
+
+export async function getStaticPaths() {
+  const { promotions } = await fetchPromotions()
+  return promotions.filter((p) => FLAGS.flash_sale || p.type !== 'FLASH_SALE').map((p) => ({ params: { slug: p.slug! }, props: { promo: p } }))
+}
+interface Props { promo: Promotion }
+const { promo: p } = Astro.props
+const isFlash = p.type === 'FLASH_SALE'
+---
+<Base title={p.name!} description={p.description ?? p.name} image={p.cover_url ?? undefined} path={`/khuyen-mai/${p.slug}`} nav="promo">
+  <a href="/khuyen-mai" class="mb-2 inline-flex min-h-11 items-center gap-1 font-medium text-ink no-underline">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18 9 12l6-6"/></svg>Khuyến mãi
+  </a>
+  <div class="mb-4 flex flex-col gap-1.5 rounded-2xl bg-gradient-to-r from-brand-700 to-brand-400 p-5 text-white">
+    <span class="self-start rounded-full bg-white/20 px-2.5 py-0.5 text-xs">{PROMO_TYPE[p.type ?? '']?.label}</span>
+    <h1 class="m-0 text-2xl font-bold">{p.name}</h1>
+    <span>{p.description}</span>
+    <span class="text-sm">{formatDateShort(p.starts_at!)} – {formatDate(p.ends_at!)} · Áp dụng online và tại shop</span>
+    {isFlash && <span class="flex items-center gap-2 text-sm">Kết thúc sau <span class="rounded bg-white px-1.5"><Countdown client:load endsAt={p.ends_at!} /></span></span>}
+  </div>
+  <PromoItems client:load items={p.items ?? []} flash={isFlash} />
+</Base>

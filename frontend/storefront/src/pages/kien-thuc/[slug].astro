@@ -1,0 +1,81 @@
+---
+import Base from '../../layouts/Base.astro'
+import { ProductCard } from '../../components/ProductCard'
+import { fetchPostSlugs, type Post } from '../../lib/data'
+import { formatDate, formatVND } from '../../lib/format'
+import { SITE_NAME, SITE_URL, ZALO_URL } from '../../lib/config'
+
+export async function getStaticPaths() {
+  const posts = await fetchPostSlugs()
+  return posts.map((p) => ({ params: { slug: p.slug! }, props: { post: p } }))
+}
+interface Props { post: Post }
+const { post: p } = Astro.props
+const url = `${SITE_URL}/kien-thuc/${p.slug}`
+const share = encodeURIComponent(url)
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Article',
+  headline: p.seo_title ?? p.title,
+  description: p.seo_description ?? p.excerpt,
+  image: p.cover_url ? [new URL(p.cover_url, SITE_URL).toString()] : undefined,
+  datePublished: p.published_at,
+  author: { '@type': 'Organization', name: SITE_NAME },
+  publisher: { '@type': 'Organization', name: SITE_NAME },
+  mainEntityOfPage: url,
+}
+const inline = p.products[0]
+---
+<Base title={p.seo_title ?? p.title!} description={p.seo_description ?? p.excerpt ?? undefined} image={p.cover_url ?? undefined} path={`/kien-thuc/${p.slug}`} nav="blog" jsonLd={jsonLd}>
+  <a href="/kien-thuc" class="mb-2 inline-flex min-h-11 items-center gap-1 font-medium text-ink no-underline">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18 9 12l6-6"/></svg>Kiến thức
+  </a>
+  <article class="mx-auto max-w-3xl">
+    <img src={p.cover_url ?? '/img/milk.svg'} alt={`Ảnh bìa: ${p.title}`} width="800" height="400" class="mb-4 h-48 w-full rounded-2xl bg-brand-50 object-cover md:h-72" />
+    <span class="text-sm text-muted">{p.category?.name} · {p.reading_minutes} phút đọc · {formatDate(p.published_at!)}</span>
+    <h1 class="mb-1 mt-1 text-2xl font-bold leading-8">{p.title}</h1>
+    <span class="text-sm text-muted">Biên tập: {SITE_NAME}</span>
+
+    {(p.toc?.length ?? 0) > 0 && (
+      <nav aria-label="Mục lục" class="my-4 flex flex-col rounded-xl bg-brand-50 p-3">
+        <b>Mục lục</b>
+        {p.toc!.map((t) => <a href={`#${t.id}`} class="inline-flex min-h-11 items-center">{t.text}</a>)}
+      </nav>
+    )}
+
+    <div class="prose-article" set:html={p.html} />
+
+    {inline && (
+      <aside aria-label="Sản phẩm trong bài" class="my-4 flex items-center gap-3 rounded-xl border border-line-soft bg-white p-3">
+        <img src={inline.image} alt="" width="64" height="64" loading="lazy" class="h-16 w-16 rounded-lg bg-brand-50" />
+        <span class="flex flex-1 flex-col">
+          <b>{inline.name}</b>
+          <b class="text-brand-800">{formatVND(inline.units[0]?.price ?? 0)}</b>
+          {inline.far_expiry_label && <span class="text-xs text-mint-700">{inline.far_expiry_label}</span>}
+        </span>
+        <a href={`/san-pham/${inline.slug}`} class="btn btn-primary !min-h-11">Mua</a>
+      </aside>
+    )}
+
+    <p class="my-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Thông tin chỉ mang tính tham khảo. Hãy hỏi ý kiến bác sĩ nhi khoa trước khi đổi sữa hoặc thay đổi chế độ ăn cho bé.</p>
+
+    {p.products.length > 0 && (
+      <section aria-labelledby="h-prods" class="mt-4">
+        <h2 id="h-prods" class="mb-2 text-lg font-bold">Sản phẩm nhắc đến trong bài</h2>
+        <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 md:grid-cols-3">
+          {p.products.map((x) => <ProductCard product={x} />)}
+        </ul>
+      </section>
+    )}
+
+    <div class="mt-4 flex gap-2">
+      <a href={`${ZALO_URL}?text=${share}`} target="_blank" rel="noopener noreferrer" class="btn flex-1 border border-zalo !text-[#0052cc]">Chia sẻ Zalo</a>
+      <a href={`https://www.facebook.com/sharer/sharer.php?u=${share}`} target="_blank" rel="noopener noreferrer" class="btn flex-1 border border-line !text-ink-2">Chia sẻ Facebook</a>
+    </div>
+  </article>
+</Base>
+
+<style is:global>
+  .prose-article h2 { font-size: 1.125rem; font-weight: 700; margin: 1.5rem 0 0.5rem; scroll-margin-top: 5rem; }
+  .prose-article p { margin: 0.5rem 0; line-height: 1.75; color: #3f3845; }
+</style>

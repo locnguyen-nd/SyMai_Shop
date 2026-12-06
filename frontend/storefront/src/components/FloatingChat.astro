@@ -1,0 +1,9 @@
+---
+import { MESSENGER_URL, ZALO_URL } from '../lib/config'
+---
+<div class="fixed bottom-20 right-3.5 z-20 flex flex-col gap-2.5 md:bottom-6">
+  <a href={ZALO_URL} target="_blank" rel="noopener noreferrer" aria-label="Chat Zalo" class="flex h-[52px] w-[52px] items-center justify-center rounded-full bg-zalo text-sm font-bold !text-white no-underline shadow-lg">Zalo</a>
+  <a href={MESSENGER_URL} target="_blank" rel="noopener noreferrer" aria-label="Chat Messenger" class="flex h-[52px] w-[52px] items-center justify-center rounded-full bg-messenger !text-white no-underline shadow-lg">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 0 1-13 8l-5 1 1-4a9 9 0 1 1 17-5z"/></svg>
+  </a>
+</div>

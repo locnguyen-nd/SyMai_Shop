@@ -1,0 +1,8 @@
+---
+import Base from '../layouts/Base.astro'
+import LookupView from '../components/LookupView.tsx'
+---
+<Base title="Tra cứu đơn hàng" description="Tra cứu trạng thái đơn bằng mã đơn và 4 số cuối SĐT." nav="lookup" path="/tra-cuu-don">
+  <h1 class="mb-3 mt-0 text-xl font-bold">Tra cứu đơn hàng</h1>
+  <LookupView client:load />
+</Base>

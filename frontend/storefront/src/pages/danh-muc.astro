@@ -1,0 +1,11 @@
+---
+import Base from '../layouts/Base.astro'
+import CatalogView from '../components/CatalogView.tsx'
+import { fetchCatalog } from '../lib/data'
+
+const { items, facets } = await fetchCatalog()
+---
+<Base title="Sữa, bỉm, đồ ăn dặm cho bé" description="Lọc theo hãng, độ tuổi, size bỉm và khoảng giá. Hàng chính hãng, date mới." nav="catalog" path="/danh-muc">
+  <h1 class="sr-only">Danh mục sản phẩm</h1>
+  <CatalogView client:load items={items} facets={facets} />
+</Base>

@@ -1,0 +1,28 @@
+---
+import CartCount from './CartCount.tsx'
+interface Props { current?: 'home' | 'catalog' | 'promo' | 'blog' | 'cart' | 'lookup' }
+const { current } = Astro.props
+const item = 'relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs no-underline'
+const cls = (k: string) => `${item} ${current === k ? 'font-semibold text-brand-700' : 'text-muted'}`
+const cur = (k: string) => (current === k ? 'page' : undefined)
+---
+<nav aria-label="Điều hướng nhanh" class="safe-bottom fixed inset-x-0 bottom-0 z-30 flex border-t border-line-soft bg-white md:hidden">
+  <a href="/" class={cls('home')} aria-current={cur('home')}>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/></svg>Trang chủ
+  </a>
+  <a href="/danh-muc" class={cls('catalog')} aria-current={cur('catalog')}>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>Danh mục
+  </a>
+  <a href="/khuyen-mai" class={cls('promo')} aria-current={cur('promo')}>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 12v10H4V12M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/></svg>Khuyến mãi
+  </a>
+  <a href="/kien-thuc" class={cls('blog')} aria-current={cur('blog')}>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 4h7a3 3 0 0 1 3 3v14a2 2 0 0 0-2-2H2zM22 4h-7a3 3 0 0 0-3 3v14a2 2 0 0 1 2-2h8z"/></svg>Kiến thức
+  </a>
+  <a href="/gio-hang" aria-label="Giỏ hàng" class={cls('cart')} aria-current={cur('cart')}>
+    <span class="relative inline-flex h-6 w-8 items-center justify-center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6h15l-1.5 9h-12z"/><path d="M6 6 5 3H2"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg>
+      <CartCount client:load />
+    </span>Giỏ hàng
+  </a>
+</nav>

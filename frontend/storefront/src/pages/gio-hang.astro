@@ -1,0 +1,10 @@
+---
+import Base from '../layouts/Base.astro'
+import CheckoutView from '../components/CheckoutView.tsx'
+---
+<Base title="Giỏ hàng & đặt hàng" nav="cart" path="/gio-hang" bare noindex>
+  <h1 class="mb-3 mt-0 text-[17px] font-bold md:text-xl">Giỏ hàng &amp; đặt hàng</h1>
+  <div class="pb-24 md:pb-0">
+    <CheckoutView client:load />
+  </div>
+</Base>

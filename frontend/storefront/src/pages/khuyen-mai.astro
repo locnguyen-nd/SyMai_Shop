@@ -1,0 +1,12 @@
+---
+import Base from '../layouts/Base.astro'
+import PromoList from '../components/PromoList.tsx'
+import { fetchPromotions } from '../lib/data'
+import { FLAGS } from '../lib/flags'
+
+const { promotions, vouchers } = await fetchPromotions()
+---
+<Base title="Khuyến mãi" description="Mã giảm giá, flash sale, quà tặng và combo tiết kiệm đang diễn ra tại Sỹ Mai Shop." nav="promo" path="/khuyen-mai">
+  <h1 class="mb-3 mt-0 text-xl font-bold">Khuyến mãi</h1>
+  <PromoList client:load promotions={promotions} vouchers={vouchers} showVouchers={FLAGS.voucher} showFlash={FLAGS.flash_sale} />
+</Base>

@@ -1,0 +1,148 @@
+---
+import Base from '../layouts/Base.astro'
+import { ProductCard } from '../components/ProductCard'
+import Countdown from '../components/Countdown.tsx'
+import { fetchHome } from '../lib/data'
+import { AGE_LABELS, CATEGORIES, formatDate, formatVND } from '../lib/format'
+import { SHOP, SITE_NAME, SITE_URL, ZALO_GROUP_URL } from '../lib/config'
+import { FLAGS } from '../lib/flags'
+
+const { banners, flash, combos, bestSellers, posts } = await fetchHome()
+const hero = banners[0]
+const CAT_ICON: Record<string, string> = { 'sua-bot': '/img/milk.svg', 'bim-ta': '/img/diaper.svg', 'sua-nuoc': '/img/box.svg', 'an-dam': '/img/food.svg' }
+const flashItems = FLAGS.flash_sale && flash ? (flash.items ?? []).slice(0, 4) : []
+const TRUST = ['Chính hãng 100%', 'Date xa, rõ lô', 'Giao nhanh trong ngày', 'Đổi trả dễ']
+---
+<Base
+  title={SITE_NAME}
+  description="Sữa bột, bỉm tã, đồ ăn dặm chính hãng cho mẹ và bé. Date xa, rõ lô, giá thùng tiết kiệm, giao nhanh."
+  nav="home"
+  path="/"
+  jsonLd={{
+    '@context': 'https://schema.org',
+    '@type': 'Store',
+    name: SITE_NAME,
+    url: SITE_URL,
+    description: 'Cửa hàng sữa, bỉm tã, đồ ăn dặm chính hãng cho mẹ và bé.',
+    address: SHOP.address,
+    openingHours: 'Mo-Su 07:00-21:30',
+  }}
+>
+  <p class="m-0 mb-3 rounded-xl bg-brand-50 px-3 py-2 text-center text-sm text-brand-800">Giao nhanh nội thành · Phí ship báo sau khi shop xác nhận đơn</p>
+
+  <section aria-label="Ưu đãi nổi bật" class="grid gap-3 md:grid-cols-[2fr_1fr]">
+    <a href={hero?.link_url ?? '/khuyen-mai'} class="flex flex-col gap-2 rounded-2xl bg-gradient-to-br from-brand-700 to-brand-400 p-5 text-white no-underline md:p-8">
+      {hero?.ends_at && <span class="self-start rounded-full bg-white/20 px-2.5 py-0.5 text-xs">Đến hết {formatDate(hero.ends_at)}</span>}
+      <h1 class="m-0 text-2xl font-bold leading-tight md:text-4xl">{hero?.title ?? 'Sữa & bỉm chính hãng cho bé yêu'}</h1>
+      <span class="md:text-lg">{hero?.subtitle ?? 'Date xa, giá thùng tiết kiệm, quà tặng kèm.'}</span>
+      <span class="inline-flex min-h-11 items-center font-semibold">Xem ưu đãi →</span>
+    </a>
+    <ul class="m-0 grid list-none grid-cols-2 gap-2 p-0 md:grid-cols-1" aria-label="Cam kết">
+      {TRUST.map((t) => <li class="flex min-h-11 items-center justify-center rounded-xl border border-line-soft bg-white px-2 py-2 text-center text-sm font-medium">{t}</li>)}
+    </ul>
+  </section>
+
+  <section aria-labelledby="h-cat" class="mt-5">
+    <h2 id="h-cat" class="mb-2 text-lg font-bold">Danh mục</h2>
+    <ul class="m-0 grid list-none grid-cols-4 gap-2 p-0">
+      {CATEGORIES.map((c) => (
+        <li>
+          <a href={`/danh-muc?category=${c.slug}`} class="flex min-h-11 flex-col items-center gap-1.5 rounded-xl border border-line-soft bg-white p-2 text-center text-sm font-medium text-ink no-underline">
+            <img src={CAT_ICON[c.slug]} alt="" width="56" height="56" loading="lazy" decoding="async" class="h-14 w-14 rounded-lg" />
+            {c.name}
+          </a>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section aria-labelledby="h-age" class="mt-5">
+    <h2 id="h-age" class="mb-2 text-lg font-bold">Chọn theo tuổi bé</h2>
+    <ul class="m-0 grid list-none grid-cols-4 gap-2 p-0">
+      {Object.entries(AGE_LABELS).map(([k, label]) => (
+        <li><a href={`/danh-muc?age=${k}`} class="flex min-h-11 items-center justify-center rounded-xl border border-mint-600 bg-mint-50 font-semibold text-mint-800 no-underline">{label}</a></li>
+      ))}
+    </ul>
+  </section>
+
+  {flashItems.length > 0 && flash && (
+    <section aria-labelledby="h-flash" class="mt-6" data-testid="flash-sale">
+      <div class="mb-2 flex flex-wrap items-center gap-2">
+        <h2 id="h-flash" class="m-0 text-lg font-bold">Flash sale</h2>
+        <span class="text-sm text-muted">Kết thúc sau</span>
+        <Countdown client:load endsAt={flash.ends_at!} />
+        <a href={`/khuyen-mai/${flash.slug}`} class="ml-auto inline-flex min-h-11 items-center font-semibold">Xem tất cả</a>
+      </div>
+      <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4">
+        {flashItems.map((i) => {
+          const pct = i.qty_limit ? Math.round(((i.sold_qty ?? 0) / i.qty_limit) * 100) : 0
+          return (
+            <li class="flex flex-col gap-1.5 rounded-[14px] border border-line-soft bg-white p-3">
+              <span class="font-semibold leading-5">{i.product_name}</span>
+              <b class="text-brand-800">{formatVND(i.sale_price ?? i.price ?? 0)}</b>
+              {i.sale_price != null && <s class="text-sm text-muted">{formatVND(i.price ?? 0)}</s>}
+              {i.qty_limit ? (
+                <>
+                  <span class="h-2 overflow-hidden rounded-full bg-brand-100"><i class="block h-full bg-brand-700" style={`width:${pct}%`}></i></span>
+                  <span class="text-xs text-muted">Đã bán {i.sold_qty}/{i.qty_limit}</span>
+                </>
+              ) : null}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )}
+
+  {combos.length > 0 && (
+    <section aria-labelledby="h-combo" class="mt-6">
+      <div class="mb-2 flex items-center justify-between">
+        <h2 id="h-combo" class="m-0 text-lg font-bold">Combo tiết kiệm</h2>
+        <a href="/khuyen-mai" class="inline-flex min-h-11 items-center font-semibold">Xem tất cả</a>
+      </div>
+      <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4">
+        {combos.map((p) => <ProductCard product={p} />)}
+      </ul>
+    </section>
+  )}
+
+  <section aria-labelledby="h-best" class="mt-6">
+    <div class="mb-2 flex items-center justify-between">
+      <h2 id="h-best" class="m-0 text-lg font-bold">Sản phẩm nổi bật</h2>
+      <a href="/danh-muc" class="inline-flex min-h-11 items-center font-semibold">Xem thêm</a>
+    </div>
+    <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4" data-testid="best-sellers">
+      {bestSellers.map((p, i) => <ProductCard product={p} eager={i < 2} />)}
+    </ul>
+  </section>
+
+  <a href={ZALO_GROUP_URL} target="_blank" rel="noopener noreferrer" class="mt-6 flex min-h-14 items-center justify-between gap-3 rounded-xl bg-brand-50 p-4 text-ink no-underline">
+    <span class="flex flex-col"><b>Nhóm Zalo “Mẹ bỉm Sỹ Mai”</b><span class="text-sm text-muted">Nhận mã giảm giá riêng, hỏi đáp chăm bé mỗi ngày</span></span>
+    <span class="font-semibold text-brand-700">Tham gia</span>
+  </a>
+
+  {posts.length > 0 && (
+    <section aria-labelledby="h-blog" class="mt-6">
+      <div class="mb-2 flex items-center justify-between">
+        <h2 id="h-blog" class="m-0 text-lg font-bold">Kiến thức mẹ &amp; bé</h2>
+        <a href="/kien-thuc" class="inline-flex min-h-11 items-center font-semibold">Xem tất cả</a>
+      </div>
+      <ul class="m-0 grid list-none gap-3 p-0 md:grid-cols-3">
+        {posts.map((p) => (
+          <li>
+            <a href={`/kien-thuc/${p.slug}`} class="flex min-h-14 gap-3 rounded-xl border border-line-soft bg-white p-3 text-ink no-underline">
+              <img src={p.cover_url ?? '/img/milk.svg'} alt="" width="64" height="64" loading="lazy" decoding="async" class="h-16 w-16 flex-none rounded-lg bg-brand-50 object-cover" />
+              <span class="flex flex-col"><span class="text-xs text-muted">{p.category?.name}</span><b class="leading-5">{p.title}</b></span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+
+  <section aria-labelledby="h-shop" class="mt-6 flex flex-col gap-2 rounded-xl border border-line-soft bg-white p-4">
+    <h2 id="h-shop" class="m-0 text-lg font-bold">Sỹ Mai Shop</h2>
+    <span>{SHOP.address}<br />Mở cửa {SHOP.hours} · Hotline {SHOP.hotline}</span>
+    <a href="/gioi-thieu" class="inline-flex min-h-11 items-center font-semibold">Về chúng tôi &amp; cam kết chính hãng →</a>
+  </section>
+</Base>

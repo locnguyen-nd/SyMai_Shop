@@ -1,0 +1,11 @@
+---
+import Base from '../layouts/Base.astro'
+import BlogList from '../components/BlogList.tsx'
+import { fetchPosts } from '../lib/data'
+
+const { posts, categories } = await fetchPosts()
+---
+<Base title="Kiến thức mẹ & bé" description="Cách chọn sữa, chọn size bỉm, ăn dặm và chăm sóc sức khỏe cho bé do Sỹ Mai Shop biên soạn." nav="blog" path="/kien-thuc">
+  <h1 class="mb-3 mt-0 text-xl font-bold">Kiến thức mẹ &amp; bé</h1>
+  <BlogList client:load posts={posts} categories={categories} />
+</Base>

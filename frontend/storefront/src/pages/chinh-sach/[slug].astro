@@ -1,0 +1,20 @@
+---
+import Base from '../../layouts/Base.astro'
+import { PAGE_SLUGS, fetchPage } from '../../lib/data'
+
+export async function getStaticPaths() {
+  const out = []
+  for (const slug of PAGE_SLUGS) {
+    const page = await fetchPage(slug)
+    if (page) out.push({ params: { slug }, props: { page } })
+  }
+  return out
+}
+const { page } = Astro.props
+---
+<Base title={page.title} path={`/chinh-sach/${page.slug}`}>
+  <article class="mx-auto max-w-3xl">
+    <h1 class="mt-0 text-2xl font-bold">{page.title}</h1>
+    <div class="leading-7 text-ink-2" set:html={page.html} />
+  </article>
+</Base>

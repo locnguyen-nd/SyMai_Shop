@@ -1,0 +1,41 @@
+---
+import Base from '../layouts/Base.astro'
+import { fetchPage } from '../lib/data'
+import { SHOP, ZALO_URL } from '../lib/config'
+
+const page = await fetchPage('gioi-thieu')
+const PROMISES = [
+  ['Chính hãng 100%', 'Nhập từ nhà phân phối, có hóa đơn nguồn gốc.'],
+  ['Rõ lô, rõ date', 'Mỗi đơn ghi số lô và HSD, xuất hàng date gần trước.'],
+  ['Đổi trả khi lỗi', 'Đổi nếu lỗi, móp méo, sai hàng (xem chính sách).'],
+  ['Tư vấn tận tâm', 'Hỏi size, đổi sữa qua Zalo bất cứ lúc nào.'],
+]
+const BRANDS = ['Meiji', 'Morinaga', 'Aptamil', 'Merries', 'Huggies', 'Bobby', 'Moony', '+ khác']
+---
+<Base title="Về Sỹ Mai Shop" description="Câu chuyện, cam kết chính hãng và thông tin cửa hàng Sỹ Mai Shop." path="/gioi-thieu" jsonLd={{ '@context': 'https://schema.org', '@type': 'LocalBusiness', name: 'Sỹ Mai Shop', address: SHOP.address, telephone: SHOP.hotline, openingHours: 'Mo-Su 07:00-21:30' }}>
+  <div class="mx-auto flex max-w-3xl flex-col gap-5">
+    <h1 class="m-0 text-2xl font-bold">{page?.title ?? 'Về Sỹ Mai Shop'}</h1>
+    <div class="leading-7 text-ink-2" set:html={page?.html ?? ''} />
+    <section aria-labelledby="h-prom"><h2 id="h-prom" class="mb-2 mt-0 text-lg font-bold">Cam kết với mẹ</h2>
+      <ul class="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
+        {PROMISES.map(([t, d]) => <li class="flex flex-col rounded-xl border border-line-soft bg-white p-3"><b>{t}</b><span class="text-sm text-muted">{d}</span></li>)}
+      </ul>
+    </section>
+    <section aria-labelledby="h-brand"><h2 id="h-brand" class="mb-2 mt-0 text-lg font-bold">Thương hiệu phân phối</h2>
+      <ul class="m-0 flex list-none flex-wrap gap-2 p-0">{BRANDS.map((b) => <li class="rounded-full border border-line bg-white px-3 py-1.5 text-sm">{b}</li>)}</ul>
+    </section>
+    <section aria-labelledby="h-visit" class="flex flex-col gap-2"><h2 id="h-visit" class="m-0 text-lg font-bold">Ghé shop</h2>
+      <span>{SHOP.address}<br />Mở cửa {SHOP.hours} · Hotline {SHOP.hotline}</span>
+      <div class="flex gap-2">
+        <a href={SHOP.mapsUrl} target="_blank" rel="noopener noreferrer" class="btn flex-1 border border-line bg-white !text-ink-2">Chỉ đường</a>
+        <a href={ZALO_URL} target="_blank" rel="noopener noreferrer" class="btn flex-1 border border-zalo !text-[#0052cc]">Nhắn Zalo</a>
+      </div>
+    </section>
+    <p class="m-0 text-xs text-muted">[Tên hộ kinh doanh] · MST/GPKD [số] (chủ shop cập nhật)</p>
+    <nav aria-label="Chính sách" class="flex flex-wrap gap-x-2">
+      <a href="/chinh-sach/doi-tra" class="inline-flex min-h-11 items-center">Chính sách đổi trả</a>
+      <a href="/chinh-sach/giao-hang" class="inline-flex min-h-11 items-center">Giao hàng</a>
+      <a href="/chinh-sach/bao-mat" class="inline-flex min-h-11 items-center">Bảo mật</a>
+    </nav>
+  </div>
+</Base>

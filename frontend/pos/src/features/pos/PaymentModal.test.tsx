@@ -1,0 +1,122 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { server } from '@symai/api/mock/node'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAuth } from '../../auth/store'
+import type { CartLine } from './cartStore'
+import { calcTotals } from './money'
+import { PaymentModal, type PaySession } from './PaymentModal'
+
+// openapi-fetch giữ bản fetch gốc từ lúc tạo client → bọc để đi qua MSW.
+vi.mock('../../lib/api', async () => {
+  const { createApiClient } = await import('@symai/api')
+  return { api: createApiClient({ baseUrl: 'http://localhost/v1', fetch: (r) => globalThis.fetch(r) }) }
+})
+
+beforeAll(() => {
+  // jsdom chưa có showModal.
+  HTMLDialogElement.prototype.showModal = function () {
+    this.setAttribute('open', '')
+  }
+  HTMLDialogElement.prototype.close = function () {
+    this.removeAttribute('open')
+  }
+})
+
+const line: CartLine = {
+  lid: 'l1', unit_id: 101, product_id: 1, product_name: 'Sữa Meiji số 0 800g', unit_name: 'Lon', factor: 1,
+  price: 520000, qty: 1, discount: 0, units: [], nearest_expiry: null, available_base_qty: 8,
+}
+const session = (id: number): PaySession => ({
+  id, mode: 'CASH', lines: [line], customer: null, orderDiscount: 0, note: '', totals: calcTotals([line], 0),
+})
+const order = { id: 1, code: 'SM2612060012', total: 520000, change_amount: 0, payments: [{ method: 'CASH', amount: 520000 }], items: [], created_at: new Date().toISOString() }
+
+function renderModal(s: PaySession) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const onPaid = vi.fn()
+  const ui = (sess: PaySession) => (
+    <QueryClientProvider client={qc}>
+      <PaymentModal session={sess} onPaid={onPaid} onClose={() => {}} onPriceChanged={() => {}} />
+    </QueryClientProvider>
+  )
+  const view = render(ui(s))
+  return { ...view, onPaid, reopen: (sess: PaySession) => view.rerender(ui(sess)) }
+}
+
+beforeEach(() => {
+  useAuth.setState({ status: 'authenticated', token: 'mock.2.1', user: { id: 2, username: 'staff', full_name: 'Nhân viên Lan', role: 'STAFF', max_discount_pct: 5 } })
+})
+
+describe('PaymentModal — Idempotency-Key', () => {
+  it('lỗi mạng → bấm Thử lại dùng LẠI cùng key; mở modal mới → key mới', async () => {
+    const keys: (string | null)[] = []
+    let n = 0
+    server.use(
+      http.post('*/v1/pos/orders', ({ request }) => {
+        keys.push(request.headers.get('Idempotency-Key'))
+        return ++n === 1 ? HttpResponse.error() : HttpResponse.json(order, { status: 201 })
+      }),
+    )
+    const user = userEvent.setup()
+    const { onPaid, reopen } = renderModal(session(1))
+    await user.click(screen.getByRole('button', { name: /Hoàn tất/ }))
+    expect(await screen.findByText(/không bị tạo trùng/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Thử lại/ }))
+    await waitFor(() => expect(onPaid).toHaveBeenCalledTimes(1))
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toBeTruthy()
+    expect(keys[1]).toBe(keys[0])
+
+    // mở modal mới (session id mới) → key mới
+    reopen(session(2))
+    await user.click(await screen.findByRole('button', { name: /Hoàn tất/ }))
+    await waitFor(() => expect(keys).toHaveLength(3))
+    expect(keys[2]).not.toBe(keys[0])
+  }, 30_000)
+
+  it('lỗi nghiệp vụ (đơn chắc chắn chưa tạo) → lần bấm sau dùng key mới', async () => {
+    const keys: (string | null)[] = []
+    server.use(
+      http.post('*/v1/pos/orders', ({ request }) => {
+        keys.push(request.headers.get('Idempotency-Key'))
+        if (keys.length === 1)
+          return HttpResponse.json(
+            { type: 'x', title: 'Không đủ tồn kho', status: 409, code: 'INSUFFICIENT_STOCK', meta: { shortages: [{ unit_id: 101, requested: 1, available: 0 }] } },
+            { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+          )
+        return HttpResponse.json(order, { status: 201 })
+      }),
+    )
+    const user = userEvent.setup()
+    renderModal(session(1))
+    await user.click(screen.getByRole('button', { name: /Hoàn tất/ }))
+    expect(await screen.findByText(/Không đủ tồn kho/)).toBeInTheDocument()
+    expect(screen.getByText(/Sữa Meiji số 0 800g: cần 1, chỉ còn 0/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Hoàn tất/ }))
+    await waitFor(() => expect(keys).toHaveLength(2))
+    expect(keys[1]).not.toBe(keys[0])
+  })
+
+  it('body gửi lên đúng: unit_price, payments tổng = total, cash_received', async () => {
+    let body: unknown
+    server.use(
+      http.post('*/v1/pos/orders', async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(order, { status: 201 })
+      }),
+    )
+    const user = userEvent.setup()
+    renderModal(session(1))
+    await user.type(screen.getByLabelText('Tiền khách đưa'), '600000')
+    await user.click(screen.getByRole('button', { name: /Hoàn tất/ }))
+    await waitFor(() => expect(body).toBeTruthy())
+    expect(body).toMatchObject({
+      items: [{ unit_id: 101, qty: 1, unit_price: 520000, discount_amount: 0 }],
+      order_discount: 0,
+      payments: [{ method: 'CASH', amount: 520000, cash_received: 600000 }],
+    })
+  })
+})

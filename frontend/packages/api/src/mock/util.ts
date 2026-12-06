@@ -40,7 +40,7 @@ export function requireAuth(request: Request, roles?: string[]) {
 }
 
 export function hideCost<T extends { unit_cost?: number }>(rows: T[], role: string): T[] {
-  return role === 'CASHIER' ? rows.map(({ unit_cost: _c, ...r }) => r as T) : rows
+  return role === 'STAFF' ? rows.map(({ unit_cost: _c, ...r }) => r as T) : rows
 }
 
 export function page<T>(items: T[], url: URL) {

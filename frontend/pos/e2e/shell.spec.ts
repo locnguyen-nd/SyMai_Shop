@@ -17,13 +17,13 @@ test.describe('F-01 đăng nhập & phân quyền', () => {
   })
 
   test('đăng nhập xong quay lại trang đích (next)', async ({ page }) => {
-    await login(page, 'manager', '/products')
+    await login(page, 'staff', '/products')
     await expect(page).toHaveURL(/\/products$/)
     await expect(page.getByRole('heading', { name: 'Sản phẩm', level: 1 })).toBeVisible()
   })
 
-  test('thu ngân vào thẳng POS; không thấy Cài đặt; vào URL cấm → 403', async ({ page }, info) => {
-    await login(page, 'cashier')
+  test('nhân viên vào thẳng POS; không thấy Cài đặt/Báo cáo; vào URL cấm → 403', async ({ page }, info) => {
+    await login(page, 'staff')
     await expect(page).toHaveURL(/\/pos$/)
     const menu = await openMenu(page, viewportOf(info))
     await expect(menu.getByRole('link', { name: 'Bán hàng (POS)' })).toBeVisible()
@@ -33,15 +33,15 @@ test.describe('F-01 đăng nhập & phân quyền', () => {
     await expect(page.getByRole('heading', { name: 'Không có quyền truy cập' })).toBeVisible()
   })
 
-  test('thủ kho: thấy Nhập hàng + Kiểm kho, không thấy POS', async ({ page }, info) => {
-    await login(page, 'kho')
+  test('nhân viên thấy Nhập hàng + Kiểm kho; không thấy Nhà cung cấp', async ({ page }, info) => {
+    await login(page, 'staff')
     const menu = await openMenu(page, viewportOf(info))
     await expect(menu.getByRole('link', { name: 'Nhập hàng' })).toBeVisible()
     await expect(menu.getByRole('link', { name: 'Kiểm kho' })).toBeVisible()
-    await expect(menu.getByRole('link', { name: 'Bán hàng (POS)' })).toHaveCount(0)
+    await expect(menu.getByRole('link', { name: 'Nhà cung cấp' })).toHaveCount(0)
   })
 
-  test('chủ shop thấy Cài đặt + Migrate; quản lý thì không', async ({ page, browser }, info) => {
+  test('chủ shop thấy Cài đặt + Migrate; nhân viên thì không', async ({ page, browser }, info) => {
     await login(page, 'owner')
     let menu = await openMenu(page, viewportOf(info))
     await expect(menu.getByRole('link', { name: 'Cài đặt' })).toBeVisible()
@@ -49,9 +49,9 @@ test.describe('F-01 đăng nhập & phân quyền', () => {
 
     const ctx = await browser.newContext({ ...info.project.use, baseURL: info.project.use.baseURL })
     const p2 = await ctx.newPage()
-    await login(p2, 'manager')
+    await login(p2, 'staff')
     menu = await openMenu(p2, viewportOf(info))
-    await expect(menu.getByRole('link', { name: 'Báo cáo' })).toBeVisible()
+    await expect(menu.getByRole('link', { name: 'Báo cáo' })).toHaveCount(0)
     await expect(menu.getByRole('link', { name: 'Cài đặt' })).toHaveCount(0)
     await ctx.close()
   })

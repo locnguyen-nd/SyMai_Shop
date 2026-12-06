@@ -16,7 +16,7 @@ describe('client API + auth', () => {
   it('401 → tự refresh 1 lần rồi gửi lại request', async () => {
     // Có phiên (mock lưu theo localStorage) nhưng token hiện tại không hợp lệ.
     const c0 = createApiClient({ baseUrl: BASE })
-    await unwrap(c0.POST('/auth/login', { body: { username: 'manager', password: 'demo1234' } }))
+    await unwrap(c0.POST('/auth/login', { body: { username: 'owner', password: 'demo1234' } }))
     let token: string | null = 'token-het-han'
     let refreshed = 0
     const c = createApiClient({
@@ -49,12 +49,12 @@ describe('client API + auth', () => {
 
   it('store: login → authenticated; bootstrap sau reload dùng refresh', async () => {
     useAuth.setState({ status: 'loading', user: null, token: null })
-    await useAuth.getState().login('kho', 'demo1234')
-    expect(useAuth.getState().user?.role).toBe('WAREHOUSE')
+    await useAuth.getState().login('staff', 'demo1234')
+    expect(useAuth.getState().user?.role).toBe('STAFF')
     useAuth.setState({ status: 'loading', user: null, token: null }) // giả lập F5
     await useAuth.getState().bootstrap()
     expect(useAuth.getState().status).toBe('authenticated')
-    expect(useAuth.getState().user?.username).toBe('kho')
+    expect(useAuth.getState().user?.username).toBe('staff')
     await useAuth.getState().logout()
     await useAuth.getState().bootstrap()
     expect(useAuth.getState().status).toBe('anonymous')

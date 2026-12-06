@@ -11,9 +11,7 @@ export const MOCK_PASSWORD = 'demo1234'
 
 export const users: (S['User'] & { role: Role })[] = [
   { id: 1, username: 'owner', full_name: 'Chủ shop Sỹ Mai', role: 'OWNER', max_discount_pct: 100 },
-  { id: 2, username: 'manager', full_name: 'Quản lý Hằng', role: 'MANAGER', max_discount_pct: 20 },
-  { id: 3, username: 'cashier', full_name: 'Thu ngân Lan', role: 'CASHIER', max_discount_pct: 5 },
-  { id: 4, username: 'kho', full_name: 'Thủ kho Tuấn', role: 'WAREHOUSE', max_discount_pct: 0 },
+  { id: 2, username: 'staff', full_name: 'Nhân viên Lan', role: 'STAFF', max_discount_pct: 5 },
 ]
 
 const brands = {

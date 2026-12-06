@@ -1,6 +1,10 @@
 import { http, HttpResponse, delay, type HttpHandler } from 'msw'
 import type { components } from '../schema'
 // mock-imports (mỗi luồng thêm 1 dòng import bên dưới)
+import { catalogHandlers } from './catalog'
+import { posHandlers } from './pos'
+import { stocktakeHandlers } from './stocktake'
+import { storeHandlers } from './store'
 import { MOCK_PASSWORD, batches, customers, daysLeft, fold, products, users } from './data'
 import { API, SESSION_KEY, hideCost, page, problem, requireAuth, store, tokenFor } from './util'
 
@@ -130,6 +134,10 @@ const coreHandlers = [
  * Xem frontend/CONTRIBUTING-AGENTS.md.
  */
 const extraHandlers: HttpHandler[] = [
+  ...catalogHandlers,
+  ...posHandlers,
+  ...stocktakeHandlers,
+  ...storeHandlers,
 ]
 
 export const handlers = [...extraHandlers, ...coreHandlers]

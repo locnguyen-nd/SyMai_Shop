@@ -4,13 +4,19 @@ import { RequireAuth, RequirePerm } from './auth/guards'
 import { AppShell } from './layout/AppShell'
 import { NAV } from './layout/nav'
 import { HomePage } from './pages/HomePage'
+import { PosPage } from './features/pos/PosPage'
 import { LoginPage } from './pages/LoginPage'
-import { ProductsPage } from './pages/ProductsPage'
+import { ProductsRoutes } from './features/products/ProductsRoutes'
+import { ReceiptsPage } from './features/receipts/ReceiptsPage'
+import { StocktakePage } from './features/stocktake/StocktakePage'
 import { ForbiddenPage, NotFoundPage, PlaceholderPage } from './pages/StatusPages'
 
 // Mỗi luồng thêm 1 dòng: '<đường dẫn trong NAV>': <TrangCủaFeature />
 const IMPLEMENTED: Record<string, ReactNode> = {
-  '/products': <ProductsPage />,
+  '/pos': <PosPage />,
+  '/products': <ProductsRoutes />,
+  '/receipts': <ReceiptsPage />,
+  '/stocktakes': <StocktakePage />,
 }
 
 const sectionRoutes: RouteObject[] = NAV.filter((n) => n.to !== '/').map((n) => ({

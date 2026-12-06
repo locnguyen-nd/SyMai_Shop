@@ -5,34 +5,33 @@ export type User = Schemas['User'] & { role: Role }
 
 export const ROLE_LABEL: Record<Role, string> = {
   OWNER: 'Chủ shop',
-  MANAGER: 'Quản lý',
-  CASHIER: 'Thu ngân',
-  WAREHOUSE: 'Thủ kho',
+  STAFF: 'Nhân viên',
 }
 
 /**
- * Quyền theo business-requirements mục 2:
- * OWNER toàn quyền; MANAGER như OWNER trừ cấu hình hệ thống & user;
- * CASHIER bán hàng, thu tiền, ghi nợ, xem tồn; WAREHOUSE nhập hàng, kiểm kê, xem cận date.
+ * Quyền theo business-requirements mục 2 (spec v0.5, O-16: chỉ OWNER và STAFF).
+ * STAFF: bán hàng, thu tiền, ghi nợ trong hạn mức, đổi trả, xử lý đơn web, tạo phiếu nhập,
+ * kiểm kho, xem tồn/cận date/khách; KHÔNG thấy giá vốn, lãi, cài đặt; không điều chỉnh tồn.
+ * Vượt mức (giảm giá quá hạn mức...) giải quyết bằng PIN OWNER, không thêm vai trò.
  * Server vẫn là nơi kiểm tra quyền cuối cùng (403) — đây chỉ để ẩn/hiện UI.
  */
 export const ACCESS = {
-  dashboard: ['OWNER', 'MANAGER', 'WAREHOUSE'],
-  pos: ['OWNER', 'MANAGER', 'CASHIER'],
-  orders: ['OWNER', 'MANAGER', 'CASHIER'],
-  products: ['OWNER', 'MANAGER', 'CASHIER', 'WAREHOUSE'],
-  productsEdit: ['OWNER', 'MANAGER'],
-  receipts: ['OWNER', 'MANAGER', 'WAREHOUSE'],
-  stocktake: ['OWNER', 'MANAGER', 'CASHIER', 'WAREHOUSE'],
-  stocktakeApply: ['OWNER', 'MANAGER'],
-  customers: ['OWNER', 'MANAGER', 'CASHIER'],
-  suppliers: ['OWNER', 'MANAGER'],
-  unmatchedTransfers: ['OWNER', 'MANAGER'],
-  reports: ['OWNER', 'MANAGER'],
-  marketing: ['OWNER', 'MANAGER'],
+  dashboard: ['OWNER', 'STAFF'],
+  pos: ['OWNER', 'STAFF'],
+  orders: ['OWNER', 'STAFF'],
+  products: ['OWNER', 'STAFF'],
+  productsEdit: ['OWNER'],
+  receipts: ['OWNER', 'STAFF'],
+  stocktake: ['OWNER', 'STAFF'],
+  stocktakeApply: ['OWNER'],
+  customers: ['OWNER', 'STAFF'],
+  suppliers: ['OWNER'],
+  unmatchedTransfers: ['OWNER', 'STAFF'],
+  reports: ['OWNER'],
+  marketing: ['OWNER'],
   settings: ['OWNER'],
   migrate: ['OWNER'],
-  viewCost: ['OWNER', 'MANAGER', 'WAREHOUSE'],
+  viewCost: ['OWNER'],
   viewProfit: ['OWNER'],
 } as const satisfies Record<string, readonly Role[]>
 
@@ -44,6 +43,6 @@ export function can(user: Pick<User, 'role'> | null | undefined, perm: Permissio
 
 /** Trang mặc định sau đăng nhập theo role. */
 export function homePath(role: Role): string {
-  if (role === 'CASHIER') return '/pos'
+  if (role === 'STAFF') return '/pos'
   return '/'
 }

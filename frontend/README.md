@@ -30,10 +30,8 @@ Tài khoản demo (chỉ tồn tại trong mock, mật khẩu chung `demo1234`):
 
 | Tên đăng nhập | Vai trò | Vào trang | Thấy menu |
 |---|---|---|---|
-| `owner` | Chủ shop | Tổng quan | Tất cả (kể cả Cài đặt, Migrate) |
-| `manager` | Quản lý | Tổng quan | Như chủ shop, trừ Cài đặt và Migrate |
-| `cashier` | Thu ngân | Bán hàng (POS) | POS, Đơn hàng, Sản phẩm, Kiểm kho, Khách hàng |
-| `kho` | Thủ kho | Tổng quan | Tổng quan (cận date), Sản phẩm, Nhập hàng, Kiểm kho |
+| `owner` | Chủ shop (OWNER) | Tổng quan | Tất cả (kể cả Báo cáo, Cài đặt, Migrate) |
+| `staff` | Nhân viên | Bán hàng (POS) | POS, Đơn hàng, Sản phẩm (xem), Nhập hàng, Kiểm kho, Khách hàng; không thấy giá vốn, lãi, báo cáo, cài đặt |
 
 Thử responsive: F12 → Toggle device toolbar, chọn 390×844 (điện thoại), 768×1024 (tablet), 1366×768 (máy quầy).
 

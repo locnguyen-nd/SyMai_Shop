@@ -73,7 +73,7 @@ export function LoginPage() {
         </Button>
         {env.mock && (
           <p className="m-0 text-center text-sm text-muted">
-            Chế độ mock: owner / manager / cashier / kho — mật khẩu <code>demo1234</code>
+            Chế độ mock: owner / staff — mật khẩu <code>demo1234</code>
           </p>
         )}
       </form>

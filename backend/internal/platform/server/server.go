@@ -5,12 +5,18 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/symaishop/symaishop/internal/catalog"
+	"github.com/symaishop/symaishop/internal/customer"
+	"github.com/symaishop/symaishop/internal/inventory"
+	"github.com/symaishop/symaishop/internal/order"
+	"github.com/symaishop/symaishop/internal/payment/bank"
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
 	"github.com/symaishop/symaishop/internal/platform/idempotency"
@@ -58,6 +64,11 @@ func New(d Deps) *chi.Mux {
 				p.Get("/me", httpx.Handle(ah.Me))
 			})
 		})
+		catalog.Mount(v1, d.Pool, d.Tokens, catalog.R2FromEnv(os.Getenv))
+		(&inventory.Handler{Svc: inventory.NewService(d.Pool)}).Mount(v1, d.Tokens)
+		bank.Mount(v1, d.Pool, d.Tokens, d.Log, os.Getenv)
+		customer.Mount(v1, customer.NewService(d.Pool), d.Tokens, d.Idempotency)
+		order.Mount(v1, order.NewService(d.Pool), d.Tokens, d.Idempotency)
 	})
 	return r
 }

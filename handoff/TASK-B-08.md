@@ -1,5 +1,5 @@
 # TASK-B-08: VietQR + webhook ngân hàng
-Status: IN_TEST | Owner: code | Sprint: W2 | Spec version: v0.3
+Status: IN_REVIEW | Owner: code | Sprint: W2 | Spec version: v0.3
 
 ## Mục tiêu
 (1) Sinh payload VietQR EMVCo động (NAPAS 247, số tiền + nội dung = mã đơn) và /pos/vietqr; (2) webhook /webhooks/bank/{provider} (SePay trước) ghi bank_transactions idempotent, khớp mã đơn `SM\d{10}` trong nội dung → tạo payments BANK_TRANSFER, cập nhật orders.paid_amount/payment_status, outbox payment.received; không khớp → "CK chưa gán" (matched_order_id NULL) kèm API liệt kê + gán tay.
@@ -34,7 +34,19 @@ Giả định tự chọn:
 - Test vector payload tính độc lập bằng script CRC16/CCITT-FALSE (check value "123456789" = 29B1).
 Spec issue (nhẹ, cho plan): openapi chưa có `GET /bank-transactions/unmatched`, `POST /bank-transactions/{id}/assign`; webhook nằm dưới /v1; settings key `bank.*` và env SEPAY_* chưa mô tả.
 ## Test report
+Lệnh: `docker run --rm -v D:/SyMaiShop/backend:/src -v gomod:/go/pkg/mod -w /src -e TEST_DATABASE_URL=... golang:1.23-alpine go test -count=1 -timeout 60m -cover -v ./internal/payment/...` (Postgres 16 thật). Kết quả: PASS cả 2 package; coverage bank 84.2%, vietqr 50.0% khi đo riêng (handler.go được phủ gián tiếp qua TestVietQREndpoint trong package bank; emv.go phủ gần đủ). Lưu ý: mỗi test integration mất 40–100s (tạo DB + migrate dưới tải nhiều agent) nên cần `-timeout` lớn (mặc định 10m sẽ panic với package bank, 15 test).
+Map AC -> test:
+- AC1: TestCRC16CheckValue, TestCRC16IndependentVectors (vector 29B1/B915/FFFF + bitwise), TestBuildVector (payload cố định + CRC suffix), TestBuildAmountTagAndCRCSuffix, TestBuildValidation, TestVietQREndpoint (503 BANK_NOT_CONFIGURED khi thiếu settings).
+- AC2: TestVietQREndpoint (200 {payload,amount,content}; amount 0/-1, ref rỗng -> 422).
+- AC3: TestSecretsVerify, TestWebhookAuth (sai/thiếu key, sai scheme -> 401, không lưu DB), TestWebhookHMACOnly (HMAC thiếu/sai -> 401, đúng -> 200), TestWebhookNotConfiguredFailsClosed (503), TestWebhookDuplicate (3 lần cùng txn -> 1 payment).
+- AC4: TestWebhookMatchStatuses (đủ/thiếu/bù/thừa), TestPaidOrderOverpaymentNote (đơn đã PAID + thừa), TestWebhookNoOrderCodeInContent (nội dung không có mã -> chưa gán), TestCancelledOrderStaysUnmatched, TestUnmatchedAndManualAssign, TestWebhookInvalidAmounts (amount 0/âm/chuỗi -> 4xx, không đổi đơn), TestWebhookConcurrentDistinctTxnSameOrder (20 txn khác nhau cùng đơn -> đúng 100000 PAID, 20 payments).
+- AC5: TestWebhookConcurrentSameTxn (20 goroutine cùng txn -> 1 payment, 1 bank_txn, 1 outbox sse).
+- AC6: KHÔNG có test tự động (chưa có cách bắt log từ app test); kiểm bằng đọc code handler.go:71 chỉ log provider/txn_id/duplicate/matched. Đề xuất review xác nhận.
+File test thêm: backend/internal/payment/bank/bank_extra_test.go, backend/internal/payment/vietqr/emv_extra_test.go.
+Bug test (không phải bug sản phẩm): emv_test.go TestBuildVector khẳng định "CRC16 trên toàn payload gồm 4 ký tự hex = 0" là sai (hex ASCII không phải byte); đã sửa thành so CRC phần thân với 4 ký tự cuối. Code sản phẩm đúng.
+Kết luận: đạt -> IN_REVIEW.
 ## Review
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
 - 2026-12-06 code → IN_TEST (sau khi test xanh)
+- 2026-12-06 test → IN_REVIEW

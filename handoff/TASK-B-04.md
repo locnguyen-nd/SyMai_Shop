@@ -1,5 +1,5 @@
 # TASK-B-04: Inventory (phiếu nhập, lô/HSD, cảnh báo)
-Status: IN_TEST | Owner: test | Sprint: W1 | Spec version: v0.3
+Status: IN_REVIEW | Owner: review | Sprint: W1 | Spec version: v0.3
 
 ## Mục tiêu
 Phiếu nhập (DRAFT → complete) tạo/cộng stock_batches, ghi stock_movements, cập nhật product_stock trong 1 TX; /inventory/batches, /inventory/alerts, /inventory/adjustments (kiểm kê/điều chỉnh theo lô, lý do bắt buộc). Chỉ phần v0.2/v0.3 đã có trong openapi cho các path này; stocktake scan (B-14) KHÔNG nằm trong task.
@@ -40,7 +40,23 @@ Quyết định:
 
 Spec issue (chuyển plan): openapi v0.3 không có endpoint complete cho adjustments dù mô tả "COMPLETE cần OWNER/MANAGER". Tạm thêm `POST /inventory/adjustments/{id}/complete`; cần bổ sung vào openapi. Ngoài ra openapi chưa có response schema cho receipts/adjustments, endpoint cancel receipt, và field `allow_past_expiry`.
 ## Test report
+Lệnh: `docker run --rm -v D:/SyMaiShop/backend:/src -v gomod:/go/pkg/mod -w /src -e TEST_DATABASE_URL=postgres://symai:symai_dev@host.docker.internal:54329/symaishop?sslmode=disable golang:1.23-alpine go test -count=1 -timeout 40m -cover -v ./internal/inventory/...` (Postgres 16 thật).
+Kết quả: 11/11 PASS (617s, máy chậm), coverage package inventory 71.9% (thấp hơn mục tiêu 80% của DoD; không có bug, xem ghi chú).
+
+Map AC → test:
+- AC1, AC2: TestAC1_AC2_ReceiptCreatesAndMergesBatch (12 lon, RECEIPT +12, product_stock, batch_id, unit_cost 16667, cộng dồn bình quân 17778, HSD khác -> lô khác)
+- AC3: TestAC3_CompleteIdempotentAndCancelled, TestAC7_ConcurrentCompleteSameReceipt (10 complete đồng thời chỉ cộng 1 lần)
+- AC4: TestAC4_ExpiryRules (thiếu HSD, quá khứ, hôm nay hợp lệ, cờ allow_past_expiry: WAREHOUSE/CASHIER 403, MANAGER OK, complete cần cờ, NOLOT/NULL expiry)
+- AC5: TestAC5_Alerts (ranh giới -1 EXPIRED, 0/89 LT_90, 90/179 LT_180, 180 ngoài, lô qty=0 bỏ; low_stock available = on_hand - reserved <= min_stock tại 6>5, 5=5, 3), TestQA_AlertsUnitCostByRole
+- AC6: TestAC6_Adjustments (reason bắt buộc, role complete, delta ADJUST, lô mới, product_stock, replay), TestQA_ConcurrentReceiptAndAdjustmentSameBatch (mới: 8 nhập + 8 kiểm kê đồng thời cùng lô, không deadlock)
+- AC7: TestAC7_ConcurrentReceiptsSameBatch (20 phiếu đồng thời, đảo thứ tự SP: mỗi SP đúng 70, 1 lô, không deadlock)
+- AC8: TestAC8_UnitCostVisibility (OWNER/MANAGER thấy, CASHIER/WAREHOUSE không), TestQA_AlertsUnitCostByRole (alerts cũng ẩn)
+- Bất biến Σ stock_movements = qty_on_hand mỗi lô và product_stock = Σ lô: helper invariants() gọi cuối mọi test ghi kho; đạt.
+
+Test QA thêm: backend/internal/inventory/inventory_qa_test.go (2 test). Các ca ranh giới 90/180, reserved, CASHIER không thấy unit_cost đã có sẵn trong test của code.
+Bug: không có. Ghi chú: coverage 71.9% < 80%; nhánh lỗi/validation ít chạm chưa phủ. Đề nghị code/test bổ sung ở task kế tiếp (không chặn AC).
 ## Review
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
 - 2026-12-06 code → IN_TEST (go build/vet/gofmt sạch; 9 integration test inventory PASS)
+- 2026-12-06 test → IN_REVIEW (11/11 test PASS, Σ movements = qty_on_hand đạt; coverage inventory 71.9% < 80%, ghi chú trong Test report)

@@ -1,0 +1,508 @@
+// Package order: bán tại quầy (POS) — validate giá, trừ kho FEFO, ghi đơn/thanh toán/công nợ/outbox trong 1 TX.
+//
+// Thứ tự khóa (mọi TX tạo đơn đều theo thứ tự này nên không deadlock):
+//  1. product_stock theo product_id tăng dần;
+//  2. stock_batches theo (product_id, expiry_date NULLS LAST, received_at, id) — trong inventory.DeductFEFO;
+//  3. customers (FOR UPDATE, chỉ khi có DEBT) — trong customer.CheckDebtLimit;
+//  4. daily_counters (cuối TX, giữ lock ngắn nhất có thể).
+package order
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/symaishop/symaishop/internal/customer"
+	"github.com/symaishop/symaishop/internal/inventory"
+	"github.com/symaishop/symaishop/internal/platform/auth"
+	"github.com/symaishop/symaishop/internal/platform/httpx"
+)
+
+// Mã lỗi nghiệp vụ (openapi Problem.code).
+const (
+	CodeInsufficientStock = "INSUFFICIENT_STOCK"
+	CodePriceChanged      = "PRICE_CHANGED"
+	CodeApprovalRequired  = "APPROVAL_REQUIRED"
+	CodeDebtLimit         = customer.CodeDebtLimitExceeded
+)
+
+const (
+	maxLines    = 100
+	maxQty      = 100_000
+	maxMoney    = 100_000_000_000 // 100 tỷ VND
+	maxNote     = 500
+	methodCash  = "CASH"
+	methodBank  = "BANK_TRANSFER"
+	methodDebt  = "DEBT"
+	placeholder = "TMP"
+)
+
+var vnZone = time.FixedZone("Asia/Ho_Chi_Minh", 7*3600)
+
+// Hook chạy trong TX ngay trước commit của đơn POS COMPLETED (điểm móc cho B-14 tích điểm...).
+// Lỗi từ hook làm rollback cả đơn.
+type Hook func(ctx context.Context, tx pgx.Tx, o *Order) error
+
+// Service chứa nghiệp vụ đơn.
+type Service struct {
+	pool *pgxpool.Pool
+	now  func() time.Time
+	// AfterComplete được gọi theo thứ tự đăng ký sau khi mọi bản ghi của đơn đã ghi.
+	AfterComplete []Hook
+}
+
+// NewService tạo Service.
+func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool, now: time.Now} }
+
+func (s *Service) today() time.Time {
+	n := s.now().In(vnZone)
+	return time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+func fieldErr(field, msg string) *httpx.Error {
+	return httpx.Validation(httpx.FieldError{Field: field, Message: msg})
+}
+
+func canBypass(r auth.Role) bool { return r == auth.RoleOwner || r == auth.RoleManager }
+
+type unitRow struct {
+	ID        int64
+	ProductID int64
+	UnitName  string
+	Factor    int64
+	Price     int64
+	Sellable  bool
+	Product   string
+	Active    bool
+}
+
+type line struct {
+	in        ItemInput
+	u         unitRow
+	price     int64
+	gross     int64
+	lineTotal int64
+	allocs    []inventory.Allocation
+	cogs      int64
+	itemID    int64
+}
+
+// validate kiểm tra hình dạng input (không đụng DB).
+func validate(in *PosOrderInput) error {
+	var errs []httpx.FieldError
+	add := func(f, m string) { errs = append(errs, httpx.FieldError{Field: f, Message: m}) }
+	if len(in.Items) == 0 || len(in.Items) > maxLines {
+		add("items", fmt.Sprintf("must contain 1..%d lines", maxLines))
+	}
+	for i, it := range in.Items {
+		p := fmt.Sprintf("items[%d].", i)
+		if it.UnitID <= 0 {
+			add(p+"unit_id", "required")
+		}
+		if it.Qty < 1 || it.Qty > maxQty {
+			add(p+"qty", fmt.Sprintf("must be between 1 and %d", maxQty))
+		}
+		if it.UnitPrice != nil && (*it.UnitPrice < 0 || *it.UnitPrice > maxMoney) {
+			add(p+"unit_price", "out of range")
+		}
+		if it.DiscountAmount < 0 || it.DiscountAmount > maxMoney {
+			add(p+"discount_amount", "out of range")
+		}
+	}
+	if in.OrderDiscount < 0 || in.OrderDiscount > maxMoney {
+		add("order_discount", "out of range")
+	}
+	if len(in.Payments) == 0 || len(in.Payments) > 10 {
+		add("payments", "must contain 1..10 lines")
+	}
+	for i, p := range in.Payments {
+		f := fmt.Sprintf("payments[%d].", i)
+		switch p.Method {
+		case methodCash, methodBank, methodDebt:
+		default:
+			add(f+"method", "must be CASH, BANK_TRANSFER or DEBT")
+		}
+		if p.Amount <= 0 || p.Amount > maxMoney {
+			add(f+"amount", "must be between 1 and 100000000000")
+		}
+		if p.CashReceived != nil {
+			if p.Method != methodCash {
+				add(f+"cash_received", "only allowed for CASH")
+			} else if *p.CashReceived < p.Amount || *p.CashReceived > maxMoney {
+				add(f+"cash_received", "must be >= amount")
+			}
+		}
+	}
+	if strings.TrimSpace(in.VoucherCode) != "" {
+		add("voucher_code", "not supported yet")
+	}
+	if in.PointsRedeem != 0 {
+		add("points_redeem", "not supported yet")
+	}
+	if len([]rune(in.Note)) > maxNote {
+		add("note", "max 500 characters")
+	}
+	if len(errs) > 0 {
+		return httpx.Validation(errs...)
+	}
+	return nil
+}
+
+func (s *Service) loadUnits(ctx context.Context, items []ItemInput) (map[int64]unitRow, error) {
+	ids := make([]int64, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.UnitID)
+	}
+	rows, err := s.pool.Query(ctx,
+		`SELECT u.id, u.product_id, u.name, u.factor, u.price, u.is_sellable, p.name, p.is_active
+		   FROM product_units u JOIN products p ON p.id = u.product_id WHERE u.id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]unitRow{}
+	for rows.Next() {
+		var r unitRow
+		if err := rows.Scan(&r.ID, &r.ProductID, &r.UnitName, &r.Factor, &r.Price, &r.Sellable, &r.Product, &r.Active); err != nil {
+			return nil, err
+		}
+		out[r.ID] = r
+	}
+	return out, rows.Err()
+}
+
+// CreatePosOrder thực hiện toàn bộ luồng bán tại quầy trong 1 TX.
+func (s *Service) CreatePosOrder(ctx context.Context, p auth.Principal, in PosOrderInput) (*Order, error) {
+	if err := validate(&in); err != nil {
+		return nil, err
+	}
+	units, err := s.loadUnits(ctx, in.Items)
+	if err != nil {
+		return nil, err
+	}
+
+	// ---- giá & tổng tiền ----
+	lines := make([]*line, len(in.Items))
+	var subtotal, gross, itemDisc int64
+	for i, it := range in.Items {
+		u, ok := units[it.UnitID]
+		if !ok || !u.Sellable || !u.Active {
+			return nil, fieldErr(fmt.Sprintf("items[%d].unit_id", i), "unit not found or not sellable")
+		}
+		if it.UnitPrice != nil && *it.UnitPrice != u.Price {
+			e := httpx.Conflict(CodePriceChanged, "Giá đã thay đổi", fmt.Sprintf("price of unit %d is now %d", u.ID, u.Price))
+			e.Meta = map[string]any{"unit_id": u.ID, "price": u.Price}
+			return nil, e
+		}
+		l := &line{in: it, u: u, price: u.Price, gross: it.Qty * u.Price}
+		if it.DiscountAmount > l.gross {
+			return nil, fieldErr(fmt.Sprintf("items[%d].discount_amount", i), "exceeds line amount")
+		}
+		l.lineTotal = l.gross - it.DiscountAmount
+		lines[i] = l
+		subtotal += l.lineTotal
+		gross += l.gross
+		itemDisc += it.DiscountAmount
+	}
+	if in.OrderDiscount > subtotal {
+		return nil, fieldErr("order_discount", "exceeds subtotal")
+	}
+	total := subtotal - in.OrderDiscount
+	totalDisc := itemDisc + in.OrderDiscount
+
+	var paid, debt, change int64
+	var payTotal int64
+	for _, pm := range in.Payments {
+		payTotal += pm.Amount
+		switch pm.Method {
+		case methodDebt:
+			debt += pm.Amount
+		case methodCash:
+			paid += pm.Amount
+			if pm.CashReceived != nil {
+				change += *pm.CashReceived - pm.Amount
+			}
+		default:
+			paid += pm.Amount
+		}
+	}
+	if payTotal != total {
+		return nil, fieldErr("payments", fmt.Sprintf("sum of payments (%d) must equal total (%d)", payTotal, total))
+	}
+	if debt > 0 && in.CustomerID == nil {
+		return nil, fieldErr("customer_id", "required for DEBT payment")
+	}
+
+	// ---- quyền giảm giá (BR: vượt max_discount_pct của thu ngân cần approval_token) ----
+	needDiscApproval := false
+	if totalDisc > 0 && !canBypass(p.Role) {
+		var maxPct int64
+		if err := s.pool.QueryRow(ctx, `SELECT max_discount_pct FROM users WHERE id=$1 AND is_active`, p.UserID).Scan(&maxPct); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, httpx.Forbidden("user is not active")
+			}
+			return nil, err
+		}
+		needDiscApproval = totalDisc*100 > maxPct*gross
+		if needDiscApproval && in.ApprovalToken == "" {
+			return nil, httpx.New(403, CodeApprovalRequired, "Cần quản lý duyệt giảm giá",
+				fmt.Sprintf("discount exceeds the allowed %d%%; provide approval_token (action %s)", maxPct, ActionDiscountOverLimit))
+		}
+	}
+
+	var out *Order
+	err = s.withTx(ctx, func(tx pgx.Tx) error {
+		o, err := s.createTx(ctx, tx, p, &in, lines, total, subtotal, paid, debt, change, needDiscApproval)
+		out = o
+		return err
+	})
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return out, nil
+}
+
+func (s *Service) withTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func mapErr(err error) error {
+	var ise *inventory.InsufficientStockError
+	if errors.As(err, &ise) {
+		e := httpx.Conflict(CodeInsufficientStock, "Không đủ tồn kho", ise.Error())
+		e.Meta = map[string]any{"product_id": ise.ProductID, "requested": ise.Requested, "available": ise.Available}
+		return e
+	}
+	return err
+}
+
+func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in *PosOrderInput, lines []*line,
+	total, subtotal, paid, debt, change int64, needDiscApproval bool) (*Order, error) {
+	if needDiscApproval {
+		if _, err := consumeApproval(ctx, tx, in.ApprovalToken, ActionDiscountOverLimit); err != nil {
+			if errors.Is(err, errApprovalInvalid) {
+				return nil, httpx.New(403, CodeApprovalRequired, "Approval token không hợp lệ", "approval_token is invalid, expired or already used")
+			}
+			return nil, err
+		}
+	}
+
+	// 1. khóa product_stock tăng dần (trước khóa khách hàng để mọi TX cùng thứ tự)
+	pids := make([]int64, 0, len(lines))
+	for _, l := range lines {
+		pids = append(pids, l.u.ProductID)
+	}
+	if err := inventory.LockProducts(ctx, tx, pids); err != nil {
+		return nil, err
+	}
+
+	// 2. công nợ: khóa khách + kiểm hạn mức (BR-06)
+	if debt > 0 {
+		err := customer.CheckDebtLimit(ctx, tx, *in.CustomerID, debt)
+		switch {
+		case err == nil:
+		case errors.Is(err, customer.ErrCustomerNotFound):
+			return nil, fieldErr("customer_id", "customer not found")
+		case errors.Is(err, customer.ErrNoPhone):
+			return nil, httpx.New(422, customer.CodeCustomerNoPhone, "Khách chưa có SĐT, không được ghi nợ", "customer has no phone number")
+		case errors.Is(err, customer.ErrDebtLimitExceeded):
+			if !canBypass(p.Role) {
+				if in.ApprovalToken == "" {
+					return nil, httpx.New(403, CodeDebtLimit, "Vượt hạn mức công nợ", "debt limit exceeded; manager approval (DEBT_OVER_LIMIT) required")
+				}
+				if _, aerr := consumeApproval(ctx, tx, in.ApprovalToken, ActionDebtOverLimit); aerr != nil {
+					if errors.Is(aerr, errApprovalInvalid) {
+						return nil, httpx.New(403, CodeDebtLimit, "Vượt hạn mức công nợ", "debt limit exceeded and approval_token is invalid, expired or already used")
+					}
+					return nil, aerr
+				}
+			}
+		default:
+			return nil, err
+		}
+	}
+
+	// 3. snapshot khách
+	var cust *CustomerOut
+	var custName, custPhone *string
+	if in.CustomerID != nil {
+		var c CustomerOut
+		c.ID = *in.CustomerID
+		if err := tx.QueryRow(ctx, `SELECT name, phone FROM customers WHERE id=$1`, c.ID).Scan(&c.Name, &c.Phone); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, fieldErr("customer_id", "customer not found")
+			}
+			return nil, err
+		}
+		cust, custName, custPhone = &c, &c.Name, c.Phone
+	}
+
+	var shiftID *int64
+	if err := tx.QueryRow(ctx, `SELECT id FROM shifts WHERE user_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1`, p.UserID).Scan(&shiftID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+
+	payStatus := "PARTIAL"
+	switch {
+	case debt == 0:
+		payStatus = "PAID"
+	case paid == 0:
+		payStatus = "UNPAID"
+	}
+	var note *string
+	if n := strings.TrimSpace(in.Note); n != "" {
+		note = &n
+	}
+
+	// 4. đơn (mã tạm; mã thật gán cuối TX để giữ lock daily_counters ngắn nhất)
+	o := &Order{Channel: "POS", Status: "COMPLETED", PaymentStatus: payStatus, Fulfillment: "IN_STORE", Customer: cust,
+		Subtotal: subtotal, DiscountAmount: in.OrderDiscount, Total: total, PaidAmount: paid, ChangeAmount: change}
+	var created, updated time.Time
+	if err := tx.QueryRow(ctx,
+		`INSERT INTO orders (code, channel, status, payment_status, fulfillment, customer_id, customer_name, customer_phone,
+		                     subtotal, discount_amount, shipping_fee, total, paid_amount, note, shift_id, created_by, confirmed_at, completed_at)
+		 VALUES ($1 || gen_random_uuid()::text, 'POS','COMPLETED',$2::payment_status,'IN_STORE',$3,$4,$5,$6,$7,0,$8,$9,$10,$11,$12, now(), now())
+		 RETURNING id, created_at, updated_at`,
+		placeholder, payStatus, in.CustomerID, custName, custPhone, subtotal, in.OrderDiscount, total, paid, note, shiftID, p.UserID).
+		Scan(&o.ID, &created, &updated); err != nil {
+		return nil, err
+	}
+	o.CreatedAt, o.UpdatedAt = created.In(vnZone).Format(time.RFC3339), updated.In(vnZone).Format(time.RFC3339)
+
+	// 5. trừ kho FEFO
+	reqs := make([]inventory.FEFORequest, len(lines))
+	for i, l := range lines {
+		reqs[i] = inventory.FEFORequest{Key: i, ProductID: l.u.ProductID, BaseQty: l.in.Qty * l.u.Factor}
+	}
+	allocs, err := inventory.DeductFEFO(ctx, tx, s.today(), reqs, "order", o.ID, p.UserID)
+	if err != nil {
+		return nil, err
+	}
+	var cogs int64
+	for i, l := range lines {
+		l.allocs = allocs[i]
+		for _, a := range l.allocs {
+			l.cogs += a.BaseQty * a.UnitCost
+		}
+		cogs += l.cogs
+	}
+	o.cogs = cogs
+
+	// 6. dòng đơn + lô đã xuất
+	b := &pgx.Batch{}
+	for _, l := range lines {
+		b.Queue(`INSERT INTO order_items (order_id, product_id, unit_id, product_name, unit_name, factor, qty, unit_price, discount_amount, line_total, cogs_amount)
+		         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+			o.ID, l.u.ProductID, l.u.ID, l.u.Product, l.u.UnitName, l.u.Factor, l.in.Qty, l.price, l.in.DiscountAmount, l.lineTotal, l.cogs)
+	}
+	br := tx.SendBatch(ctx, b)
+	for _, l := range lines {
+		if err := br.QueryRow().Scan(&l.itemID); err != nil {
+			_ = br.Close()
+			return nil, err
+		}
+	}
+	if err := br.Close(); err != nil {
+		return nil, err
+	}
+	var oiIDs, bIDs, bCosts []int64
+	var bQty []int32
+	o.Items = make([]ItemOut, len(lines))
+	for i, l := range lines {
+		it := ItemOut{ID: l.itemID, ProductName: l.u.Product, UnitName: l.u.UnitName, Qty: l.in.Qty, UnitPrice: l.price,
+			DiscountAmount: l.in.DiscountAmount, LineTotal: l.lineTotal, Batches: make([]BatchOut, 0, len(l.allocs))}
+		for _, a := range l.allocs {
+			oiIDs, bIDs, bQty, bCosts = append(oiIDs, l.itemID), append(bIDs, a.BatchID), append(bQty, int32(a.BaseQty)), append(bCosts, a.UnitCost)
+			var exp *string
+			if a.ExpiryDate != nil {
+				e := a.ExpiryDate.Format("2006-01-02")
+				exp = &e
+			}
+			it.Batches = append(it.Batches, BatchOut{BatchCode: a.BatchCode, ExpiryDate: exp, BaseQty: a.BaseQty})
+		}
+		o.Items[i] = it
+	}
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO order_item_batches (order_item_id, batch_id, base_qty, unit_cost)
+		 SELECT * FROM unnest($1::bigint[], $2::bigint[], $3::int[], $4::bigint[])`, oiIDs, bIDs, bQty, bCosts); err != nil {
+		return nil, err
+	}
+
+	// 7. thanh toán + công nợ
+	pb := &pgx.Batch{}
+	for _, pm := range in.Payments {
+		var recv, chg *int64
+		if pm.Method == methodCash {
+			r := pm.Amount
+			if pm.CashReceived != nil {
+				r = *pm.CashReceived
+			}
+			c := r - pm.Amount
+			recv, chg = &r, &c
+		}
+		pb.Queue(`INSERT INTO payments (order_id, customer_id, method, amount, cash_received, change_amount, shift_id, created_by)
+		          VALUES ($1,$2,$3::payment_method,$4,$5,$6,$7,$8)`,
+			o.ID, in.CustomerID, pm.Method, pm.Amount, recv, chg, shiftID, p.UserID)
+		o.Payments = append(o.Payments, PaymentOut{Method: pm.Method, Amount: pm.Amount})
+	}
+	pr := tx.SendBatch(ctx, pb)
+	for range in.Payments {
+		if _, err := pr.Exec(); err != nil {
+			_ = pr.Close()
+			return nil, err
+		}
+	}
+	if err := pr.Close(); err != nil {
+		return nil, err
+	}
+	if debt > 0 {
+		if _, err := customer.AddDebt(ctx, tx, *in.CustomerID, o.ID, debt, p.UserID, "POS order"); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO order_status_history (order_id, from_status, to_status, changed_by, note) VALUES ($1,NULL,'COMPLETED',$2,'POS checkout')`,
+		o.ID, p.UserID); err != nil {
+		return nil, err
+	}
+
+	// 8. mã đơn (BR-08) + giá vốn
+	var seq int
+	day := s.today()
+	if err := tx.QueryRow(ctx,
+		`INSERT INTO daily_counters (scope, day, value) VALUES ('order', $1, 1)
+		 ON CONFLICT (scope, day) DO UPDATE SET value = daily_counters.value + 1 RETURNING value`, day).Scan(&seq); err != nil {
+		return nil, err
+	}
+	o.Code = fmt.Sprintf("SM%s%04d", day.Format("060102"), seq)
+	if _, err := tx.Exec(ctx, `UPDATE orders SET code=$2, cogs_amount=$3 WHERE id=$1`, o.ID, o.Code, cogs); err != nil {
+		return nil, err
+	}
+
+	// 9. outbox (worker xử lý sau, không gọi HTTP ngoài trong request)
+	payload, _ := json.Marshal(map[string]any{"order_id": o.ID, "code": o.Code, "channel": "POS", "total": total, "customer_id": in.CustomerID})
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO outbox_events (event_type, channel, payload) VALUES ('order.created','sse',$1)`, payload); err != nil {
+		return nil, err
+	}
+	for _, h := range s.AfterComplete {
+		if err := h(ctx, tx, o); err != nil {
+			return nil, err
+		}
+	}
+	return o, nil
+}

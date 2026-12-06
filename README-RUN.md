@@ -1,73 +1,38 @@
 # Chạy dự án trên máy Windows (dev)
 
-Máy không cần cài Go hay Postgres: chạy bằng Docker. Frontend dùng Node 24 + pnpm (qua `npx pnpm`).
-Mở PowerShell tại `D:\SyMaiShop`.
+Không cần cài Go hay Postgres: chạy bằng Docker. Frontend dùng Node 24 + pnpm (qua `npx pnpm`).
+Mở **Git Bash** tại `/d/SyMaiShop` (script dùng Bash; có sẵn `MSYS_NO_PATHCONV=1` để tránh lỗi đổi đường dẫn).
 
-## 1. Database (Postgres 16, cổng 54329)
+## Backend: một script `scripts/dev.sh`
 
-```powershell
-docker compose -f deploy/docker-compose.dev.yml up -d
+```bash
+./scripts/dev.sh db        # Postgres 16 (cổng 54329)
+./scripts/dev.sh migrate   # áp migration (lệnh "migrate up" nằm TRONG script, không gõ riêng)
+SEED_OWNER_PASSWORD='mat-khau-cua-ban' ./scripts/dev.sh seed   # tạo user owner (>= 10 ký tự)
+./scripts/dev.sh serve     # chạy API tại http://localhost:8080 (giữ cửa sổ này mở)
 ```
 
-## 2. Backend (Go 1.23 trong Docker, cổng 8080)
+Hoặc gộp bốn bước: `SEED_OWNER_PASSWORD='...' ./scripts/dev.sh all`.
 
-Đặt biến dùng chung (mỗi lần mở PowerShell mới):
+Cửa sổ Git Bash thứ hai:
 
-```powershell
-$env:DB = "postgres://symai:symai_dev@host.docker.internal:54329/symaishop?sslmode=disable"
-$env:JWT = "dev-only-secret-dev-only-secret-0123456789"
-$run = @("run","--rm","-v","D:/SyMaiShop/backend:/src","-v","gomod:/go/pkg/mod","-w","/src","-e","DATABASE_URL=$env:DB","-e","JWT_SECRET=$env:JWT","-e","COOKIE_SECURE=false","golang:1.23-alpine")
+```bash
+./scripts/dev.sh health    # /healthz và /readyz, kỳ vọng HTTP 200
+curl -s -X POST localhost:8080/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"username":"owner","password":"mat-khau-cua-ban"}'
+./scripts/dev.sh test      # chạy test backend
+./scripts/dev.sh down      # dừng Postgres (dữ liệu giữ lại)
 ```
 
-Áp migration (lần đầu, chạy lại an toàn):
+Lần đầu mỗi lệnh Go tải image/module nên chậm vài phút. Backend hiện có nền tảng (auth, idempotency, health); catalog, kho, POS đang làm.
 
-```powershell
-docker @run go run ./cmd/symaishop migrate up
-```
+## Frontend (thread giao diện phụ trách)
 
-Tạo tài khoản OWNER (chọn mật khẩu của bạn, tối thiểu 10 ký tự):
-
-```powershell
-docker @run sh -c "SEED_OWNER_USERNAME=owner SEED_OWNER_FULLNAME='Chu shop' SEED_OWNER_PASSWORD='<mat-khau-cua-ban>' go run ./cmd/symaishop seed-owner"
-```
-
-Chạy server (giữ cửa sổ này mở; thêm `-p 8080:8080`):
-
-```powershell
-docker @run -p 8080:8080 go run ./cmd/symaishop serve
-```
-
-Kiểm tra: http://localhost:8080/healthz và http://localhost:8080/readyz (trả 200).
-Đăng nhập thử:
-
-```powershell
-Invoke-RestMethod -Method Post http://localhost:8080/v1/auth/login -ContentType 'application/json' -Body '{"username":"owner","password":"<mat-khau-cua-ban>"}'
-```
-
-Chạy test backend:
-
-```powershell
-docker @run -e TEST_DATABASE_URL=$env:DB go test -count=1 ./...
-```
-
-Hiện backend mới có nền tảng (auth, idempotency, health). Catalog, kho, POS (B-02 trở đi) đang làm, chưa có API nghiệp vụ.
-
-## 3. Frontend (thread giao diện phụ trách, thư mục `frontend\`)
-
-```powershell
-cd frontend
-npx pnpm install
+```bash
+cd frontend && npx pnpm install
 cd pos
-npx pnpm dev          # gọi backend thật; proxy /v1 -> http://localhost:8080
-npx pnpm dev:mock     # chạy với dữ liệu giả, không cần backend
+npx pnpm dev        # gọi backend thật, proxy /v1 -> http://localhost:8080
+npx pnpm dev:mock   # dữ liệu giả, không cần backend
 ```
 
-Mở URL Vite in ra (thường http://localhost:5173). Đăng nhập thật dùng tài khoản `owner` ở bước 2.
-Storefront (`frontend\storefront`) và admin còn đang xây dựng, chưa chạy được.
-
-## Dừng
-
-```powershell
-docker compose -f deploy/docker-compose.dev.yml down      # giữ dữ liệu
-docker compose -f deploy/docker-compose.dev.yml down -v   # xóa cả dữ liệu
-```
+Mở URL Vite in ra (thường http://localhost:5173). Storefront và admin chưa chạy được.

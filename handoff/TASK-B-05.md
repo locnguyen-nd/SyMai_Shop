@@ -1,5 +1,5 @@
 # TASK-B-05: POS checkout FEFO
-Status: TODO (chờ spec v0.2) | Owner: code | Sprint: W2 | Spec version: v0.1
+Status: PLANNED | Owner: code | Sprint: W1-W2 | Spec version: v0.3
 
 ## Mục tiêu
 Hiện thực `POST /v1/pos/orders` theo openapi.yaml: validate giá → trừ kho FEFO → ghi đơn/thanh toán/công nợ → outbox, trong 1 transaction.
@@ -25,3 +25,9 @@ Integration (Postgres 16 thật) cho AC1–AC7; benchmark AC8.
 ## Review
 ## Changelog trạng thái
 - 2026-12-06 plan → TODO
+
+## Ghi chú plan (2026-12-06, v0.3)
+- Dùng lại package inventory (B-04, khóa product_stock theo product_id tăng dần rồi stock_batches FEFO) và customer (B-06: CheckDebtLimit/AddDebt) và payment/vietqr khi có; nếu chưa merge thì viết interface mỏng, KHÔNG sửa các package đó ngoài việc thêm hàm xuất khẩu cần thiết (ghi trong Code notes).
+- Phạm vi loại trừ: tích điểm loyalty (B-14), voucher/flash sale (B-13), trả hàng (B-07). Chừa điểm móc (hook) sau COMPLETED để B-14 gắn.
+- Idempotency scope 'pos.order' gắn user_id vào request hash (finding review B-01 #4).
+- Migration dải 0130–0139 nếu cần.

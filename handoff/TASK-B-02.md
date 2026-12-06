@@ -1,5 +1,5 @@
 # TASK-B-02: Catalog API
-Status: PLANNED | Owner: code | Sprint: W1 | Spec version: v0.3
+Status: IN_TEST | Owner: test | Sprint: W1 | Spec version: v0.3
 
 ## Mục tiêu
 CRUD products + product_units + barcodes, brands, categories, presign R2 theo openapi.yaml (/products, /products/{id}, /products/{id}/images/presign, brands, categories nếu có trong spec; nếu thiếu endpoint brands/categories thì ghi Spec issue và làm tối thiểu GET/POST).
@@ -20,7 +20,18 @@ backend/internal/catalog/**, backend/queries (nếu dùng sqlc), thêm đăng k�
 Integration Postgres thật cho AC1–AC5, AC7; unit cho ký presign (AC6).
 
 ## Code notes
+Package `backend/internal/catalog` (pgx v5 thuần, SQL tham số hóa; không cần migration mới, schema 0001 đủ):
+- `model.go` (input + validate, 422 theo trường), `store.go` (Create/Update/List/Get, TX), `taxonomy.go` (brands/categories), `handler.go` (route + `Mount`), `slug.go`, `presign.go` (SigV4 query-presign tự cài, không thêm dependency).
+- Route: `catalog.Mount(v1, pool, tokens, catalog.R2FromEnv(os.Getenv))` thêm 1 dòng + import vào `platform/server/server.go`. Đọc: mọi role đã đăng nhập; ghi (POST/PUT products, presign, POST brands/categories): OWNER/MANAGER.
+- AC1: validate đúng 1 is_base, factor=1; product+units+barcodes trong 1 TX. AC2: pre-check `barcodes` rồi mới insert, 409 CONFLICT `meta.barcodes=[...]`; SKU trùng 409 `meta.field=sku`; fallback bắt 23505. AC3: PUT khóa `products` FOR UPDATE, đồng bộ unit theo `id` (hoặc theo tên nếu không có id); unit bị bỏ khỏi input sẽ bị xóa, nếu bị FK tham chiếu (order_items, ...) -> 409 và rollback toàn bộ. AC4: cursor = base64(id) sắp id giảm dần, `q` tách từ, `f_unaccent` + LIKE trên `search_text` (trgm) hoặc khớp barcode chính xác; units/barcodes nạp theo lô (2 query/trang, không N+1); Product không có giá nhập. AC6: `R2_ACCOUNT_ID|R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_BASE_URL` (dựng URL ảnh); thiếu -> 503 `SERVICE_UNAVAILABLE`; ký host + content-type, TTL 300s, key `p/{id}/{uuid}-{size}.webp`. AC7: Slugify bỏ dấu + hậu tố `-2`, `-3`; retry khi đụng unique do race.
+- Quyết định: lock order không áp dụng (không đụng stock_batches).
+### Spec issue (chuyển plan)
+1. openapi v0.3 thiếu `GET/POST /brands`, `GET/POST /categories` -> làm tối thiểu (list trả `{items}`, POST 201 trả object; brand trùng tên 409).
+2. `ProductInput` không có `is_active`/`is_web_visible` nên không thể ngừng bán SP; đã nhận thêm 2 field optional này (cần bump spec).
+3. `product_units` không có cột xóa mềm; hiện xóa cứng unit không bị tham chiếu, bị tham chiếu -> 409 (đúng AC3). Nếu muốn "ngừng bán" unit đã dùng, cần cột `is_active` (hoặc dùng `is_sellable`).
+4. Code lỗi `SERVICE_UNAVAILABLE` (503 presign) và `CONFLICT` cho SKU/barcode: openapi enum Problem.code chưa có `SERVICE_UNAVAILABLE`; presign response thêm `content_type`, `expires_in` (client phải gửi đúng header Content-Type khi PUT).
 ## Test report
 ## Review
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
+- 2026-12-06 code → IN_TEST (gofmt, go build, go vet sạch; go test ./internal/catalog PASS 12/12; golangci-lint và pnpm chưa chạy trong môi trường này)

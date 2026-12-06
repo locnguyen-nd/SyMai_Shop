@@ -1,0 +1,44 @@
+@import 'tailwindcss';
+
+/* Design token Sỹ Mai Shop (docs/05-ui/wireframes.md + design/project) */
+@theme {
+  --font-sans: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --color-brand-50: #fdf2f8;
+  --color-brand-100: #fce7f3;
+  --color-brand-300: #f9a8d4;
+  --color-brand-400: #f472b6;
+  --color-brand-600: #db2777;
+  --color-brand-700: #be185d;
+  --color-brand-800: #9d174d;
+  --color-mint-400: #34d399;
+  --color-mint-600: #059669;
+  --color-surface: #f7f4f6;
+  --color-line: #eadfe5;
+  --color-line-soft: #f1e8ed;
+  --color-ink: #1f1a24;
+  --color-ink-2: #3f3845;
+  --color-muted: #5f5866;
+  --radius-card: 12px;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-surface text-ink font-sans text-[15px] antialiased;
+  }
+  /* M-04: chữ ≥ 14px; input ≥ 16px để iOS không tự zoom */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-600;
+  }
+}
+
+@utility safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}

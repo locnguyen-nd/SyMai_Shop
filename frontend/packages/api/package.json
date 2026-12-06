@@ -1,0 +1,27 @@
+{
+  "name": "@symai/api",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./mock": "./src/mock/index.ts",
+    "./mock/browser": "./src/mock/browser.ts",
+    "./mock/node": "./src/mock/node.ts"
+  },
+  "scripts": {
+    "gen": "openapi-typescript ../../../docs/04-api/openapi.yaml -o src/schema.d.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "build": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "msw": "^3.0.9",
+    "openapi-fetch": "^0.17.0"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

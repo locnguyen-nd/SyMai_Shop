@@ -32,6 +32,7 @@ type LowStock struct {
 	Name             string `json:"name"`
 	AvailableBaseQty int64  `json:"available_base_qty"`
 	MinStock         int64  `json:"min_stock"`
+	OnOrderBaseQty   int64  `json:"on_order_base_qty"` // đang đặt NCC: Σ(base_qty − received) của đơn SENT/PARTIAL (BR-22)
 }
 
 // Alerts là kết quả GET /inventory/alerts.
@@ -86,7 +87,9 @@ func (s *Service) GetAlerts(ctx context.Context, role auth.Role) (*Alerts, error
 	out := &Alerts{LowStock: []LowStock{}, NearExpiry: []NearExpiryBatch{}}
 
 	rows, err := s.pool.Query(ctx,
-		`SELECT p.id, p.name, COALESCE(SUM(s.qty_on_hand - s.qty_reserved), 0)::bigint AS available, p.min_stock
+		`SELECT p.id, p.name, COALESCE(SUM(s.qty_on_hand - s.qty_reserved), 0)::bigint AS available, p.min_stock,
+		        COALESCE((SELECT SUM(i.base_qty - i.received_base_qty) FROM purchase_order_items i JOIN purchase_orders o ON o.id = i.po_id
+		                   WHERE i.product_id = p.id AND o.status IN ('SENT','PARTIAL')), 0)::bigint AS on_order
 		   FROM products p LEFT JOIN product_stock s ON s.product_id = p.id
 		  WHERE p.is_active
 		  GROUP BY p.id, p.name, p.min_stock
@@ -98,7 +101,7 @@ func (s *Service) GetAlerts(ctx context.Context, role auth.Role) (*Alerts, error
 	}
 	for rows.Next() {
 		var l LowStock
-		if err := rows.Scan(&l.ProductID, &l.Name, &l.AvailableBaseQty, &l.MinStock); err != nil {
+		if err := rows.Scan(&l.ProductID, &l.Name, &l.AvailableBaseQty, &l.MinStock, &l.OnOrderBaseQty); err != nil {
 			rows.Close()
 			return nil, err
 		}

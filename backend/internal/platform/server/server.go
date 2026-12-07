@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/symaishop/symaishop/internal/cash"
 	"github.com/symaishop/symaishop/internal/catalog"
 	"github.com/symaishop/symaishop/internal/customer"
 	"github.com/symaishop/symaishop/internal/inventory"
@@ -23,6 +24,7 @@ import (
 	"github.com/symaishop/symaishop/internal/platform/httpx"
 	"github.com/symaishop/symaishop/internal/platform/idempotency"
 	"github.com/symaishop/symaishop/internal/printing"
+	"github.com/symaishop/symaishop/internal/purchasing"
 	"github.com/symaishop/symaishop/internal/report"
 	"github.com/symaishop/symaishop/internal/shift"
 	"github.com/symaishop/symaishop/internal/store"
@@ -125,6 +127,8 @@ func New(d Deps) *chi.Mux {
 		shift.Mount(v1, shift.NewService(d.Pool), d.Tokens, d.Idempotency)
 		report.Mount(v1, report.NewService(d.Pool), d.Tokens)
 		supplier.Mount(v1, supplier.NewService(d.Pool), d.Tokens)
+		cash.Mount(v1, cash.NewService(d.Pool), d.Tokens, d.Idempotency)
+		purchasing.Mount(v1, purchasing.NewService(d.Pool), d.Tokens)
 		printing.Mount(v1, printing.NewService(d.Pool), d.Tokens)
 		store.Mount(v1, d.Store, d.Idempotency)
 		notify.Mount(v1, d.Notify, d.Tokens)

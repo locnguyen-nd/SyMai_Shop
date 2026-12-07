@@ -288,6 +288,9 @@ func (s *Service) CompleteReceipt(ctx context.Context, p auth.Principal, id int6
 		if _, err := tx.Exec(ctx, `UPDATE goods_receipts SET status='COMPLETED', completed_at=now() WHERE id=$1`, id); err != nil {
 			return err
 		}
+		if err := advancePurchaseOrder(ctx, tx, id); err != nil {
+			return err
+		}
 		out, err = loadReceipt(ctx, tx, id)
 		return err
 	})
@@ -345,4 +348,36 @@ func loadReceipt(ctx context.Context, q queryer, id int64) (*Receipt, error) {
 		r.Items = append(r.Items, it)
 	}
 	return &r, rows.Err()
+}
+
+// advancePurchaseOrder (B-27, BR-22): phiếu nhập gắn đơn đặt hàng (po_id) hoàn tất → cộng received_base_qty theo po_item_id,
+// đơn chuyển PARTIAL (còn thiếu) hoặc RECEIVED (đủ). Khóa đơn FOR UPDATE; phiếu không gắn đơn thì bỏ qua.
+func advancePurchaseOrder(ctx context.Context, tx pgx.Tx, receiptID int64) error {
+	var poID *int64
+	if err := tx.QueryRow(ctx, `SELECT po_id FROM goods_receipts WHERE id=$1`, receiptID).Scan(&poID); err != nil {
+		return err
+	}
+	if poID == nil {
+		return nil
+	}
+	var status string
+	if err := tx.QueryRow(ctx, `SELECT status::text FROM purchase_orders WHERE id=$1 FOR UPDATE`, *poID).Scan(&status); err != nil {
+		return err
+	}
+	if status != "SENT" && status != "PARTIAL" {
+		return nil
+	}
+	if _, err := tx.Exec(ctx,
+		`UPDATE purchase_order_items poi SET received_base_qty = poi.received_base_qty + g.q
+		   FROM (SELECT po_item_id, SUM(base_qty)::int AS q FROM goods_receipt_items
+		          WHERE receipt_id=$1 AND po_item_id IS NOT NULL GROUP BY po_item_id) g
+		  WHERE poi.id = g.po_item_id AND poi.po_id = $2`, receiptID, *poID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx,
+		`UPDATE purchase_orders o SET status = CASE
+		        WHEN (SELECT SUM(GREATEST(base_qty - received_base_qty, 0)) FROM purchase_order_items WHERE po_id=o.id) = 0 THEN 'RECEIVED'::po_status
+		        ELSE 'PARTIAL'::po_status END
+		  WHERE o.id=$1`, *poID)
+	return err
 }

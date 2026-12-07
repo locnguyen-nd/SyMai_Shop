@@ -38,3 +38,17 @@ Tích hợp với giao diện: frontend sẽ nối POS vào API thật; bàn gia
 - B-03/B-18/B-19 bị CHANGES_REQUESTED (major đã sửa trong lượt B-24). Đã commit B-24 + sửa. Đang chạy agent test lô B-03, B-18, B-19, B-20, B-24 (kèm bổ sung coverage inventory ≥ 80%, test race thu nợ vs đóng ca), rồi review lô cuối.
 - OpenAPI 0.5.1 (120 path) thêm việc backend, xếp sau B-17 theo thứ tự: GET/PATCH /settings + GET /settings/public (+ mã LOCKED 423 cho /auth/pin); /users (GET/POST, GET/PATCH /{id}, PUT password, POST pin/unlock; không hạ/khóa OWNER cuối cùng); /migrate/kiotviet/* (uploads, runs validate|dry_run|import, errors.csv, bảng migration_runs); GET /reports/stock-value; marketing PUT/DELETE /admin/banners|promotions|vouchers|posts/{id}, POST posts/{id}/publish, /admin/flash-sales (DELETE mềm khi đã có dùng).
 - Việc giao diện đang chờ backend: /settings và /users (màn Cài đặt, PIN) nên làm ngay sau lô test này.
+
+- 2026-12-07 (plan): spec v0.6 — schema.sql thêm product_labels/product_label_links (migration 0180_product_labels.sql), openapi 0.6.0 (126 path, validate OK) thêm tag labels: /admin/labels*, /admin/products/{id}/labels, /admin/label-icons; Product.labels[] + Product.flash; Product.tags deprecated; mã lỗi LABEL_CODE_EXISTS/LABEL_IN_USE/LABEL_SYSTEM/ICON_UNKNOWN/LIMIT_REACHED.
+
+## Chặn (07/12 sáng): Docker Desktop không khởi động
+Daemon không lên (thiếu pipe dockerDesktopLinuxEngine, WSL docker-desktop Stopped). Không chạy được Go/Postgres nên đình chỉ test. Cần người dùng mở Docker Desktop thủ công (hoặc `wsl --shutdown` rồi mở lại).
+Test đã viết nhưng CHƯA biên dịch/chạy: customer/shift_race_test.go, catalog/b03_extra_test.go, order/b20_invariant_test.go, customer/b24_test.go (TestB24NoCostLeak). Lệnh chạy: -run 'TestB20_RejectionLeavesNoTrace|TestPayDebtWaitsForShiftCloseLock|TestShiftCloseWaitsForInflightPayment|TestB03LongQueryFast|TestB24NoCostLeak' rồi test toàn repo một lần + coverage inventory ≥ 80%.
+
+## Việc thêm từ luồng giao diện (xếp ngay sau lô test)
+1. Kiểm /pos/lookup trả rỗng: lookup.go:114 trong file hiện tại không có byte 0x01 (đã kiểm), nghi FE đang chạy backend build cũ ở :8081; build lại và xác nhận "mej"/"sữa" trên DB thật.
+2. Thiếu GET /orders và GET /reports/sales (404): làm trước, FE đang chờ.
+3. VietQR trước khi có đơn: đề xuất sinh order code trước (cấp mã từ daily_counters khi mở giỏ/POST /pos/vietqr tạo `payment_ref` draft, đơn tạo sau nhận cùng mã qua trường `order_code`), webhook khớp theo mã. Cần quyết định ghi vào STATUS khi làm.
+4. PRICE_CHANGED/INSUFFICIENT_STOCK: trả meta mảng mọi dòng lỗi.
+5. Code chết order/service.go:510-513 (nhánh OWNER trong 403 BELOW_COST): bỏ.
+6. TASK-S-01 (product labels) sau spec v0.6.

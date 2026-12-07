@@ -29,3 +29,7 @@ Quy ước làm việc: tối đa 2 agent Sonnet 5.5 song song; mock MSW bám `d
 4. F-14a/b: in từ điện thoại (cấu hình máy in, Chia sẻ PDF/ảnh; BLE/RawBT sau flag).
 5. Storefront nối API thật (`PUBLIC_API_URL`), Turnstile, ảnh R2, `astro check`.
 6. e2e tổng 3 viewport 1 lần + review gộp (security: authz, PIN, idempotency); sau đó test thiết bị thật.
+
+- 2026-12-07 (plan): docs/04-api/openapi.yaml sửa trùng key components.schemas.User (gộp một schema), bản 0.5.2, validate OK (120 path); chạy lại `pnpm gen:api`.
+
+- 2026-12-07 (plan): spec v0.6 — schema.sql thêm product_labels/product_label_links (migration 0180_product_labels.sql), openapi 0.6.0 (126 path, validate OK) thêm tag labels: /admin/labels*, /admin/products/{id}/labels, /admin/label-icons; Product.labels[] + Product.flash; Product.tags deprecated; mã lỗi LABEL_CODE_EXISTS/LABEL_IN_USE/LABEL_SYSTEM/ICON_UNKNOWN/LIMIT_REACHED.

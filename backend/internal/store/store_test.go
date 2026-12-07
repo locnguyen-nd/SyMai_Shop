@@ -218,13 +218,12 @@ func TestCatalogAndProduct(t *testing.T) {
 func TestLabelsWhenTableExists(t *testing.T) {
 	e := newEnv(t)
 	p := e.seed("lab", 10)
-	e.exec(`CREATE TABLE product_labels (id SERIAL PRIMARY KEY, code TEXT, name TEXT, description TEXT, icon_key TEXT, color_key TEXT, sort_order INT, is_active BOOLEAN)`)
-	e.exec(`CREATE TABLE product_label_links (product_id BIGINT, label_id INT, PRIMARY KEY (product_id,label_id))`)
-	e.exec(`INSERT INTO product_labels (code,name,icon_key,color_key,sort_order,is_active) VALUES ('b','B','gift','amber',20,true),('a','A','gift','mint',10,true),('off','Off','x','mint',5,false)`)
+	e.exec(`DELETE FROM product_label_links; DELETE FROM product_labels`)
+	e.exec(`INSERT INTO product_labels (code,name,icon_key,color_key,sort_order,is_active) VALUES ('lbl_b','Bbb','gift','amber',20,true),('lbl_a','Aaa','gift','mint',10,true),('lbl_off','Off','x','mint',5,false)`)
 	e.exec(`INSERT INTO product_label_links SELECT $1, id FROM product_labels`, p.id)
 	_, m, _ := e.getJSON("/store/availability?slugs=lab")
 	ls := m["items"].([]any)[0].(map[string]any)["labels"].([]any)
-	if len(ls) != 2 || ls[0].(map[string]any)["code"] != "a" || ls[1].(map[string]any)["code"] != "b" {
+	if len(ls) != 2 || ls[0].(map[string]any)["code"] != "lbl_a" || ls[1].(map[string]any)["code"] != "lbl_b" {
 		t.Fatalf("labels order/active filter: %v", ls)
 	}
 }

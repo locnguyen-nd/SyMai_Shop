@@ -219,7 +219,7 @@ func TestHappyPath_MatchWarningsDraftOnly(t *testing.T) {
 	rid := int64(got["receipt_id"].(float64))
 	var st string
 	var total int64
-	e.app.Pool.QueryRow(context.Background(), `SELECT status::text, total_amount FROM goods_receipts WHERE id=$1`, rid).Scan(&st, &total)
+	_ = e.app.Pool.QueryRow(context.Background(), `SELECT status::text, total_amount FROM goods_receipts WHERE id=$1`, rid).Scan(&st, &total)
 	if st != "DRAFT" || total != 60*1_300_000+3*250_000 || e.n(`SELECT count(*) FROM goods_receipt_items WHERE receipt_id=$1`, rid) != 2 ||
 		e.n(`SELECT scan_id FROM goods_receipts WHERE id=$1`, rid) != sid {
 		t.Fatalf("receipt %s %d", st, total)
@@ -273,7 +273,7 @@ func TestSuggestFromLastReceipt(t *testing.T) {
 	e.lastReceipt(p, sup, p.box, 5, 900_000)
 	e.res = provider.ParsedReceipt{Lines: []provider.Line{{Name: "Sữa Meiji số 1 800g", Qty: 2, UnitCost: 0}}}
 	_, m := e.scan(fmt.Sprintf(`{"image_keys":["a.jpg"],"supplier_id":%d}`, sup))
-	e.svc.ProcessPending(context.Background())
+	_, _ = e.svc.ProcessPending(context.Background())
 	l := e.get(id(m))["lines"].([]any)[0].(map[string]any)
 	if int64(l["unit_id"].(float64)) != p.box || int64(l["unit_cost"].(float64)) != 900_000 || l["expiry_date"] == nil || !strings.Contains(fmt.Sprint(l["warnings"]), "EXPIRY_SUGGESTED") {
 		t.Fatalf("suggest %v", l)
@@ -287,7 +287,7 @@ func TestFailureModes(t *testing.T) {
 	// JSON hỏng → FAILED ngay, không retry
 	e.err = fmt.Errorf("%w: x", provider.ErrInvalidJSON)
 	_, m := e.scan(`{"image_keys":["a.jpg"]}`)
-	e.svc.ProcessPending(ctx)
+	_, _ = e.svc.ProcessPending(ctx)
 	if g := e.get(id(m)); g["status"] != "FAILED" || g["receipt_id"] != nil {
 		t.Fatalf("bad json %v", g)
 	}
@@ -296,7 +296,7 @@ func TestFailureModes(t *testing.T) {
 	_, m = e.scan(`{"image_keys":["b.jpg"]}`)
 	sid := id(m)
 	for i := 1; i <= 3; i++ {
-		e.svc.ProcessPending(ctx)
+		_, _ = e.svc.ProcessPending(ctx)
 		want := "PENDING"
 		if i == 3 {
 			want = "FAILED"
@@ -313,7 +313,7 @@ func TestFailureModes(t *testing.T) {
 	calls := e.calls
 	_, m = e.scan(`{"image_keys":["c.jpg"]}`)
 	for i := 0; i < 3; i++ {
-		e.svc.ProcessPending(ctx)
+		_, _ = e.svc.ProcessPending(ctx)
 	}
 	if g := e.get(id(m)); g["status"] != "FAILED" || e.calls != calls {
 		t.Fatalf("fetch fail %v calls %d/%d", g["status"], e.calls, calls)
@@ -323,14 +323,14 @@ func TestFailureModes(t *testing.T) {
 	e2.exec(`INSERT INTO settings (key,value) VALUES ('feature_flags','{"ocr_receipt":true}')`)
 	e2.svc.NewExtractor = provider.New
 	_, m = e2.scan(`{"image_keys":["a.jpg"]}`)
-	e2.svc.ProcessPending(ctx)
+	_, _ = e2.svc.ProcessPending(ctx)
 	if g := e2.get(id(m)); g["status"] != "FAILED" || !strings.Contains(fmt.Sprint(g["error"]), "ocr_api_key") {
 		t.Fatalf("no key %v", g)
 	}
 	// không có dòng nào đọc được
 	e.ffail, e.res = false, provider.ParsedReceipt{}
 	_, m = e.scan(`{"image_keys":["d.jpg"]}`)
-	e.svc.ProcessPending(ctx)
+	_, _ = e.svc.ProcessPending(ctx)
 	if g := e.get(id(m)); g["status"] != "DONE" || len(g["lines"].([]any)) != 0 {
 		t.Fatalf("empty %v", g)
 	}

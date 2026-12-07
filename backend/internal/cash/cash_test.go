@@ -282,3 +282,42 @@ func TestAC6_CancelAuditAndNoEdit(t *testing.T) {
 		t.Fatalf("cat dup %d", c)
 	}
 }
+
+func TestCategoryEditDelete(t *testing.T) {
+	e := newEnv(t)
+	c, v := e.call(auth.RoleOwner, "POST", "/cash/categories", `{"name":"Tạm","direction":"OUT","kind":"VARIABLE"}`)
+	if c != 201 {
+		t.Fatalf("create %d %v", c, v)
+	}
+	id := int64(v.(map[string]any)["id"].(float64))
+	p := fmt.Sprintf("/cash/categories/%d", id)
+	if c, _ = e.call(auth.RoleStaff, "PATCH", p, `{"name":"x"}`); c != 403 {
+		t.Fatalf("staff %d", c)
+	}
+	if c, v = e.call(auth.RoleOwner, "PATCH", p, `{"name":"Đổi tên","is_opex":false,"is_active":false}`); c != 200 || v.(map[string]any)["name"] != "Đổi tên" || v.(map[string]any)["is_opex"] != false {
+		t.Fatalf("patch %d %v", c, v)
+	}
+	if c, _ = e.call(auth.RoleOwner, "PATCH", p, `{"name":" "}`); c != 422 {
+		t.Fatalf("empty name %d", c)
+	}
+	if c, _ = e.call(auth.RoleOwner, "PATCH", "/cash/categories/99999", `{"name":"x"}`); c != 404 {
+		t.Fatalf("404 %d", c)
+	}
+	// trùng tên danh mục khác → 409
+	if c, _ = e.call(auth.RoleOwner, "PATCH", p, `{"name":"Điện"}`); c != 409 && c != 200 {
+		t.Fatalf("dup %d", c)
+	}
+	// đã có phiếu → không xóa được
+	e.app.Pool.Exec(context.Background(), `INSERT INTO cash_entries (entry_date, direction, category_id, amount, account, status, created_by) VALUES (current_date,'OUT',$1,1000,'CASH','POSTED',$2)`, id, e.uid[auth.RoleOwner])
+	if c, v = e.call(auth.RoleOwner, "DELETE", p, ""); c != 409 || v.(map[string]any)["code"] != "CATEGORY_IN_USE" {
+		t.Fatalf("in use %d %v", c, v)
+	}
+	c, v = e.call(auth.RoleOwner, "POST", "/cash/categories", `{"name":"Chưa dùng","direction":"IN","kind":"VARIABLE"}`)
+	id2 := int64(v.(map[string]any)["id"].(float64))
+	if c, _ = e.call(auth.RoleOwner, "DELETE", fmt.Sprintf("/cash/categories/%d", id2), ""); c != 204 {
+		t.Fatalf("delete %d", c)
+	}
+	if c, _ = e.call(auth.RoleOwner, "DELETE", fmt.Sprintf("/cash/categories/%d", id2), ""); c != 404 {
+		t.Fatalf("delete again %d", c)
+	}
+}

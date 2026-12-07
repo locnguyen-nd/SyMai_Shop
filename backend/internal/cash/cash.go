@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/symaishop/symaishop/internal/platform/auth"
@@ -46,6 +47,8 @@ func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.
 		g.Use(auth.Authenticate(tm), auth.RequireRole(auth.RoleOwner))
 		g.Get("/cash/categories", httpx.Handle(svc.hListCategories))
 		g.Post("/cash/categories", httpx.Handle(svc.hCreateCategory))
+		g.Patch("/cash/categories/{id}", httpx.Handle(svc.hPatchCategory))
+		g.Delete("/cash/categories/{id}", httpx.Handle(svc.hDeleteCategory))
 		g.Get("/cash/entries", httpx.Handle(svc.hListEntries))
 		g.With(idemPerUser(idem)).Post("/cash/entries", httpx.Handle(svc.hCreateEntry))
 		g.Post("/cash/entries/{id}/confirm", httpx.Handle(svc.hConfirm))
@@ -898,5 +901,68 @@ func (s *Service) hNetProfit(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// hPatchCategory sửa tên / is_opex / is_active của danh mục (direction và kind cố định vì phiếu cũ đã dùng).
+func (s *Service) hPatchCategory(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Name     *string `json:"name"`
+		IsOpex   *bool   `json:"is_opex"`
+		IsActive *bool   `json:"is_active"`
+	}
+	if err := httpx.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	if in.Name != nil {
+		n := strings.TrimSpace(*in.Name)
+		if n == "" || len(n) > 100 {
+			return bad("name", "required, max 100")
+		}
+		in.Name = &n
+	}
+	var c Category
+	err = s.pool.QueryRow(r.Context(), `UPDATE cash_categories SET name=COALESCE($2,name), is_opex=COALESCE($3,is_opex), is_active=COALESCE($4,is_active)
+		WHERE id=$1 RETURNING id, name, direction::text, kind, is_opex, is_active`, id, in.Name, in.IsOpex, in.IsActive).
+		Scan(&c.ID, &c.Name, &c.Direction, &c.Kind, &c.IsOpex, &c.IsActive)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpx.NotFound("category not found")
+	}
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" {
+		return httpx.Conflict(httpx.CodeConflict, "Danh mục đã tồn tại", "category name already exists")
+	}
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, c)
+	return nil
+}
+
+// hDeleteCategory xóa danh mục chưa được dùng; đã có phiếu/chi định kỳ → 409 (chuyển sang tắt is_active).
+func (s *Service) hDeleteCategory(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var used bool
+	if err := s.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM cash_entries WHERE category_id=$1) OR EXISTS(SELECT 1 FROM recurring_expenses WHERE category_id=$1)`, id).Scan(&used); err != nil {
+		return err
+	}
+	if used {
+		return httpx.Conflict("CATEGORY_IN_USE", "Danh mục đang được dùng", "đã có phiếu hoặc chi định kỳ; hãy tắt is_active thay vì xóa")
+	}
+	tag, err := s.pool.Exec(r.Context(), `DELETE FROM cash_categories WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return httpx.NotFound("category not found")
+	}
+	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

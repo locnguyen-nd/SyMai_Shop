@@ -69,6 +69,29 @@ test.describe('POS với API thật', () => {
     expect(await stockOf(page, 'MEJ-900')).toBe(before - 12)
   })
 
+  test('chuyển khoản: hiện VietQR thật → xác nhận tay → hoàn tất', async ({ page }) => {
+    await loginReal(page)
+    await scan(page, '8935001700035')
+    await page.getByRole('button', { name: /^TIỀN MẶT/ }).click()
+    const dialog = page.getByRole('dialog', { name: 'Thanh toán' })
+    await dialog.getByRole('tab', { name: /Chuyển khoản/ }).click()
+    await expect(dialog.getByRole('img', { name: 'Mã VietQR' })).toBeVisible()
+    await dialog.getByRole('button', { name: /Xác nhận tay/ }).click()
+    await expect(dialog.getByRole('status').first()).toContainText(/Đã thanh toán · SM\d{10}/)
+  })
+
+  test('ghi nợ khách có SĐT trong hạn mức', async ({ page }) => {
+    await loginReal(page)
+    await scan(page, '8935001700035')
+    await page.getByLabel(/^Khách \(F4\)/).fill('0901')
+    await page.getByRole('option', { name: /Chị Lan/ }).click()
+    await page.getByRole('button', { name: /^TIỀN MẶT/ }).click()
+    const dialog = page.getByRole('dialog', { name: 'Thanh toán' })
+    await dialog.getByRole('tab', { name: 'Ghi nợ' }).click()
+    await dialog.getByRole('button', { name: /Hoàn tất/ }).click()
+    await expect(dialog.getByRole('status').first()).toContainText('Đã thanh toán')
+  })
+
   test('tìm "mej" ra sản phẩm', async ({ page }) => {
     await loginReal(page)
     await scanBox(page).click()

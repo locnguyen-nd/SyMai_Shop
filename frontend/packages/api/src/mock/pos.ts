@@ -142,7 +142,7 @@ export const posHandlers = [
       if (it.unit_price != null && it.unit_price !== u.price) changes.push({ unit_id: it.unit_id, old_price: it.unit_price, new_price: u.price ?? 0 })
       rows.push({ p, u, qty: it.qty, discount: it.discount_amount ?? 0 })
     }
-    if (changes.length) return problem(409, 'PRICE_CHANGED', 'Giá đã thay đổi, vui lòng cập nhật giỏ hàng', { meta: { changes } })
+    if (changes.length) return problem(409, 'PRICE_CHANGED', 'Giá đã thay đổi, vui lòng cập nhật giỏ hàng', { meta: { unit_id: changes[0].unit_id, price: changes[0].new_price } })
 
     // 2. Tồn kho (gộp theo sản phẩm vì nhiều ĐVT cùng trừ 1 kho gốc)
     const needByProduct = new Map<number, number>()

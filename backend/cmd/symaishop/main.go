@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/symaishop/symaishop/internal/cash"
 	"github.com/symaishop/symaishop/internal/catalog"
 	"github.com/symaishop/symaishop/internal/notify"
 	"github.com/symaishop/symaishop/internal/order"
@@ -195,6 +196,10 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	go worker.RunReservationExpiry(ctx, order.NewService(pool), 5*time.Minute, time.Now,
 		func(err error) { log.Warn("reservation expiry failed", "err", err) },
 		func(n int) { log.Info("reservations expired", "orders", n) })
+
+	// B-25: chi định kỳ sinh phiếu lúc 06:00 (và sinh bù khi khởi động)
+	go cash.NewService(pool).RunDaily(ctx, time.Now, func(err error) { log.Warn("recurring expenses failed", "err", err) },
+		func(n int) { log.Info("recurring expenses posted", "entries", n) })
 
 	go outbox.New(pool, log, notifySvc.Notifiers()...).Run(ctx) // I-02: dispatcher outbox
 

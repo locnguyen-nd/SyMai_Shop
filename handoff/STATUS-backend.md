@@ -1,60 +1,40 @@
-# STATUS backend (cập nhật 2026-12-06, cuối ngày 1)
+# STATUS backend (cập nhật 2026-12-07, kết thúc lô 1)
 
-Môi trường: Go chạy trong Docker (`./scripts/dev.sh`, xem README-RUN.md), Postgres dev cổng 54329. Mọi agent dùng Sonnet 5.5. Giới hạn: tối đa 2 agent song song, test theo package, test toàn repo một lần cuối lô, review gộp, bỏ qua minor.
+Thread mới cần đọc: file này, `AGENTS.md`, `README-RUN.md`, phiếu `handoff/TASK-B-*.md` (mục Code notes/Review), `docs/08-plan/plan-3-weeks.md`, `docs/04-api/openapi.yaml` (0.5.1).
 
-## Đã xong (code + test + review APPROVED = DONE)
-B-01 nền tảng/auth/idempotency · B-02 catalog · B-04 kho (phiếu nhập lô/HSD, cảnh báo, điều chỉnh) · B-05 POS checkout FEFO (20 goroutine đạt) · B-06 khách + công nợ · B-08 VietQR + webhook SePay.
+## Quy tắc làm việc (người dùng yêu cầu)
+- Mọi agent dùng Sonnet 5.5 (`model: sonnet`), tối đa 2 agent code song song.
+- Agent chỉ đọc phiếu + đúng phần spec liên quan; test mỗi task chỉ chạy package đó; test toàn repo + coverage một lần cuối lô; review gộp theo lô, bỏ qua minor; không báo tiến độ trung gian.
+- Sau mỗi lô: cập nhật file này, commit (chỉ file backend/handoff của mình; frontend do thread giao diện).
+- Không làm việc không thể hoàn tác (deploy, migrate KiotViet thật, gửi ZNS thật) khi chưa có xác nhận.
 
-## Đang dở
-| Phiếu | Trạng thái | Việc kế |
-|---|---|---|
-| B-03 lookup không dấu | IN_REVIEW | review gộp đang chạy; AC5 p95 346ms trên máy dev, đo lại trên VPS |
-| B-18 OWNER/STAFF + PIN | IN_REVIEW | review gộp đang chạy |
-| B-19 chốt ca | IN_REVIEW | review gộp đang chạy |
-| B-20 chặn dưới giá vốn | IN_TEST | cần agent test (chỉ có test của agent code), rồi review |
-| B-24 lịch sử khách + xếp hạng bán chạy | IN_CODE (đang viết) | xong thì test + review |
+## Môi trường chạy
+- Máy Windows, không cài Go: Go 1.23 chạy trong Docker (`golang:1.23-alpine`). Postgres 16: `docker compose -f deploy/docker-compose.dev.yml up -d` (cổng 54329, user symai / symai_dev, db symaishop). Docker Desktop đôi khi tự tắt: mở lại `Docker Desktop.exe` rồi chờ `docker version` có Server.
+- Script Git Bash: `./scripts/dev.sh {db|migrate|seed|serve|health|test|down|all}` (API cổng 8080). Từ PowerShell dùng lệnh docker trực tiếp (Git Bash làm hỏng `-w /src`, dùng `MSYS_NO_PATHCONV=1`).
+- Test: `docker run --rm -v "D:/SyMaiShop/backend:/src" -v gomod:/go/pkg/mod -w /src -e TEST_DATABASE_URL="postgres://symai:symai_dev@host.docker.internal:54329/symaishop?sslmode=disable" golang:1.23-alpine go test -count=1 -timeout 60m -cover ./...` (`testutil.NewDB` nhân bản từ DB mẫu đã migrate, tên `tmpl_<hash migration>`).
+- Cổng 8080 trên máy đang bị chiếm; thread giao diện dùng backend ở :8081. Dependency pin để chạy Go 1.23 (chi 5.2.1, pgx 5.7.2, goose 3.24.1, jwt 5.2.2, x/crypto 0.35.0): không nâng bản đòi Go ≥ 1.24.
+- Migration đã có: 0001 (v0.2), 0002 (v0.3), 0130 approval_tokens, 0140–0141 roles/PIN/devices/settings, 0150 shift, 0160 below-cost, 0170 product_stats. Số kế tiếp: 0180+.
+- Tài khoản dev: user `owner` đã seed trên DB dev (mật khẩu không lưu; đặt lại bằng SQL bcrypt cost 12 hoặc xóa user rồi `SEED_OWNER_PASSWORD=... ./scripts/dev.sh seed`).
 
-Tất cả đã commit vào git cục bộ (nhánh main) trừ phần B-24 đang viết dở.
+## DONE (code + test + review APPROVED), toàn repo `go test ./...` PASS ngày 07/12
+B-01 nền tảng/auth/idempotency · B-02 catalog · B-03 /pos/lookup · B-04 kho · B-05 POS checkout FEFO · B-06 khách + công nợ · B-08 VietQR + webhook SePay · B-18 OWNER/STAFF + PIN + thiết bị · B-19 chốt ca · B-20 chặn dưới giá vốn · B-24 lịch sử khách + xếp hạng bán chạy.
+Coverage: catalog 83.6, customer 86.2, inventory 85.1, order 89.5, payment/bank 84.2, shift 77.5, platform/auth 73.4, platform/server 97.9.
 
-## Rủi ro
-- p95 `/pos/lookup` (mục tiêu 50ms) và `/pos/orders` (150ms) chưa đo được trên máy sạch; cần đo trên VPS với BENCH_STRICT=1. Nếu lookup vẫn chậm: lọc trigram `search_text % q` trước khi quét regex.
-- Coverage `inventory` 71,9% < 80% (DoD test): bổ sung test nhánh lỗi.
-- Test chậm khi nhiều agent chạy chung Postgres; đã đổi testutil sang tạo DB từ database mẫu đã migrate (hiệu quả đã thấy: test nhanh hơn rõ).
-- Webhook SePay: tên header HMAC là giả định, xác nhận trước khi bật production. Cần ngưỡng regex mã đơn thêm ranh giới sau 10 số.
-- Spec chưa đồng bộ với code (chuyển agent plan): brands/categories, `/inventory/adjustments/{id}/complete`, `/bank-transactions*`, `/settings`, `PATCH /customers/{id}`, mã lỗi INTERNAL_ERROR/METHOD_NOT_ALLOWED/SERVICE_UNAVAILABLE/LOCKED, AMOUNT_EXCEEDS_DEBT là 409, `/cash-entries` vs `/cash/entries`.
-- Còn trống cho B-07 (trả hàng): thứ tự khóa phải là product_stock → customers → batches. Token duyệt chưa gắn với đơn cụ thể.
-- File tạm `D:\tmp_b19.txt` ở gốc ổ D (agent tạo, không xóa được bằng công cụ): bạn xóa tay.
+## Lỗi/rủi ro đã biết
+- p95 chưa đo trên máy sạch: /pos/lookup (mục tiêu 50ms; dev 346ms trước khi tối ưu CTE), /pos/orders (150ms; dev 261–532ms lúc quá tải), /customers/lookup (50ms). Đo trên VPS 1 vCPU với `BENCH_STRICT=1` trước go-live.
+- Webhook SePay: header HMAC `X-Signature` là giả định, xác nhận định dạng thật trước khi bật production; regex mã đơn `SM\d{10}` cần ranh giới sau 10 số; `transferAmount` dạng "100000.00" bị 422.
+- Thiếu rate limit đăng nhập (429), `RealIP` tin X-Forwarded-For (chỉ an toàn sau Caddy/Cloudflare), idempotency middleware chưa gắn user (order dùng scope `pos.order:<user_id>`), token duyệt chưa gắn đơn cụ thể.
+- B-07 (trả hàng) phải khóa theo thứ tự product_stock → customers → batches.
+- Code chết order/service.go (~510): nhánh OWNER trong 403 BELOW_COST: bỏ.
+- Spec openapi chưa đồng bộ code (chuyển agent plan): brands/categories, `/inventory/adjustments/{id}/complete`, `/bank-transactions*`, `/cash-entries` vs `/cash/entries`, `PATCH /customers/{id}`, mã lỗi INTERNAL_ERROR/METHOD_NOT_ALLOWED/SERVICE_UNAVAILABLE/LOCKED, AMOUNT_EXCEEDS_DEBT là 409, `/auth/refresh` schema, `next_before_id` ở debt, history rút gọn, CustomerQuick thiếu total_spent/order_count.
+- File tạm `D:\tmp_b19.txt` ở gốc ổ D: xóa tay.
 
-## Kế hoạch ngày mai 07/12 (theo thứ tự ưu tiên, tối đa 2 agent code song song)
-1. Đóng lô hiện tại: ghi kết quả review B-03/B-18/B-19; agent test + review cho B-20 và B-24 (một lô).
-2. B-07 trả hàng/hủy đơn hoàn đúng lô (cần: B-05 xong, thứ tự khóa như trên, return_window_days từ settings).
-3. B-17 in hóa đơn ESC/POS + print_jobs + API `/print/*`, `/agent/print/*` (spec v0.4; enum printer_kind 4 giá trị).
-4. B-09/B-10 Store API + state machine đơn web, rồi I-02 outbox dispatcher (Zalo Bot/Web Push/SSE). Đây là đường găng cho đơn online.
-5. B-14 loyalty, B-15 kiểm kho mobile API, B-16 công nợ NCC, B-11 báo cáo lãi theo lô.
-6. Cuối ngày: test toàn repo một lần, bù test coverage inventory, cập nhật file này.
-Tích hợp với giao diện: frontend sẽ nối POS vào API thật; bàn giao danh sách endpoint tại README-RUN.md và các phiếu `handoff/TASK-B-*.md` (mục Code notes liệt kê endpoint).
-
-## Cập nhật 07/12 (sau reset hạn mức)
-- B-03/B-18/B-19 bị CHANGES_REQUESTED (major đã sửa trong lượt B-24). Đã commit B-24 + sửa. Đang chạy agent test lô B-03, B-18, B-19, B-20, B-24 (kèm bổ sung coverage inventory ≥ 80%, test race thu nợ vs đóng ca), rồi review lô cuối.
-- OpenAPI 0.5.1 (120 path) thêm việc backend, xếp sau B-17 theo thứ tự: GET/PATCH /settings + GET /settings/public (+ mã LOCKED 423 cho /auth/pin); /users (GET/POST, GET/PATCH /{id}, PUT password, POST pin/unlock; không hạ/khóa OWNER cuối cùng); /migrate/kiotviet/* (uploads, runs validate|dry_run|import, errors.csv, bảng migration_runs); GET /reports/stock-value; marketing PUT/DELETE /admin/banners|promotions|vouchers|posts/{id}, POST posts/{id}/publish, /admin/flash-sales (DELETE mềm khi đã có dùng).
-- Việc giao diện đang chờ backend: /settings và /users (màn Cài đặt, PIN) nên làm ngay sau lô test này.
-
-- 2026-12-07 (plan): spec v0.6 — schema.sql thêm product_labels/product_label_links (migration 0180_product_labels.sql), openapi 0.6.0 (126 path, validate OK) thêm tag labels: /admin/labels*, /admin/products/{id}/labels, /admin/label-icons; Product.labels[] + Product.flash; Product.tags deprecated; mã lỗi LABEL_CODE_EXISTS/LABEL_IN_USE/LABEL_SYSTEM/ICON_UNKNOWN/LIMIT_REACHED.
-
-## Chặn (07/12 sáng): Docker Desktop không khởi động
-Daemon không lên (thiếu pipe dockerDesktopLinuxEngine, WSL docker-desktop Stopped). Không chạy được Go/Postgres nên đình chỉ test. Cần người dùng mở Docker Desktop thủ công (hoặc `wsl --shutdown` rồi mở lại).
-Test đã viết nhưng CHƯA biên dịch/chạy: customer/shift_race_test.go, catalog/b03_extra_test.go, order/b20_invariant_test.go, customer/b24_test.go (TestB24NoCostLeak). Lệnh chạy: -run 'TestB20_RejectionLeavesNoTrace|TestPayDebtWaitsForShiftCloseLock|TestShiftCloseWaitsForInflightPayment|TestB03LongQueryFast|TestB24NoCostLeak' rồi test toàn repo một lần + coverage inventory ≥ 80%.
-
-## Việc thêm từ luồng giao diện (xếp ngay sau lô test)
-1. Kiểm /pos/lookup trả rỗng: lookup.go:114 trong file hiện tại không có byte 0x01 (đã kiểm), nghi FE đang chạy backend build cũ ở :8081; build lại và xác nhận "mej"/"sữa" trên DB thật.
-2. Thiếu GET /orders và GET /reports/sales (404): làm trước, FE đang chờ.
-3. VietQR trước khi có đơn: đề xuất sinh order code trước (cấp mã từ daily_counters khi mở giỏ/POST /pos/vietqr tạo `payment_ref` draft, đơn tạo sau nhận cùng mã qua trường `order_code`), webhook khớp theo mã. Cần quyết định ghi vào STATUS khi làm.
-4. PRICE_CHANGED/INSUFFICIENT_STOCK: trả meta mảng mọi dòng lỗi.
-5. Code chết order/service.go:510-513 (nhánh OWNER trong 403 BELOW_COST): bỏ.
-6. TASK-S-01 (product labels) sau spec v0.6.
-
-- 2026-12-07 (plan) QUYẾT ĐỊNH spec openapi 0.6.1 (schema.sql mục 17):
-  1. VietQR ref: `POST /pos/vietqr` bỏ trống `ref` → server cấp mã đơn BR-08 (bảng `order_refs`, hết hạn 30', trả `ref`+`expires_at`); đổi số tiền = gọi lại cùng ref; `POST /pos/orders` gửi `order_ref` → orders.code; ref sai/đã dùng/hết hạn/không phải của mình → 409 CONFLICT; CK về trước khi có đơn được tự khớp lúc checkout.
-  2. `PUT/GET /settings/{key}` nhận `{value: <JSON bất kỳ>}` (chuỗi, số, boolean, object) kiểm kiểu theo khóa; khóa ngân hàng dạng dotted: `bank.bin`, `bank.account_no`, `bank.account_name`; khóa lạ → 404, sai kiểu → 422.
-  3. `/auth/verify-pin` action thêm `BELOW_COST`, `RETURN_OVER_WINDOW` (kèm `reason` bắt buộc cho hai action này); trả `expires_at`, `approver`; token gắn đúng action; checkout nhận `approval_tokens[]` (mảng, `approval_token` đơn deprecated). Bảng `approval_tokens` cần migration mới thêm: action BELOW_COST/RETURN_OVER_WINDOW, cột `requested_by`, `reason` (0130 hiện chưa có).
-  4. PRICE_CHANGED / INSUFFICIENT_STOCK / OUT_OF_STOCK / APPROVAL_REQUIRED(BELOW_COST): `meta.lines[]` = ProblemLine của MỌI dòng lỗi {line_index, unit_id, reason, requested_qty, available_qty, client_price, server_price, below_cost}; không bao giờ trả giá vốn; `meta.shortages` bỏ (deprecated 1 phiên bản).
+## Việc kế tiếp (theo thứ tự ưu tiên)
+1. **Thread giao diện đang chờ:** `GET /orders`, `GET /reports/sales` (đang 404); `GET/PATCH /settings` + `/settings/public`, `/users` (GET/POST, GET/PATCH /{id}, PUT password, POST pin/unlock; không hạ/khóa OWNER cuối cùng), mã LOCKED 423 cho /auth/pin.
+2. VietQR trước khi có đơn: mã tham chiếu cấp trước (đề xuất sinh order code từ daily_counters khi POS gọi /pos/vietqr, đơn tạo sau nhận cùng mã qua `order_code`); webhook khớp theo mã. Ghi quyết định vào file này.
+3. PRICE_CHANGED/INSUFFICIENT_STOCK: meta trả mảng mọi dòng lỗi (hiện 1 dòng). Xác nhận /pos/lookup sau khi FE build lại backend (file hiện không có byte lỗi 0x01).
+4. B-07 trả hàng/hủy đơn hoàn đúng lô (return_window_days từ settings).
+5. B-17 in hóa đơn ESC/POS + print_jobs + `/print/*`, `/agent/print/*`, `/orders/{id}/receipt` (spec v0.4; enum printer_kind NETWORK_AGENT, BLUETOOTH_WEB, BLUETOOTH_RAWBT, BROWSER).
+6. B-09/B-10 Store API + state machine đơn web; I-02 outbox dispatcher (Zalo Bot/Web Push/SSE): đường găng cho đơn online.
+7. B-14 loyalty, B-15 kiểm kho mobile, B-16 công nợ NCC, B-11 báo cáo lãi theo lô; `/migrate/kiotviet/*` + migration_runs; GET /reports/stock-value; marketing PUT/DELETE `/admin/*`, flash-sales; TASK-S-01 sau spec v0.6.
+8. Chưa có phiếu cho: B-07, B-09, B-10, B-14..B-17, I-02, /settings, /users, orders list. Viết phiếu `handoff/TASK-*.md` (theo mẫu TASK-B-0x) trước khi giao code.

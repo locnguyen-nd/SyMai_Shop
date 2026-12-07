@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Sỹ Mai Shop API
-  version: 0.6.8
+  version: 0.6.9
   description: |
     Spec v0.2 (2026-12-06) — agent plan. v0.2: thêm Marketing & nội dung (home, khuyến mãi, voucher, blog, trang tĩnh). v0.3: tích điểm/hạng, kiểm kê mobile theo lô, công nợ NCC, báo cáo lãi gộp theo lô.
     Quy ước:
@@ -816,7 +816,8 @@ paths:
                 supplier_id: { type: integer }
       responses:
         '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/ReceiptScan' } } } }
-        '429': { $ref: '#/components/responses/Problem' }
+        '404': { description: Cờ ocr_receipt đang tắt }
+        '429': { description: 'OCR_DAILY_LIMIT: hết hạn mức ảnh/ngày (meta.used, meta.limit)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /inventory/receipt-scans/{id}:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     get:
@@ -849,14 +850,33 @@ paths:
     get:
       tags: [cash]
       responses:
-        '200': { description: OK }
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/CashCategory' } } } } }
     post:
       tags: [cash]
       description: OWNER.
       requestBody:
         content: { application/json: { schema: { type: object, required: [name, direction, kind], properties: { name: { type: string }, direction: { type: string, enum: [IN, OUT] }, kind: { type: string, enum: [RECURRING, VARIABLE] }, is_opex: { type: boolean } } } } }
       responses:
-        '201': { description: Created }
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/CashCategory' } } } }
+        '409': { $ref: '#/components/responses/Problem' }
+  /cash/categories/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    patch:
+      tags: [cash]
+      description: OWNER. Sửa tên / is_opex / is_active (direction và kind cố định). Trùng tên → 409.
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { name: { type: string }, is_opex: { type: boolean }, is_active: { type: boolean } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CashCategory' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [cash]
+      description: OWNER. Chỉ xóa được danh mục chưa có phiếu/chi định kỳ; đã dùng → 409 `CATEGORY_IN_USE` (hãy tắt is_active).
+      responses:
+        '204': { description: Deleted }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
   /cash/entries:
     get:
       tags: [cash]
@@ -899,14 +919,14 @@ paths:
     get:
       tags: [cash]
       responses:
-        '200': { description: OK }
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/RecurringExpense' } } } } }
     post:
       tags: [cash]
       description: Tạo chi định kỳ; job hằng ngày 06:00 sinh phiếu tới hạn (idempotent theo recurring_id + ngày).
       requestBody:
         content: { application/json: { schema: { $ref: '#/components/schemas/RecurringExpenseInput' } } }
       responses:
-        '201': { description: Created }
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/RecurringExpense' } } } }
   /cash/recurring/{id}:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     patch:
@@ -914,7 +934,7 @@ paths:
       requestBody:
         content: { application/json: { schema: { $ref: '#/components/schemas/RecurringExpenseInput' } } }
       responses:
-        '200': { description: OK }
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/RecurringExpense' } } } }
   /reports/cashbook:
     get:
       tags: [reports, cash]
@@ -927,7 +947,7 @@ paths:
         - { name: to, in: query, required: true, schema: { type: string, format: date } }
         - { name: account, in: query, schema: { type: string, enum: [CASH, BANK] } }
       responses:
-        '200': { description: OK }
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CashbookReport' } } } }
   /reports/net-profit:
     get:
       tags: [reports, cash]
@@ -938,25 +958,26 @@ paths:
         - { name: from_month, in: query, schema: { type: string, format: date } }
         - { name: to_month, in: query, schema: { type: string, format: date } }
       responses:
-        '200': { description: OK }
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/NetProfitMonth' } } } } }
   /purchase-orders:
     get:
       tags: [purchasing]
       parameters: [ { name: status, in: query, schema: { type: string, enum: [DRAFT, SENT, PARTIAL, RECEIVED, CANCELLED] } } ]
       responses:
-        '200': { description: OK }
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/PurchaseOrder' } } } } }
     post:
       tags: [purchasing]
+      description: OWNER. Tạo đơn DRAFT.
       requestBody:
         content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseOrderInput' } } }
       responses:
-        '201': { description: Created }
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseOrder' } } } }
   /purchase-orders/from-low-stock:
     post:
       tags: [purchasing]
       description: |
         O-15. Từ danh sách sắp hết: nhóm theo NCC gần nhất, gợi ý SL = tốc độ bán 30 ngày × cover_days − tồn − đang đặt (BR-22).
-        Trả nhiều PO DRAFT (mỗi NCC một đơn) để xem trước.
+        Tạo ngay các PO DRAFT (mỗi NCC một đơn); sản phẩm chưa có NCC nằm ở `unassigned`.
       requestBody:
         content:
           application/json:
@@ -966,26 +987,36 @@ paths:
                 product_ids: { type: array, items: { type: integer }, description: Bỏ trống = toàn bộ SP dưới tồn tối thiểu }
                 cover_days: { type: integer, default: 14 }
       responses:
-        '201': { description: Created }
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orders: { type: array, items: { $ref: '#/components/schemas/PurchaseOrder' } }
+                  unassigned: { type: array, items: { type: object, properties: { product_id: { type: integer }, name: { type: string }, suggested_qty: { type: integer } } } }
   /purchase-orders/{id}:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     get:
       tags: [purchasing]
       responses:
-        '200': { description: OK }
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseOrder' } } } }
     patch:
       tags: [purchasing]
+      description: OWNER. Chỉ sửa được đơn DRAFT.
       requestBody:
         content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseOrderInput' } } }
       responses:
-        '200': { description: OK }
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseOrder' } } } }
+        '409': { $ref: '#/components/responses/Problem' }
   /purchase-orders/{id}/send:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     post:
       tags: [purchasing]
-      description: Chuyển DRAFT → SENT, trả văn bản sẵn sàng dán Zalo và link PDF.
+      description: Chuyển DRAFT → SENT, trả văn bản sẵn sàng dán Zalo; `pdf_url` hiện luôn null (chưa có PDF).
       responses:
-        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { text: { type: string }, pdf_url: { type: string } } } } } }
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { status: { type: string }, text: { type: string }, pdf_url: { type: [string, 'null'] }, order: { $ref: '#/components/schemas/PurchaseOrder' } } } } } }
   /purchase-orders/{id}/receive:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     post:
@@ -1003,7 +1034,7 @@ paths:
       tags: [purchasing]
       description: OWNER. Hủy đơn DRAFT/SENT/PARTIAL khi chưa có phiếu nhập COMPLETED (409 nếu đã nhận); phiếu nhập nháp gắn đơn bị hủy theo.
       responses:
-        '200': { description: OK }
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseOrder' } } } }
         '409': { $ref: '#/components/responses/Problem' }
   /settings:
     get:
@@ -1651,6 +1682,7 @@ paths:
                 type: object
                 properties:
                   discount: { type: integer }
+                  free_shipping: { type: boolean, deprecated: true, description: 'Không dùng: shop không tính phí ship (BR-25). Backend không trả trường này; sẽ xóa ở bản sau.' }
         '422': { description: 'VOUCHER_INVALID | VOUCHER_EXPIRED | VOUCHER_MIN_ORDER | VOUCHER_USED_UP | VOUCHER_PHONE_LIMIT' }
   /store/posts:
     get:
@@ -2240,7 +2272,13 @@ components:
       properties:
         id: { type: integer }
         status: { type: string, enum: [PENDING, PROCESSING, DONE, FAILED] }
-        receipt_id: { type: [integer, 'null'], description: Phiếu nhập DRAFT đã tạo }
+        supplier_id: { type: [integer, 'null'], description: Chọn tay hoặc đoán từ tên NCC trên phiếu }
+        receipt_id: { type: [integer, 'null'], description: Phiếu nhập DRAFT đã tạo (không bao giờ COMPLETED) }
+        provider: { type: [string, 'null'] }
+        model: { type: [string, 'null'] }
+        error: { type: [string, 'null'] }
+        image_count: { type: integer }
+        created_at: { type: string, format: date-time }
         lines:
           type: array
           items:
@@ -2248,11 +2286,18 @@ components:
             properties:
               line_no: { type: integer }
               raw_name: { type: string }
+              barcode: { type: [string, 'null'] }
               qty: { type: number }
+              unit_text: { type: [string, 'null'] }
               unit_cost: { type: integer }
+              batch_code: { type: [string, 'null'] }
+              expiry_date: { type: [string, 'null'], format: date }
               product_id: { type: [integer, 'null'] }
+              product_name: { type: [string, 'null'] }
+              unit_id: { type: [integer, 'null'] }
               match_score: { type: number }
               status: { type: string, enum: [MATCHED, UNMATCHED, CONFIRMED, SKIPPED] }
+              warnings: { type: array, items: { type: string, enum: [PRICE_VARIANCE, QTY_ABNORMAL, QTY_FRACTION, EXPIRY_SUGGESTED] } }
     CashEntryInput:
       type: object
       required: [direction, category_id, amount, account]
@@ -2285,6 +2330,81 @@ components:
         weekday: { type: integer, minimum: 0, maximum: 6 }
         auto_post: { type: boolean }
         is_active: { type: boolean }
+    CashCategory:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        direction: { type: string, enum: [IN, OUT] }
+        kind: { type: string, enum: [RECURRING, VARIABLE] }
+        is_opex: { type: boolean }
+        is_active: { type: boolean }
+    RecurringExpense:
+      allOf:
+        - { $ref: '#/components/schemas/RecurringExpenseInput' }
+        - type: object
+          properties:
+            id: { type: integer }
+            next_run_date: { type: string, format: date }
+            day_of_month: { type: [integer, 'null'] }
+            weekday: { type: [integer, 'null'] }
+    CashbookReport:
+      type: object
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        accounts:
+          type: array
+          items:
+            type: object
+            properties:
+              account: { type: string, enum: [CASH, BANK] }
+              opening: { type: integer }
+              total_in: { type: integer }
+              total_out: { type: integer }
+              closing: { type: integer }
+        by_source:
+          type: array
+          items:
+            type: object
+            properties:
+              source: { type: string, enum: [SALE, DEBT_PAYMENT, SUPPLIER_PAYMENT, CASH_ENTRY] }
+              total_in: { type: integer }
+              total_out: { type: integer }
+    NetProfitMonth:
+      type: object
+      properties:
+        month: { type: string, format: date }
+        gross_profit: { type: integer }
+        other_income: { type: integer }
+        opex: { type: integer }
+        net_profit: { type: integer }
+    PurchaseOrder:
+      type: object
+      properties:
+        id: { type: integer }
+        code: { type: string }
+        supplier_id: { type: integer }
+        supplier_name: { type: string }
+        status: { type: string, enum: [DRAFT, SENT, PARTIAL, RECEIVED, CANCELLED] }
+        expected_date: { type: [string, 'null'], format: date }
+        note: { type: [string, 'null'] }
+        sent_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              product_id: { type: integer }
+              product_name: { type: string }
+              unit_id: { type: integer }
+              unit_name: { type: string }
+              qty: { type: integer }
+              base_qty: { type: integer }
+              est_unit_cost: { type: [integer, 'null'], description: OWNER mới thấy }
+              received_base_qty: { type: integer }
     PurchaseOrderInput:
       type: object
       properties:

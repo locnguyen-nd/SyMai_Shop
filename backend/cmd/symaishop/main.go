@@ -23,6 +23,7 @@ import (
 	"github.com/symaishop/symaishop/internal/platform/idempotency"
 	"github.com/symaishop/symaishop/internal/platform/logger"
 	"github.com/symaishop/symaishop/internal/platform/server"
+	"github.com/symaishop/symaishop/internal/printing"
 )
 
 func main() {
@@ -161,6 +162,8 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 			}
 		}
 	}()
+
+	go printing.NewService(pool).RunReaper(ctx, 10*time.Second, func(err error) { log.Warn("print reaper failed", "err", err) })
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr, Handler: handler,

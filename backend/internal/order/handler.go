@@ -20,6 +20,14 @@ type Handler struct{ Svc *Service }
 func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.Store) {
 	h := &Handler{Svc: svc}
 	r.Group(func(g chi.Router) {
+		g.Use(auth.Authenticate(tm), auth.RequireRole(auth.RoleOwner, auth.RoleStaff), scopedIdempotency(idem, "order.return"))
+		g.Post("/orders/{id}/returns", httpx.Handle(h.CreateReturn))
+	})
+	r.Group(func(g chi.Router) {
+		g.Use(auth.Authenticate(tm), auth.RequireRole(auth.RoleOwner, auth.RoleStaff))
+		g.Get("/orders/{id}/returns", httpx.Handle(h.ListReturns))
+	})
+	r.Group(func(g chi.Router) {
 		g.Use(auth.Authenticate(tm), auth.RequireRole(auth.RoleOwner, auth.RoleStaff), perUserIdempotency(idem))
 		g.Post("/pos/orders", httpx.Handle(h.Create))
 	})
@@ -31,10 +39,14 @@ func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.
 }
 
 func perUserIdempotency(idem *idempotency.Store) func(http.Handler) http.Handler {
+	return scopedIdempotency(idem, "pos.order")
+}
+
+func scopedIdempotency(idem *idempotency.Store, scope string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			p, _ := auth.FromContext(r.Context())
-			idem.Middleware(fmt.Sprintf("pos.order:%d", p.UserID))(next).ServeHTTP(w, r)
+			idem.Middleware(fmt.Sprintf("%s:%d", scope, p.UserID))(next).ServeHTTP(w, r)
 		})
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
 	"github.com/symaishop/symaishop/internal/platform/idempotency"
+	"github.com/symaishop/symaishop/internal/printing"
 	"github.com/symaishop/symaishop/internal/report"
 	"github.com/symaishop/symaishop/internal/shift"
 	"github.com/symaishop/symaishop/internal/supplier"
@@ -108,6 +109,7 @@ func New(d Deps) *chi.Mux {
 		shift.Mount(v1, shift.NewService(d.Pool), d.Tokens, d.Idempotency)
 		report.Mount(v1, report.NewService(d.Pool), d.Tokens)
 		supplier.Mount(v1, supplier.NewService(d.Pool), d.Tokens)
+		printing.Mount(v1, printing.NewService(d.Pool), d.Tokens)
 	})
 	return r
 }

@@ -370,6 +370,32 @@ func CheckDebtLimit(ctx context.Context, tx pgx.Tx, customerID, add int64) error
 	return nil
 }
 
+// LockCustomer khóa hàng customers FOR UPDATE (giữ đến hết TX); ErrCustomerNotFound nếu không có.
+func LockCustomer(ctx context.Context, tx pgx.Tx, id int64) error {
+	_, _, _, err := lockCustomer(ctx, tx, id)
+	return err
+}
+
+// ReduceDebtForReturn ghi ledger RETURN (-amount) giảm nợ khách khi trả hàng orderID (B-07); gọi sau LockCustomer.
+func ReduceDebtForReturn(ctx context.Context, tx pgx.Tx, customerID, orderID, amount, createdBy int64, note string) (int64, error) {
+	if amount <= 0 {
+		return 0, fmt.Errorf("customer: ReduceDebtForReturn amount must be > 0, got %d", amount)
+	}
+	var by *int64
+	if createdBy > 0 {
+		by = &createdBy
+	}
+	var n *string
+	if note != "" {
+		n = &note
+	}
+	var id int64
+	err := tx.QueryRow(ctx,
+		`INSERT INTO customer_debt_ledger (customer_id, type, amount, order_id, note, created_by)
+		 VALUES ($1,'RETURN',$2,$3,$4,$5) RETURNING id`, customerID, -amount, orderID, n, by).Scan(&id)
+	return id, err
+}
+
 // AddDebt ghi ledger SALE_ON_CREDIT (+amount) cho đơn orderID; gọi sau CheckDebtLimit trong cùng TX.
 // createdBy = 0 nghĩa là không có người dùng (NULL). Trả id dòng ledger.
 func AddDebt(ctx context.Context, tx pgx.Tx, customerID, orderID, amount, createdBy int64, note string) (int64, error) {

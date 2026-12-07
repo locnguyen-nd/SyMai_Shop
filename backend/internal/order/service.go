@@ -60,6 +60,8 @@ type Service struct {
 	now  func() time.Time
 	// AfterComplete được gọi theo thứ tự đăng ký sau khi mọi bản ghi của đơn đã ghi.
 	AfterComplete []Hook
+	// AfterReturn chạy trong TX trả hàng (thu hồi điểm B-14); hiện rỗng.
+	AfterReturn []ReturnHook
 }
 
 // NewService tạo Service.

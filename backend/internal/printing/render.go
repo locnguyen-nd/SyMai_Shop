@@ -1,0 +1,587 @@
+// Package printing: render hóa đơn (ESC/POS raster, PNG, PDF, HTML), hàng đợi print_jobs và API in (B-17).
+package printing
+
+import (
+	"bytes"
+	"compress/zlib"
+	_ "embed" // nhúng font
+	"encoding/base64"
+	"fmt"
+	"html"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/skip2/go-qrcode"
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/math/fixed"
+)
+
+//go:embed fonts/Roboto-Regular.ttf
+var fontRegularTTF []byte
+
+//go:embed fonts/Roboto-Bold.ttf
+var fontBoldTTF []byte
+
+// Số chấm ngang theo khổ giấy ở 203 dpi.
+const (
+	dotsK80 = 576
+	dotsK58 = 384
+)
+
+// DotsFor trả số chấm ngang theo khổ giấy (mm); 0 nếu khổ không hợp lệ.
+func DotsFor(paperMM int) int {
+	switch paperMM {
+	case 80:
+		return dotsK80
+	case 58:
+		return dotsK58
+	}
+	return 0
+}
+
+// vnZone: Việt Nam không có DST nên dùng múi cố định (không phụ thuộc tzdata của image tối giản).
+var vnZone = time.FixedZone("Asia/Ho_Chi_Minh", 7*3600)
+
+// Shop là thông tin cửa hàng lấy từ settings (không hard-code).
+type Shop struct {
+	Name, Address, Phone, ZaloURL, MessengerURL string
+}
+
+// ReceiptLine là một dòng hàng.
+type ReceiptLine struct {
+	Name      string
+	UnitName  string
+	Qty       int
+	UnitPrice int64
+	Discount  int64
+	LineTotal int64
+}
+
+// ReceiptPayment là một dòng thanh toán.
+type ReceiptPayment struct {
+	Method       string
+	Amount       int64
+	CashReceived *int64
+	Change       *int64
+}
+
+// ReceiptData là dữ liệu đã nạp để render (thuần, dễ golden-test).
+type ReceiptData struct {
+	Code           string
+	CreatedAt      time.Time
+	Cashier        string
+	CustomerName   string
+	CustomerPhone  string
+	ShippingAddr   string
+	Note           string
+	Lines          []ReceiptLine
+	Subtotal       int64
+	Discount       int64
+	ShippingFee    int64
+	Total          int64
+	Paid           int64
+	Payments       []ReceiptPayment
+	PointsRedeemed int
+	PointsEarned   int
+	PointsBalance  int
+	HasCustomer    bool
+	TierName       string
+}
+
+var (
+	fontsOnce sync.Once
+	fontReg   *opentype.Font
+	fontBold  *opentype.Font
+	fontErr   error
+)
+
+func loadFonts() error {
+	fontsOnce.Do(func() {
+		fontReg, fontErr = opentype.Parse(fontRegularTTF)
+		if fontErr != nil {
+			return
+		}
+		fontBold, fontErr = opentype.Parse(fontBoldTTF)
+	})
+	return fontErr
+}
+
+func newFace(f *opentype.Font, px float64) (font.Face, error) {
+	return opentype.NewFace(f, &opentype.FaceOptions{Size: px, DPI: 72, Hinting: font.HintingFull})
+}
+
+type faces struct{ small, body, bold, title, big font.Face }
+
+func makeFaces(width int) (*faces, error) {
+	if err := loadFonts(); err != nil {
+		return nil, err
+	}
+	body, title, big, small := 22.0, 30.0, 34.0, 19.0
+	if width <= dotsK58 {
+		body, title, big, small = 20.0, 26.0, 28.0, 17.0
+	}
+	var fs faces
+	var err error
+	mk := func(f *opentype.Font, px float64) font.Face {
+		if err != nil {
+			return nil
+		}
+		var fc font.Face
+		fc, err = newFace(f, px)
+		return fc
+	}
+	fs.small, fs.body = mk(fontReg, small), mk(fontReg, body)
+	fs.bold, fs.title, fs.big = mk(fontBold, body), mk(fontBold, title), mk(fontBold, big)
+	return &fs, err
+}
+
+// block là một khối bố cục có chiều cao xác định trước.
+type block struct {
+	h    int
+	draw func(img *image.Gray, y int)
+}
+
+type layout struct {
+	w      int
+	blocks []block
+}
+
+func lineH(f font.Face) int { return f.Metrics().Height.Ceil() + 3 }
+
+func textW(f font.Face, s string) int { return font.MeasureString(f, s).Ceil() }
+
+func drawText(img *image.Gray, f font.Face, s string, x, top int) {
+	d := font.Drawer{Dst: img, Src: image.Black, Face: f, Dot: fixed.P(x, top+f.Metrics().Ascent.Ceil()+1)}
+	d.DrawString(s)
+}
+
+// wrap ngắt dòng theo từ, từ quá dài thì cắt theo rune.
+func wrap(f font.Face, s string, maxW int) []string {
+	var out []string
+	for _, para := range strings.Split(s, "\n") {
+		words := strings.Fields(para)
+		if len(words) == 0 {
+			out = append(out, "")
+			continue
+		}
+		cur := ""
+		flush := func() {
+			if cur != "" {
+				out = append(out, cur)
+				cur = ""
+			}
+		}
+		for _, w := range words {
+			for textW(f, w) > maxW { // từ dài hơn cả dòng
+				flush()
+				cut := 0
+				for i, r := range w {
+					if textW(f, w[:i+utf8.RuneLen(r)]) > maxW {
+						break
+					}
+					cut = i + utf8.RuneLen(r)
+				}
+				if cut == 0 {
+					cut = utf8.RuneLen([]rune(w)[0])
+				}
+				out = append(out, w[:cut])
+				w = w[cut:]
+			}
+			switch {
+			case cur == "":
+				cur = w
+			case textW(f, cur+" "+w) <= maxW:
+				cur += " " + w
+			default:
+				flush()
+				cur = w
+			}
+		}
+		flush()
+	}
+	return out
+}
+
+func (l *layout) add(h int, d func(img *image.Gray, y int)) { l.blocks = append(l.blocks, block{h, d}) }
+
+func (l *layout) space(h int) { l.add(h, func(*image.Gray, int) {}) }
+
+func (l *layout) center(f font.Face, s string) {
+	for _, ln := range wrap(f, s, l.w-8) {
+		ln := ln
+		l.add(lineH(f), func(img *image.Gray, y int) { drawText(img, f, ln, (l.w-textW(f, ln))/2, y) })
+	}
+}
+
+func (l *layout) left(f font.Face, s string) {
+	for _, ln := range wrap(f, s, l.w) {
+		ln := ln
+		l.add(lineH(f), func(img *image.Gray, y int) { drawText(img, f, ln, 0, y) })
+	}
+}
+
+// row: trái (tự xuống dòng) + phải (căn phải, ở dòng đầu).
+func (l *layout) row(fl, fr font.Face, left, right string) {
+	rw := textW(fr, right)
+	avail := l.w - rw - 12
+	if avail < l.w/3 {
+		avail = l.w / 3
+	}
+	lines := wrap(fl, left, avail)
+	if len(lines) == 0 {
+		lines = []string{""}
+	}
+	for i, ln := range lines {
+		i, ln := i, ln
+		l.add(max(lineH(fl), lineH(fr)), func(img *image.Gray, y int) {
+			drawText(img, fl, ln, 0, y)
+			if i == 0 {
+				drawText(img, fr, right, l.w-rw, y)
+			}
+		})
+	}
+}
+
+func (l *layout) sep() {
+	l.add(10, func(img *image.Gray, y int) {
+		for x := 0; x < l.w; x += 8 {
+			for dx := 0; dx < 5 && x+dx < l.w; dx++ {
+				img.SetGray(x+dx, y+5, color.Gray{0})
+			}
+		}
+	})
+}
+
+// qrs vẽ các mã QR cạnh nhau, mỗi mã có nhãn bên dưới.
+func (l *layout) qrs(f font.Face, items []qrItem) {
+	if len(items) == 0 {
+		return
+	}
+	size := l.w/len(items) - 24
+	if size > 190 {
+		size = 190
+	}
+	imgs := make([]image.Image, len(items))
+	for i, it := range items {
+		q, err := qrcode.New(it.url, qrcode.Medium)
+		if err != nil {
+			continue
+		}
+		q.DisableBorder = false
+		imgs[i] = q.Image(size)
+	}
+	h := size + lineH(f) + 6
+	l.add(h, func(img *image.Gray, y int) {
+		slot := l.w / len(items)
+		for i, it := range items {
+			if imgs[i] == nil {
+				continue
+			}
+			cx := slot*i + slot/2
+			b := imgs[i].Bounds()
+			draw.Draw(img, image.Rect(cx-b.Dx()/2, y, cx-b.Dx()/2+b.Dx(), y+b.Dy()), imgs[i], b.Min, draw.Src)
+			drawText(img, f, it.label, cx-textW(f, it.label)/2, y+b.Dy()+2)
+		}
+	})
+}
+
+type qrItem struct{ label, url string }
+
+func (l *layout) render() *image.Gray {
+	h := 0
+	for _, b := range l.blocks {
+		h += b.h
+	}
+	img := image.NewGray(image.Rect(0, 0, l.w, h))
+	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
+	y := 0
+	for _, b := range l.blocks {
+		b.draw(img, y)
+		y += b.h
+	}
+	return img
+}
+
+// Money định dạng VND: 1.234.567đ (số âm giữ dấu).
+func Money(v int64) string {
+	neg := v < 0
+	if neg {
+		v = -v
+	}
+	s := fmt.Sprintf("%d", v)
+	var b strings.Builder
+	for i, c := range s {
+		if i > 0 && (len(s)-i)%3 == 0 {
+			b.WriteByte('.')
+		}
+		b.WriteRune(c)
+	}
+	if neg {
+		return "-" + b.String() + "đ"
+	}
+	return b.String() + "đ"
+}
+
+func methodLabel(m string) string {
+	switch m {
+	case "CASH":
+		return "Tiền mặt"
+	case "BANK_TRANSFER":
+		return "Chuyển khoản"
+	case "DEBT":
+		return "Ghi nợ"
+	}
+	return m
+}
+
+// RenderReceipt vẽ hóa đơn bán hàng thành ảnh xám đúng độ rộng khổ giấy.
+func RenderReceipt(d ReceiptData, shop Shop, paperMM int) (*image.Gray, error) {
+	w := DotsFor(paperMM)
+	if w == 0 {
+		return nil, fmt.Errorf("unsupported paper %d", paperMM)
+	}
+	f, err := makeFaces(w)
+	if err != nil {
+		return nil, err
+	}
+	l := &layout{w: w}
+	l.space(6)
+	if shop.Name != "" {
+		l.center(f.title, shop.Name)
+	}
+	if shop.Address != "" {
+		l.center(f.small, shop.Address)
+	}
+	if shop.Phone != "" {
+		l.center(f.small, "ĐT: "+shop.Phone)
+	}
+	l.space(6)
+	l.center(f.title, "HÓA ĐƠN BÁN HÀNG")
+	l.center(f.body, "Số: "+d.Code)
+	l.center(f.small, d.CreatedAt.In(vnZone).Format("02/01/2006 15:04"))
+	if d.Cashier != "" {
+		l.center(f.small, "Thu ngân: "+d.Cashier)
+	}
+	if d.CustomerName != "" || d.CustomerPhone != "" {
+		l.center(f.small, strings.TrimSpace("Khách: "+d.CustomerName+" "+d.CustomerPhone))
+	}
+	l.sep()
+	for _, it := range d.Lines {
+		l.left(f.bold, it.Name)
+		unit := it.UnitName
+		if unit != "" {
+			unit = " " + unit
+		}
+		l.row(f.body, f.body, fmt.Sprintf("%d%s x %s", it.Qty, unit, Money(it.UnitPrice)), Money(it.LineTotal))
+		if it.Discount > 0 {
+			l.row(f.small, f.small, "  Giảm giá", "-"+Money(it.Discount))
+		}
+	}
+	l.sep()
+	l.row(f.body, f.body, "Tạm tính", Money(d.Subtotal))
+	if d.Discount > 0 {
+		l.row(f.body, f.body, "Giảm giá", "-"+Money(d.Discount))
+	}
+	if d.PointsRedeemed > 0 {
+		l.row(f.small, f.small, "  (đã dùng điểm)", fmt.Sprintf("%d điểm", d.PointsRedeemed))
+	}
+	if d.ShippingFee > 0 {
+		l.row(f.body, f.body, "Phí giao hàng", Money(d.ShippingFee))
+	}
+	l.row(f.big, f.big, "TỔNG", Money(d.Total))
+	for _, p := range d.Payments {
+		l.row(f.body, f.body, methodLabel(p.Method), Money(p.Amount))
+		if p.CashReceived != nil {
+			l.row(f.small, f.small, "  Khách đưa", Money(*p.CashReceived))
+		}
+		if p.Change != nil && *p.Change > 0 {
+			l.row(f.small, f.small, "  Tiền thừa", Money(*p.Change))
+		}
+	}
+	if owe := d.Total - d.Paid; owe > 0 {
+		l.row(f.bold, f.bold, "Còn lại", Money(owe))
+	}
+	if d.HasCustomer {
+		l.sep()
+		tier := ""
+		if d.TierName != "" {
+			tier = " | Hạng: " + d.TierName
+		}
+		l.center(f.small, fmt.Sprintf("Điểm đơn này: +%d | Tổng điểm: %d%s", d.PointsEarned, d.PointsBalance, tier))
+	}
+	if d.Note != "" {
+		l.sep()
+		l.left(f.small, "Ghi chú: "+d.Note)
+	}
+	l.sep()
+	l.center(f.body, "Cảm ơn quý khách!")
+	var qs []qrItem
+	if shop.ZaloURL != "" {
+		qs = append(qs, qrItem{"Zalo", shop.ZaloURL})
+	}
+	if shop.MessengerURL != "" {
+		qs = append(qs, qrItem{"Messenger", shop.MessengerURL})
+	}
+	if len(qs) > 0 {
+		l.center(f.small, "Quét mã để nhắn tin cho shop")
+		l.qrs(f.small, qs)
+	}
+	l.space(8)
+	return l.render(), nil
+}
+
+// RenderPackingSlip vẽ phiếu đóng gói (không giá) cho đơn web.
+func RenderPackingSlip(d ReceiptData, shop Shop, paperMM int) (*image.Gray, error) {
+	w := DotsFor(paperMM)
+	if w == 0 {
+		return nil, fmt.Errorf("unsupported paper %d", paperMM)
+	}
+	f, err := makeFaces(w)
+	if err != nil {
+		return nil, err
+	}
+	l := &layout{w: w}
+	l.space(6)
+	l.center(f.title, "PHIẾU ĐÓNG GÓI")
+	if shop.Name != "" {
+		l.center(f.small, shop.Name)
+	}
+	l.center(f.big, d.Code)
+	l.center(f.small, d.CreatedAt.In(vnZone).Format("02/01/2006 15:04"))
+	l.sep()
+	if d.CustomerName != "" {
+		l.left(f.bold, "Người nhận: "+d.CustomerName)
+	}
+	if d.CustomerPhone != "" {
+		l.left(f.body, "ĐT: "+d.CustomerPhone)
+	}
+	if d.ShippingAddr != "" {
+		l.left(f.body, "Địa chỉ: "+d.ShippingAddr)
+	}
+	l.sep()
+	for _, it := range d.Lines {
+		unit := it.UnitName
+		l.row(f.bold, f.big, it.Name, fmt.Sprintf("x%d", it.Qty))
+		if unit != "" {
+			l.left(f.small, "  Đơn vị: "+unit)
+		}
+	}
+	l.sep()
+	if owe := d.Total - d.Paid; owe > 0 {
+		l.row(f.big, f.big, "Cần thu", Money(owe))
+	} else {
+		l.center(f.bold, "Đã thanh toán")
+	}
+	if d.Note != "" {
+		l.left(f.small, "Ghi chú: "+d.Note)
+	}
+	l.space(8)
+	return l.render(), nil
+}
+
+// SampleReceipt là dữ liệu mẫu cho trang in thử.
+func SampleReceipt(now time.Time) ReceiptData {
+	return ReceiptData{
+		Code: "IN-THU", CreatedAt: now, Cashier: "In thử",
+		Lines:    []ReceiptLine{{Name: "Sữa bột Việt Nam ươ ạ ế ỗ ữ", UnitName: "Hộp", Qty: 1, UnitPrice: 123000, LineTotal: 123000}},
+		Subtotal: 123000, Total: 123000, Paid: 123000,
+		Payments: []ReceiptPayment{{Method: "CASH", Amount: 123000}},
+	}
+}
+
+// EscposRaster mã hóa ảnh thành lệnh ESC/POS raster (GS v 0), chia dải 256 hàng, kết thúc bằng cắt giấy.
+// Chấm đen khi độ xám < 160. Độ rộng ảnh phải chia hết cho 8.
+func EscposRaster(img *image.Gray) []byte {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	wb := (w + 7) / 8
+	var out bytes.Buffer
+	out.Write([]byte{0x1B, 0x40}) // ESC @ khởi tạo
+	const band = 256
+	for y0 := 0; y0 < h; y0 += band {
+		rows := min(band, h-y0)
+		out.Write([]byte{0x1D, 0x76, 0x30, 0x00, byte(wb), byte(wb >> 8), byte(rows), byte(rows >> 8)})
+		for y := y0; y < y0+rows; y++ {
+			for xb := 0; xb < wb; xb++ {
+				var v byte
+				for bit := 0; bit < 8; bit++ {
+					x := xb*8 + bit
+					if x < w && img.GrayAt(b.Min.X+x, b.Min.Y+y).Y < 160 {
+						v |= 0x80 >> bit
+					}
+				}
+				out.WriteByte(v)
+			}
+		}
+	}
+	out.Write([]byte{0x1B, 0x64, 0x04})       // ESC d 4: đẩy giấy 4 dòng
+	out.Write([]byte{0x1D, 0x56, 0x42, 0x00}) // GS V 66 0: cắt một phần
+	return out.Bytes()
+}
+
+// EncodePNG mã hóa PNG.
+func EncodePNG(img image.Image) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// EncodePDF tạo PDF một trang chứa ảnh xám (khổ giấy = kích thước ảnh ở 203 dpi).
+func EncodePDF(img *image.Gray) ([]byte, error) {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	var raw bytes.Buffer
+	for y := 0; y < h; y++ {
+		raw.Write(img.Pix[y*img.Stride : y*img.Stride+w])
+	}
+	var z bytes.Buffer
+	zw := zlib.NewWriter(&z)
+	if _, err := zw.Write(raw.Bytes()); err != nil {
+		return nil, err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	pw, ph := float64(w)*72/203, float64(h)*72/203
+	content := fmt.Sprintf("q %.2f 0 0 %.2f 0 0 cm /Im0 Do Q", pw, ph)
+
+	var out bytes.Buffer
+	offs := make([]int, 0, 6)
+	obj := func(body string) {
+		offs = append(offs, out.Len())
+		fmt.Fprintf(&out, "%d 0 obj\n%s\nendobj\n", len(offs), body)
+	}
+	out.WriteString("%PDF-1.4\n")
+	obj("<< /Type /Catalog /Pages 2 0 R >>")
+	obj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+	obj(fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.2f %.2f] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>", pw, ph))
+	obj(fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content))
+	offs = append(offs, out.Len())
+	fmt.Fprintf(&out, "5 0 obj\n<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length %d >>\nstream\n", w, h, z.Len())
+	out.Write(z.Bytes())
+	out.WriteString("\nendstream\nendobj\n")
+	xref := out.Len()
+	fmt.Fprintf(&out, "xref\n0 %d\n0000000000 65535 f \n", len(offs)+1)
+	for _, o := range offs {
+		fmt.Fprintf(&out, "%010d 00000 n \n", o)
+	}
+	fmt.Fprintf(&out, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offs)+1, xref)
+	return out.Bytes(), nil
+}
+
+// EncodeHTML tạo trang HTML in được bằng window.print (ảnh PNG nhúng, khổ theo paperMM).
+func EncodeHTML(pngBytes []byte, title string, paperMM int) []byte {
+	return []byte(fmt.Sprintf(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>%s</title>
+<style>@page{size:%dmm auto;margin:0}html,body{margin:0;padding:0;background:#fff}img{display:block;width:%dmm;max-width:100%%}</style>
+</head><body><img alt="%s" src="data:image/png;base64,%s"></body></html>`,
+		html.EscapeString(title), paperMM, paperMM, html.EscapeString(title), base64.StdEncoding.EncodeToString(pngBytes)))
+}

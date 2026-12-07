@@ -36,7 +36,7 @@ func provider(url string) (*goose.Provider, *sql.DB, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS)
+	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS, goose.WithAllowOutofOrder(true)) // 0183/0185 đến sau 0190/0200 trên DB dev
 	if err != nil {
 		_ = sqlDB.Close()
 		return nil, nil, err

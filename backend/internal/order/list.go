@@ -56,7 +56,7 @@ func scanOrder(row pgx.Row) (*Order, error) {
 		}
 		o.Customer = c
 	}
-	o.CreatedAt, o.UpdatedAt = created.In(vnZone).Format(time.RFC3339), updated.In(vnZone).Format(time.RFC3339)
+	o.CreatedAt, o.UpdatedAt = created.In(vnZone).Format(time.RFC3339), updated.In(vnZone).Format(time.RFC3339Nano)
 	o.Items, o.Payments = []ItemOut{}, []PaymentOut{}
 	return &o, nil
 }

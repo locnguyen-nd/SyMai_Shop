@@ -17,6 +17,9 @@ import (
 	"time"
 
 	"github.com/symaishop/symaishop/internal/catalog"
+	"github.com/symaishop/symaishop/internal/notify"
+	"github.com/symaishop/symaishop/internal/order"
+	"github.com/symaishop/symaishop/internal/outbox"
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/config"
 	"github.com/symaishop/symaishop/internal/platform/db"
@@ -24,6 +27,8 @@ import (
 	"github.com/symaishop/symaishop/internal/platform/logger"
 	"github.com/symaishop/symaishop/internal/platform/server"
 	"github.com/symaishop/symaishop/internal/printing"
+	"github.com/symaishop/symaishop/internal/store"
+	"github.com/symaishop/symaishop/internal/worker"
 )
 
 func main() {
@@ -122,8 +127,10 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		return err
 	}
 	idem := idempotency.NewStore(pool)
+	notifySvc := notify.NewService(pool, log, notify.ConfigFromEnv(os.Getenv))
 	handler := server.New(server.Deps{
-		Pool: pool, Tokens: tokens, Auth: auth.NewService(pool, tokens, cfg.RefreshTTL),
+		Notify: notifySvc,
+		Pool:   pool, Tokens: tokens, Auth: auth.NewService(pool, tokens, cfg.RefreshTTL),
 		Idempotency: idem, Log: log, CookieSecure: cfg.CookieSecure,
 	})
 
@@ -162,6 +169,34 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 			}
 		}
 	}()
+
+	go func() { // B-30 AC5: dọn store_events > 90 ngày, chạy lúc khởi động rồi mỗi 24h
+		purge := func() {
+			if n, err := store.PurgeEvents(ctx, pool, time.Now()); err != nil && ctx.Err() == nil {
+				log.Warn("store_events purge failed", "err", err)
+			} else if n > 0 {
+				log.Info("store_events purged", "rows", n)
+			}
+		}
+		purge()
+		t := time.NewTicker(24 * time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				purge()
+			}
+		}
+	}()
+
+	// B-10 AC5: mỗi 5 phút hủy đơn NEW có giữ chỗ quá hạn
+	go worker.RunReservationExpiry(ctx, order.NewService(pool), 5*time.Minute, time.Now,
+		func(err error) { log.Warn("reservation expiry failed", "err", err) },
+		func(n int) { log.Info("reservations expired", "orders", n) })
+
+	go outbox.New(pool, log, notifySvc.Notifiers()...).Run(ctx) // I-02: dispatcher outbox
 
 	go printing.NewService(pool).RunReaper(ctx, 10*time.Second, func(err error) { log.Warn("print reaper failed", "err", err) })
 

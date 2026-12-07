@@ -83,7 +83,7 @@ var settingDefs = map[string]settingDef{
 }
 
 // featureFlagNames là các cờ hợp lệ; cờ chưa đặt = false. publicFlags lộ ra storefront.
-var featureFlagNames = []string{"voucher", "flash_sale", "web_redeem", "print_ble", "print_rawbt", "ocr_receipt"}
+var featureFlagNames = []string{"voucher", "flash_sale", "web_redeem", "print_ble", "print_rawbt", "ocr_receipt", "store_events"}
 var publicFlags = []string{"voucher", "flash_sale", "web_redeem"}
 
 const maxSettingString = 300

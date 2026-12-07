@@ -89,7 +89,9 @@ var (
 	docTypes = map[string]bool{"RECEIPT": true, "PACKING_SLIP": true, "SHELF_LABEL": true, "DAILY_REPORT": true}
 )
 
-func bad(field, msg string) error { return httpx.Validation(httpx.FieldError{Field: field, Message: msg}) }
+func bad(field, msg string) error {
+	return httpx.Validation(httpx.FieldError{Field: field, Message: msg})
+}
 
 const printerCols = `p.id, p.name, p.kind::text, p.paper_mm, host(p.host), p.port, p.agent_id, p.ble_name, p.auto_print::text[], p.is_default,
 	CASE WHEN p.kind = 'NETWORK_AGENT' THEN COALESCE(a.is_active AND a.last_seen_at > now() - make_interval(secs => $1), false) END`

@@ -82,7 +82,11 @@ func (s *Service) Home(ctx context.Context, p Principal) (*Home, error) {
 		{Key: "BANK_UNMATCHED", Label: "CK chưa gán", Badge: unmatched},
 	}}
 	if p.Role == RoleOwner {
-		h.Tiles = append(h.Tiles,
+		var dead int // I-02 AC7: số thông báo gửi lỗi (DEAD)
+		if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM outbox_events WHERE status='DEAD'`).Scan(&dead); err != nil {
+			return nil, err
+		}
+		h.Tiles = append(h.Tiles, Tile{Key: "OUTBOX_DEAD", Label: "Thông báo lỗi", Badge: dead},
 			Tile{Key: "REPORTS", Label: "Báo cáo"},
 			Tile{Key: "CASHBOOK", Label: "Sổ quỹ"},
 			Tile{Key: "SETTINGS", Label: "Cài đặt"},

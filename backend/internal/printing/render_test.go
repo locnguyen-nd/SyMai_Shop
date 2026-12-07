@@ -17,17 +17,17 @@ var update = flag.Bool("update", false, "ghi lại golden file")
 func fixture() (ReceiptData, Shop) {
 	cash, change := int64(200000), int64(11500)
 	return ReceiptData{
-		Code: "SM2612070001", CreatedAt: time.Date(2026, 12, 7, 3, 30, 0, 0, time.UTC), Cashier: "Nguyễn Thị Hương",
-		CustomerName: "Trần Thị Bích Ngọc", CustomerPhone: "0912345678",
-		Lines: []ReceiptLine{
-			{Name: "Sữa bột Dielac Alpha Gold 4 lon 900g hương vani", UnitName: "Lon", Qty: 2, UnitPrice: 285000, LineTotal: 570000},
-			{Name: "Bỉm Huggies size M", UnitName: "Gói", Qty: 1, UnitPrice: 189000, Discount: 9000, LineTotal: 180000},
-		},
-		Subtotal: 759000, Discount: 20000, Total: 739000, Paid: 739000,
-		Payments:       []ReceiptPayment{{Method: "CASH", Amount: 739000, CashReceived: &cash, Change: &change}},
-		PointsRedeemed: 0, PointsEarned: 739, PointsBalance: 5200, HasCustomer: true, TierName: "Vàng",
-	}, Shop{Name: "Sỹ Mai Shop", Address: "12 Nguyễn Huệ, Phường Bến Nghé, TP. Hồ Chí Minh", Phone: "0901 234 567",
-		ZaloURL: "https://zalo.me/0901234567", MessengerURL: "https://m.me/symaishop"}
+			Code: "SM2612070001", CreatedAt: time.Date(2026, 12, 7, 3, 30, 0, 0, time.UTC), Cashier: "Nguyễn Thị Hương",
+			CustomerName: "Trần Thị Bích Ngọc", CustomerPhone: "0912345678",
+			Lines: []ReceiptLine{
+				{Name: "Sữa bột Dielac Alpha Gold 4 lon 900g hương vani", UnitName: "Lon", Qty: 2, UnitPrice: 285000, LineTotal: 570000},
+				{Name: "Bỉm Huggies size M", UnitName: "Gói", Qty: 1, UnitPrice: 189000, Discount: 9000, LineTotal: 180000},
+			},
+			Subtotal: 759000, Discount: 20000, Total: 739000, Paid: 739000,
+			Payments:       []ReceiptPayment{{Method: "CASH", Amount: 739000, CashReceived: &cash, Change: &change}},
+			PointsRedeemed: 0, PointsEarned: 739, PointsBalance: 5200, HasCustomer: true, TierName: "Vàng",
+		}, Shop{Name: "Sỹ Mai Shop", Address: "12 Nguyễn Huệ, Phường Bến Nghé, TP. Hồ Chí Minh", Phone: "0901 234 567",
+			ZaloURL: "https://zalo.me/0901234567", MessengerURL: "https://m.me/symaishop"}
 }
 
 func TestDotsAndWidth(t *testing.T) {

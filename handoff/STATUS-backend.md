@@ -62,3 +62,19 @@ Lưu ý spec mới (0.6.2): thêm bảng `order_returns`/`order_return_items`/`o
 - **B-17 in** (0200_printing.sql, internal/printing, cmd/print-agent, deploy/print-agent/README.md): RECEIPT + PACKING_SLIP (SHELF_LABEL/DAILY_REPORT 422); BLUETOOTH/BROWSER không tạo job (client in bằng format=escpos). Thêm print_jobs.available_at, unique print_agents.token_hash, GET /print/agents (spec chưa có: plan bổ sung). AC8: `printing.AutoPrintPacking` có sẵn, chờ B-10 gọi khi đơn CONFIRMED. Chưa xem bằng mắt PNG tiếng Việt; máy in thật là T-05. Dependency mới: x/image 0.23.0, go-qrcode, x/sys 0.30.0.
 - Coverage: catalog 83.6, customer 83.5, inventory 80.0, order 85.9, bank 83.9, auth 75.7, server 98.4, printing 83.2, shift 77.5. Chưa chạy golangci-lint (không có trong Docker). Review gộp chưa làm: phiếu B-07/B-17 để IN_TEST.
 - CHƯA LÀM trong lô 3: B-09 → B-10 → I-02 (đơn online, outbox; migration 0183/0190 notifications), dừng ở ranh giới phiếu. Số migration tiếp: 0183 (B-09), 0184 (B-29 AC7 seed settings), 0190_notifications.
+
+- 07/12 (plan) spec 0.6.7: BR-26 hoàn tiền trả hàng phân bổ giảm giá cấp đơn theo tỉ lệ giá trị dòng (floor, dòng cuối nhận dư), không hoàn vượt số đã trả; order_return_items.order_discount_share (cột mới, migration 0182 cần thêm); mã lỗi RETURN_QTY_EXCEEDED/ORDER_NOT_RETURNABLE/NO_OPEN_SHIFT; GET /print/agents; print_jobs.available_at; print_agents.token_hash UNIQUE. Xem AC8-9 TASK-B-07, AC cuối TASK-B-17. Chạy lại pnpm gen:api.
+
+- 07/12 (plan) schema/openapi 0.6.6: thêm seed settings.shop_facebook_url (link Facebook shop) và nhắc trong TASK-B-29 AC7.
+
+- 07/12 (plan) openapi 0.6.8: xác nhận StoreProduct.labels[] + flash (FlashInfo) và Product.labels[] đã có từ 0.6.0/0.6.3; mới: PATCH /admin/labels/{id} dùng ProductLabelPatch (partial, mọi trường tùy chọn); GET /products có filter label_id. Chạy lại pnpm gen:api.
+
+## LÔ 4 (07/12) – B-09, B-30 (AC1–6), B-10, I-02 code xong, IN_TEST; toàn repo `go vet` + `go test ./...` PASS
+- **B-09 Store API** (0183_no_shipping_fee.sql, internal/store): catalog/products/orders/lookup, reservation 24h, test 20 request đồng thời đúng 10 đơn. Outbox `order.created` ghi 3 dòng (zalo_bot, webpush, sse). Giả định: COD cũng trả `vietqr` khi đã cấu hình ngân hàng.
+- **B-30** (0185_store_events.sql): `/store/availability`, `/store/events` (cờ `store_events` mặc định TẮT: owner bật), `/reports/store-funnel`, job xóa 90 ngày. AC7 (đo p95) chưa đo. `labels` trả `[]` cho tới khi S-01 tạo `product_labels` (schema.sql đặt tên 0180_product_labels trùng số 0180_order_refs: plan đổi số).
+- **B-10** (order/transition.go, inventory/reservation.go, worker/reservations.go): transition + If-Match (`Order.updated_at` RFC3339Nano), cron 5 phút hủy reservation, hook AutoPrintPacking. Orders chưa lưu payment_method nên phần chưa thu khi COMPLETED coi là tiền mặt.
+- **I-02** (0191_notifications.sql, internal/outbox, internal/notify): dispatcher, Zalo Bot, Web Push (webpush-go 1.4.0), SSE, `/admin/outbox`, `POST /events/ticket` (thêm, openapi chưa có). `outbox_events.channel` giữ TEXT, không CHECK. Chưa gửi tin thật; API base/secret Zalo Bot là giả định chờ PoC I-01; mã ghép cặp chưa giới hạn đoán sai.
+- DB dev đã áp 0183/0185 sau 0190/0200: goose cho phép lệch thứ tự. Migration kế: 0192+ (0184 seed settings B-29 AC7 nếu chưa làm).
+- Chưa chạy golangci-lint. Review gộp B-07/B-17/B-09/B-10/I-02 chưa làm (đều IN_TEST).
+- Spec issue chuyển plan: openapi thiếu 409 CONFLICT/INSUFFICIENT_STOCK meta.lines của `/store/orders` và `/orders/{id}/transition`, thiếu `/events/ticket`; Settings thiếu `notify.zalo_bot_recipients`, `notify.vapid`.
+- **Việc FE yêu cầu, chưa làm**: `GET /orders/lookup` bị trùng route `/orders/{id}` (đăng ký route tĩnh trước param); `Order` trả thêm `returned_qty` theo dòng.

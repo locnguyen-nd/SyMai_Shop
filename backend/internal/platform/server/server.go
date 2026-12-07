@@ -10,11 +10,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/symaishop/symaishop/internal/catalog"
 	"github.com/symaishop/symaishop/internal/customer"
 	"github.com/symaishop/symaishop/internal/inventory"
+	"github.com/symaishop/symaishop/internal/notify"
 	"github.com/symaishop/symaishop/internal/order"
 	"github.com/symaishop/symaishop/internal/payment/bank"
 	"github.com/symaishop/symaishop/internal/platform/auth"
@@ -23,6 +25,7 @@ import (
 	"github.com/symaishop/symaishop/internal/printing"
 	"github.com/symaishop/symaishop/internal/report"
 	"github.com/symaishop/symaishop/internal/shift"
+	"github.com/symaishop/symaishop/internal/store"
 	"github.com/symaishop/symaishop/internal/supplier"
 )
 
@@ -34,10 +37,18 @@ type Deps struct {
 	Idempotency  *idempotency.Store
 	Log          *slog.Logger
 	CookieSecure bool
+	Store        *store.Service  // nil -> dựng mặc định từ biến môi trường
+	Notify       *notify.Service // nil -> dựng mặc định (I-02); main dùng chung với dispatcher
 }
 
 // New dựng router. Module nghiệp vụ sau này gắn thêm route vào /v1 qua Router.Route/Mount.
 func New(d Deps) *chi.Mux {
+	if d.Store == nil {
+		d.Store = store.NewService(d.Pool, d.Log, store.ConfigFromEnv(os.Getenv))
+	}
+	if d.Notify == nil {
+		d.Notify = notify.NewService(d.Pool, d.Log, notify.ConfigFromEnv(os.Getenv))
+	}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, httpx.Recoverer(d.Log), httpx.AccessLog(d.Log))
 	r.NotFound(httpx.NotFoundHandler)
@@ -105,11 +116,18 @@ func New(d Deps) *chi.Mux {
 		(&inventory.Handler{Svc: inventory.NewService(d.Pool)}).Mount(v1, d.Tokens)
 		bank.Mount(v1, d.Pool, d.Tokens, d.Log, os.Getenv)
 		customer.Mount(v1, customer.NewService(d.Pool), d.Tokens, d.Idempotency)
-		order.Mount(v1, order.NewService(d.Pool), d.Tokens, d.Idempotency)
+		orderSvc := order.NewService(d.Pool)
+		orderSvc.Packing = order.PackingPrinterFunc(func(ctx context.Context, tx pgx.Tx, orderID int64) error {
+			_, err := printing.AutoPrintPacking(ctx, tx, orderID)
+			return err
+		})
+		order.Mount(v1, orderSvc, d.Tokens, d.Idempotency)
 		shift.Mount(v1, shift.NewService(d.Pool), d.Tokens, d.Idempotency)
 		report.Mount(v1, report.NewService(d.Pool), d.Tokens)
 		supplier.Mount(v1, supplier.NewService(d.Pool), d.Tokens)
 		printing.Mount(v1, printing.NewService(d.Pool), d.Tokens)
+		store.Mount(v1, d.Store, d.Idempotency)
+		notify.Mount(v1, d.Notify, d.Tokens)
 	})
 	return r
 }

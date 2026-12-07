@@ -62,6 +62,8 @@ type Service struct {
 	AfterComplete []Hook
 	// AfterReturn chạy trong TX trả hàng (thu hồi điểm B-14); hiện rỗng.
 	AfterReturn []ReturnHook
+	// Packing in phiếu soạn hàng khi đơn WEB sang CONFIRMED (B-10 AC7); nil = không in.
+	Packing PackingPrinter
 }
 
 // NewService tạo Service.

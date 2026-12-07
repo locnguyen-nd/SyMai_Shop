@@ -19,6 +19,7 @@ type Handler struct{ Svc *Service }
 // (finding review B-01 #4).
 func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.Store) {
 	h := &Handler{Svc: svc}
+	MountTransition(r, h, tm)
 	r.Group(func(g chi.Router) {
 		g.Use(auth.Authenticate(tm), auth.RequireRole(auth.RoleOwner, auth.RoleStaff), scopedIdempotency(idem, "order.return"))
 		g.Post("/orders/{id}/returns", httpx.Handle(h.CreateReturn))

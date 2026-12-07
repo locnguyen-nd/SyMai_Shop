@@ -38,6 +38,7 @@ func Mount(r chi.Router, svc *Service, tm *auth.TokenManager) {
 	r.Group(func(g chi.Router) {
 		g.Use(auth.Authenticate(tm), auth.RequireRole(auth.RoleOwner))
 		g.Get("/reports/sales", httpx.Handle(svc.handleSales))
+		g.Get("/reports/store-funnel", httpx.Handle(svc.handleFunnel))
 	})
 }
 

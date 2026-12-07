@@ -77,6 +77,15 @@ interface Printer {
 }
 const printers: Printer[] = [{ id: 1, name: 'Quầy chính (K80)', kind: 'BROWSER', paper_mm: 80, host: null, port: 9100, agent_id: null, is_default: true }]
 let printerSeq = 1
+const agents = [{ id: 1, name: 'PC quầy (mock)', last_seen_at: null as string | null, online: false }]
+let agentSeq = 1
+const jobs = new Map<number, { job: { id: number; printer_id: number; doc_type: string; attempts: number; error: null }; polls: number }>()
+let jobSeq = 0
+function newJob(printerId: number) {
+  const job = { id: ++jobSeq, printer_id: printerId, doc_type: 'RECEIPT', attempts: 0, error: null }
+  jobs.set(job.id, { job, polls: 0 })
+  return { ...job, status: 'QUEUED' }
+}
 
 const pins = new Map<number, string>([[1, '1234'], [2, '2468']])
 const attempts = new Map<number, { fails: number; lockedUntil: number }>()
@@ -309,7 +318,41 @@ export const settingsHandlers = [
   http.post(`${API}/print/printers/:id/test`, ({ request }) => {
     const a = requireAuth(request, ['OWNER'])
     if (a.error) return a.error
-    return HttpResponse.json({ id: Date.now(), status: 'QUEUED', kind: 'RECEIPT' }, { status: 202 })
+    return HttpResponse.json(newJob(1), { status: 202 })
+  }),
+  http.get(`${API}/print/agents`, ({ request }) => {
+    const a = requireAuth(request, ['OWNER'])
+    if (a.error) return a.error
+    return HttpResponse.json(agents)
+  }),
+  http.post(`${API}/print/agents`, async ({ request }) => {
+    const a = requireAuth(request, ['OWNER'])
+    if (a.error) return a.error
+    const b = (await request.json()) as { name?: string }
+    if (!b.name?.trim()) return problem(422, 'VALIDATION_ERROR', 'Thiếu tên agent', { errors: [{ field: 'name', message: 'Bắt buộc' }] })
+    const ag = { id: ++agentSeq, name: b.name.trim(), last_seen_at: null as string | null, online: false }
+    agents.push(ag)
+    return HttpResponse.json({ id: ag.id, token: `pa_mock${String(ag.id).padStart(4, '0')}` }, { status: 201 })
+  }),
+  http.post(`${API}/print/jobs`, async ({ request }) => {
+    const a = requireAuth(request, ['OWNER', 'STAFF'])
+    if (a.error) return a.error
+    const b = (await request.json()) as { printer_id?: number; doc_type?: string }
+    if (b.doc_type !== 'RECEIPT' && b.doc_type !== 'PACKING_SLIP') return problem(422, 'VALIDATION_ERROR', 'Loại tài liệu không tạo job in')
+    return HttpResponse.json(newJob(b.printer_id ?? 1), { status: 202 })
+  }),
+  http.get(`${API}/print/jobs/:id`, ({ request, params }) => {
+    const a = requireAuth(request, ['OWNER', 'STAFF'])
+    if (a.error) return a.error
+    const j = jobs.get(Number(params.id))
+    if (!j) return problem(404, 'NOT_FOUND', 'Không tìm thấy lệnh in')
+    j.polls++
+    return HttpResponse.json({ ...j.job, status: j.polls >= 2 ? 'PRINTED' : 'QUEUED' })
+  }),
+  http.get(`${API}/orders/:id/receipt`, ({ request }) => {
+    const a = requireAuth(request, ['OWNER', 'STAFF'])
+    if (a.error) return a.error
+    return new HttpResponse(new Uint8Array([0x1b, 0x40, 0x0a]), { headers: { 'Content-Type': 'application/octet-stream' } })
   }),
 
   // ---------- Migrate KiotViet (spec 0.6.1: uploads → runs validate|dry_run|import → đối soát) ----------

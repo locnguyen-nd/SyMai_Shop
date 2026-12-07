@@ -34,7 +34,7 @@ function build(
     batches: [{ batch_code: l.batch, expiry_date: l.exp, base_qty: l.base ?? l.qty }],
   }))
   const subtotal = items.reduce((s, i) => s + (i.line_total ?? 0), 0)
-  const shipping_fee = extra.shipping_fee ?? (channel === 'WEB' && extra.fulfillment === 'DELIVERY' ? 25000 : 0)
+  const shipping_fee = extra.shipping_fee ?? 0 as const /* BR-25: không thu phí ship */
   const total = subtotal + shipping_fee
   const d = new Date(NOW - hoursAgo * 3600_000)
   const code = `SM${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}${String(id).padStart(4, '0')}`
@@ -104,6 +104,8 @@ export const bankTxns: (S['BankTransaction'] & { assigned?: boolean })[] = [
 /** Hàm cho customers-admin: khi gán CK vào khách → giảm nợ. */
 export const hooks: { onAssignCustomer?: (customerId: number, amount: number) => void } = {}
 
+const returnsByOrder = new Map<number, unknown[]>()
+
 export const ordersHandlers = [
   http.get(`${API}/orders`, ({ request }) => {
     const a = requireAuth(request, ['OWNER', 'STAFF'])
@@ -170,10 +172,6 @@ export const ordersHandlers = [
     if (to === 'READY_PICKUP' && o.fulfillment !== 'PICKUP')
       return problem(409, 'INVALID_TRANSITION', 'Đơn giao hàng không chuyển sang Chờ nhận')
     o.status = to
-    if (body.shipping_fee != null) {
-      o.shipping_fee = body.shipping_fee
-      o.total = (o.subtotal ?? 0) - (o.discount_amount ?? 0) + body.shipping_fee
-    }
     if (to === 'COMPLETED') {
       o.payment_status = 'PAID'
       o.paid_amount = o.total
@@ -182,6 +180,11 @@ export const ordersHandlers = [
     return HttpResponse.json(o)
   }),
 
+  http.get(`${API}/orders/:id/returns`, ({ request, params }) => {
+    const a = requireAuth(request, ['OWNER', 'STAFF'])
+    if (a.error) return a.error
+    return HttpResponse.json(returnsByOrder.get(Number(params.id)) ?? [])
+  }),
   http.post(`${API}/orders/:id/returns`, async ({ request, params }) => {
     const a = requireAuth(request, ['OWNER', 'STAFF'])
     if (a.error) return a.error
@@ -213,7 +216,14 @@ export const ordersHandlers = [
     for (const l of body.items) o.items.find((i) => i.id === l.order_item_id)!.returned_qty += l.qty
     if (o.items.every((i) => i.returned_qty >= (i.qty ?? 0))) o.status = 'RETURNED'
     o.updated_at = new Date().toISOString()
-    const res = { id: ++returnSeq, order_id: o.id, refund_total: refund, refund_method: body.refund_method ?? 'CASH', lines }
+    const res = {
+      id: ++returnSeq, code: `TH26120600${String(returnSeq).slice(-2).padStart(2, '0')}`, order_id: o.id, refund_method: body.refund_method ?? 'CASH', refund_amount: refund,
+      points_reversed: 0, reason: body.reason ?? null, created_at: new Date().toISOString(),
+      items: lines.map((l) => ({ order_item_id: l.order_item_id, qty: l.qty, refund_amount: l.refund, order_discount_share: 0 })),
+    }
+    const list = returnsByOrder.get(o.id!) ?? []
+    list.push(res)
+    returnsByOrder.set(o.id!, list)
     replay.set(key, { sig: raw, body: res })
     return HttpResponse.json(res, { status: 201 })
   }),

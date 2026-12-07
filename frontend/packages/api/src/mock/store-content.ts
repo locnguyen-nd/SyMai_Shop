@@ -99,7 +99,6 @@ export function vouchers(): S['VoucherPublic'][] {
   return [
     { code: 'MOI50', name: 'Khách mới đặt online', kind: 'AMOUNT', value: 50000, max_discount: null, min_order: 800000, remaining: 38, ends_at: iso(now + 25 * 24 * HOUR) },
     { code: 'GIAM10', name: 'Giảm 10% đơn từ 300K', kind: 'PERCENT', value: 10, max_discount: 100000, min_order: 300000, remaining: null, ends_at: iso(now + 25 * 24 * HOUR) },
-    { code: 'FREESHIP', name: 'Miễn phí giao nội thành', kind: 'FREESHIP', value: 0, max_discount: null, min_order: 500000, remaining: null, ends_at: iso(now + 25 * 24 * HOUR) },
   ]
 }
 
@@ -112,7 +111,6 @@ export function validateVoucher(code: string, items: { unit_id?: number; qty?: n
   if (v.remaining === 0) return { ok: false, reason: 'USED_UP', message: 'Mã đã hết lượt' }
   const sub = items.reduce((n, i) => n + (unitIndex.get(i.unit_id ?? 0)?.price ?? 0) * (i.qty ?? 0), 0)
   if (sub < (v.min_order ?? 0)) return { ok: false, reason: 'MIN_ORDER', message: `Đơn tối thiểu ${v.min_order}đ để dùng mã này` }
-  if (v.kind === 'FREESHIP') return { ok: true, discount: 0, free_shipping: true }
   const raw = v.kind === 'PERCENT' ? Math.floor((sub * (v.value ?? 0)) / 100) : (v.value ?? 0)
   return { ok: true, discount: Math.min(raw, v.max_discount ?? raw, sub), free_shipping: false }
 }

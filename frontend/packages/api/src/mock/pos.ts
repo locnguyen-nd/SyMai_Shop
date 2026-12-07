@@ -82,6 +82,8 @@ function nearestExpiry(productId: number): string | null {
   )
 }
 
+let refSeq = 0
+
 export const posHandlers = [
   /** Tìm không dấu + viết tắt ("mej 0" → Meiji số 0) hoặc quét mã (mô phỏng pg_trgm + unaccent). */
   http.get(`${API}/pos/lookup`, ({ request }) => {
@@ -237,14 +239,17 @@ export const posHandlers = [
     const a = requireAuth(request, ['OWNER', 'STAFF'])
     if (a.error) return a.error
     await delay(80)
-    const body = (await request.json()) as { amount: number; ref: string }
-    if (!(body.amount > 0) || !body.ref) return problem(422, 'VALIDATION_ERROR', 'amount/ref không hợp lệ')
+    const body = (await request.json()) as { amount: number; ref?: string }
+    if (!(body.amount >= 1000)) return problem(422, 'VALIDATION_ERROR', 'amount không hợp lệ')
+    const ref = body.ref || `SM261207${String(++refSeq).padStart(4, "0")}`
     const vietqr: S['VietQR'] = {
-      payload: emvPayload(body.amount, body.ref),
-      image_url: `https://img.vietqr.io/image/${MOCK_BANK.bank_bin}-${MOCK_BANK.account_no}-compact2.png?amount=${body.amount}&addInfo=${encodeURIComponent(body.ref)}`,
+      ref,
+      expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+      payload: emvPayload(body.amount, ref),
+      image_url: `https://img.vietqr.io/image/${MOCK_BANK.bank_bin}-${MOCK_BANK.account_no}-compact2.png?amount=${body.amount}&addInfo=${encodeURIComponent(ref)}`,
       ...MOCK_BANK,
       amount: body.amount,
-      content: body.ref,
+      content: ref,
     }
     return HttpResponse.json(vietqr)
   }),

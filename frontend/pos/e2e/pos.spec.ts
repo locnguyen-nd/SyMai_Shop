@@ -35,8 +35,12 @@ async function scan(page: Page, code: string) {
 
 async function searchAndPick(page: Page, text: string, option: RegExp) {
   await scanBox(page).click()
-  await scanBox(page).pressSequentially(text, { delay: 80 }) // gõ tay → debounce → ?q=
-  await page.getByRole('option', { name: option }).first().click()
+  // fill = 1 lần onChange → chỉ 1 truy vấn ?q= cuối (gõ từng ký tự khi máy tải làm dropdown đổi giữa chừng → click trượt, test chập chờn).
+  await scanBox(page).fill(text)
+  await expect(scanBox(page)).toHaveValue(text)
+  const opt = page.getByRole('option', { name: option }).first()
+  await expect(opt).toBeVisible()
+  await opt.click()
 }
 
 async function openPay(page: Page, vp: Viewport) {

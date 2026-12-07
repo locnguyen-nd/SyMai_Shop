@@ -2,6 +2,21 @@
 
 Quy ước: tối đa 2 agent Sonnet 5.5; mock MSW bám `docs/04-api/openapi.yaml` (0.5.2); vai trò OWNER/STAFF; e2e 3 viewport chạy 1 lần cuối lô; commit chỉ `frontend\`; không sửa `backend/`, `docs/`, `deploy/`. Thread mới đọc file này rồi làm tiếp. Chạy/kiểm: `frontend\README.md`; trang: `frontend\PAGES.md`.
 
+## Lô 3 (07/12) — trả hàng, in hóa đơn, e2e thật
+- Backend :8081 đã restart từ code hiện tại và chạy `migrate up` (0180–0200; dev DB trước đó thiếu). Types sinh lại từ openapi 0.6.7; sửa lỗi kiểu do spec mới (mock ship=0 theo BR-25, bỏ voucher FREESHIP ở mock, OCR provider thành select).
+- **E2E thật** `real-api.spec.ts` 8/8 pass (thêm: bán → trả hàng hoàn chuyển khoản; in qua máy in mạng). Dev DB đã nạp thêm 120 Lon MEJ-900 (lô E2E-1207) vì test Thùng làm cạn kho; máy in dev #1 (NETWORK_AGENT, agent #1 offline) đã tạo.
+- **VietQR theo spec 0.6.1**: không tự sinh ref nữa; `/pos/vietqr` bỏ trống ref → dùng `ref` server cấp, đổi tiền gọi lại cùng ref, checkout gửi `order_ref`; 409 CONFLICT (hết hạn 30') → tự cấp QR mới và báo thu ngân.
+- **Trả hàng (B-07)**: BE chưa có `GET /orders/lookup` (bị trùng route `/orders/{id}` → 404 "invalid id") nên tìm đơn bằng `GET /orders?q&status=COMPLETED&from&to` (q = mã/SĐT). BE chưa trả `returned_qty` trong Order → tính từ `GET /orders/{id}/returns`. Dùng `OrderReturn` (refund_amount, code, items[]); thông báo cho RETURN_QTY_EXCEEDED / ORDER_NOT_RETURNABLE / NO_OPEN_SHIFT. Hoàn tiền mặt cần ca đang mở.
+- **In (B-17)**: `lib/print.ts` + `lib/usePrint.ts`: máy in mặc định → NETWORK_AGENT tạo `POST /print/jobs` (Idempotency-Key, poll job; agent offline thì báo "đã xếp lệnh", không chờ), BROWSER → window.print. Dùng ở màn thanh toán (tự in + nút K80/K58, hiện kết quả) và nút "In lại hóa đơn" ở chi tiết đơn.
+- **Cài đặt → Máy in**: thêm/đặt mặc định/xóa máy in, chọn Print Agent, trạng thái agent online/offline, In thử (job thật + trạng thái), danh sách Print Agent, tạo agent → hiện token một lần + tải `config.json` tạo sẵn + 4 bước cài đặt.
+- **F-14b (code xong, chưa thử máy thật)**: BLE (Web Bluetooth, tìm characteristic ghi, chia gói 100 byte, nhớ thiết bị trong phiên) và RawBT (`rawbt:base64,...`), lấy byte từ `GET /orders/{id}/receipt?format=escpos`; chỉ chạy khi cờ `print_ble`/`print_rawbt` bật, ngược lại rơi về hộp thoại in. Lần đầu BLE cần bấm nút In (cử chỉ người dùng).
+- Test "mej 0" chập chờn: nguyên nhân gõ từng ký tự làm dropdown đổi giữa lúc click; `searchAndPick` dùng `fill` + chờ option.
+- Mock: thêm `GET /orders/:id/returns`, OrderReturn mới, `/print/agents`, `/print/jobs`, `/orders/:id/receipt`, `/pos/vietqr` cấp ref.
+
+### Việc còn lại / chuyển plan-backend (lô 3)
+- Backend: `GET /orders/lookup` chưa có (route trùng); Order chưa có `returned_qty`; `GET /print/agents` không trả `is_active`; `Printer` response có `ble_name` nhưng schema chưa khai; `q` của `/orders` có chuẩn hóa SĐT 0xxx→84xxx hay không chưa rõ (UI gửi nguyên văn).
+- Chưa làm: file `print-agent.exe` để tải (chưa có chỗ host; README `deploy/print-agent/README.md` hướng dẫn build; UI chỉ tải `config.json`); thử BLE/RawBT/K80 trên điện thoại + máy in thật (T-05); BR-25 dọn UI phí ship (ô nhập phí ở chi tiết đơn, voucher FREESHIP ở VouchersTab/storefront còn); `auto_print` theo loại tài liệu và phiếu đóng gói qua job chưa có UI.
+
 ## Lô 2 (07/12) — đã xong, chưa test thiết bị thật
 - Types sinh lại từ openapi 0.6.1; mock bám spec cho settings (phẳng + PATCH), users (mảng), migrate/*, stock-value, flash-sales, PUT/DELETE marketing; `admin/http.ts` dùng client có kiểu; gỡ cast ở PaymentModal/PinDialog.
 - Nối API thật (fallback "—" khi 404 qua `lib/apiState.ts`): Sản phẩm, Nhập hàng, Khách, Tổng quan, Đơn hàng, báo cáo, NCC. Chưa chạy lại với backend :8081 sau lô backend 2 (orders, reports/sales, suppliers, settings, users) — việc đầu tiên lô sau.
@@ -63,3 +78,5 @@ Quy ước: tối đa 2 agent Sonnet 5.5; mock MSW bám `docs/04-api/openapi.yam
 - 07/12 (plan) openapi 0.6.7: thêm mã lỗi RETURN_QTY_EXCEEDED/ORDER_NOT_RETURNABLE/NO_OPEN_SHIFT, GET /print/agents, OrderReturn.items[].order_discount_share. Chạy lại pnpm gen:api.
 
 - 07/12 (plan) schema/openapi 0.6.6: thêm seed settings.shop_facebook_url (link Facebook shop) và nhắc trong TASK-B-29 AC7.
+
+- 07/12 (plan) openapi 0.6.8: xác nhận StoreProduct.labels[] + flash (FlashInfo) và Product.labels[] đã có từ 0.6.0/0.6.3; mới: PATCH /admin/labels/{id} dùng ProductLabelPatch (partial, mọi trường tùy chọn); GET /products có filter label_id. Chạy lại pnpm gen:api.

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -11,6 +11,10 @@ import { DataTable, type Column } from '../../components/DataTable'
 import { TextField } from '../../components/Field'
 import { cx } from '../../components/cx'
 import { Modal } from '../pos/Modal'
+import { PrintReceipt } from '../../components/receipt/Receipt'
+import { buildReceiptData } from '../../components/receipt/receiptData'
+import { useAuth } from '../../auth/store'
+import { usePrintReceipt } from '../../lib/usePrint'
 import { orderKeys, type OrderItem } from './api'
 import {
   ACTION_LABEL, CHANNEL_LABEL, FULFILLMENT_LABEL, PAYMENT_LABEL, messengerLink, nextStatuses, timeline, zaloLink, type OrderStatus,
@@ -74,6 +78,26 @@ export function OrderDetailPage() {
   const [fee, setFee] = useState('')
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [error, setError] = useState<ApiError | Error | null>(null)
+  const [printing, setPrinting] = useState(false)
+  const [browserPrint, setBrowserPrint] = useState(false)
+  const [printMsg, setPrintMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const printOrder = usePrintReceipt()
+  const cashier = useAuth((s) => s.user?.full_name ?? '')
+
+  useEffect(() => {
+    if (!browserPrint) return
+    const raf = requestAnimationFrame(() => { try { window.print() } finally { setBrowserPrint(false) } })
+    return () => cancelAnimationFrame(raf)
+  }, [browserPrint])
+
+  async function reprint() {
+    setPrinting(true)
+    setPrintMsg(null)
+    const r = await printOrder(id)
+    setPrinting(false)
+    if (r.ok && r.needsBrowserPrint) setBrowserPrint(true)
+    else setPrintMsg({ ok: r.ok, text: r.message })
+  }
 
   const move = useMutation({
     mutationFn: (to: OrderStatus) =>
@@ -110,10 +134,13 @@ export function OrderDetailPage() {
         subtitle={`${o.channel ? CHANNEL_LABEL[o.channel] : ''} · ${formatDateTime(o.created_at)} · ${o.fulfillment ? FULFILLMENT_LABEL[o.fulfillment] : ''}`}
         actions={
           <>
+            <Button variant="secondary" loading={printing} onClick={() => void reprint()}>In lại hóa đơn</Button>
             {o.channel === 'WEB' && <Button variant="secondary" onClick={() => window.print()}>In phiếu giao</Button>}
           </>
         }
       />
+      {printMsg && <p role="status" data-testid="print-msg" className={cx('mb-3 mt-0', printMsg.ok ? 'text-emerald-700' : 'text-red-800')}>{printMsg.text}</p>}
+      {browserPrint && <PrintReceipt data={buildReceiptData(o, { cashier, cashReceived: null, debtBefore: null })} paper="K80" />}
       {error && (
         <div role="alert" className="mb-4 rounded-card border border-red-300 bg-red-50 p-3 text-red-900" data-testid="order-error">
           <b>{error instanceof ApiError && error.code === 'INVALID_TRANSITION' ? 'Không thể chuyển trạng thái' : 'Có lỗi'}</b>

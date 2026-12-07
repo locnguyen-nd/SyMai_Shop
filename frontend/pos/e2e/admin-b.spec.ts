@@ -101,7 +101,7 @@ test.describe('Admin lô B', () => {
     await expect(page.getByText(/Đã đặt PIN cho/)).toBeVisible()
     await page.getByRole('tab', { name: 'Máy in' }).click()
     await page.getByRole('button', { name: 'In thử' }).first().click()
-    await expect(page.getByText(/Đã gửi lệnh in thử/)).toBeVisible()
+    await expect(page.getByText(/In thử .* bằng hộp thoại in/)).toBeVisible()
     await expect.poll(() => page.evaluate(() => (window as unknown as { __printed: number }).__printed)).toBe(1)
     await page.getByRole('tab', { name: 'Tính năng' }).click()
     await expect(page.getByLabel(/print_ble/)).not.toBeChecked()

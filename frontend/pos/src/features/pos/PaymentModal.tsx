@@ -8,6 +8,7 @@ import { Button } from '../../components/Button'
 import { TextField } from '../../components/Field'
 import { Spinner } from '../../components/Card'
 import { PrintReceipt, Receipt } from '../../components/receipt/Receipt'
+import { usePrintReceipt } from '../../lib/usePrint'
 import { QrImage } from '../../components/receipt/QrImage'
 import { buildReceiptData } from '../../components/receipt/receiptData'
 import type { PaperSize } from '../../components/receipt/config'
@@ -92,11 +93,15 @@ function PayForm({
   const [pin, setPin] = useState<ApprovalAction | null>(null)
   const [paper, setPaper] = useState<PrintPref>(readPref)
   const [printing, setPrinting] = useState<PaperSize | null>(null)
+  const [printMsg, setPrintMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const printOrder = usePrintReceipt()
   const [receiptPaper, setReceiptPaper] = useState<PaperSize>(() => (readPref() === 'K58' ? 'K58' : 'K80'))
 
   // Idempotency-Key: mới mỗi lần mở modal; giữ nguyên khi lỗi mạng/timeout; đổi sau lỗi nghiệp vụ (đơn chắc chắn chưa tạo).
   const keyRef = useRef(newIdempotencyKey())
-  const [qrContent] = useState(() => 'SM' + newIdempotencyKey().replace(/-/g, '').slice(0, 10).toUpperCase())
+  // BR-08: mã đơn/nội dung CK do server cấp ở /pos/vietqr (bỏ trống ref lần đầu); đổi số tiền = gọi lại cùng ref; checkout gửi order_ref.
+  const qrRef = useRef<string | null>(null)
+  const [qrEpoch, setQrEpoch] = useState(0)
   // Mỗi action duyệt (DISCOUNT_OVER_LIMIT / DEBT_OVER_LIMIT / BELOW_COST) cần 1 token riêng, dùng 1 lần, TTL 2 phút.
   const approvalRef = useRef<Map<string, { token: string; at: number }>>(new Map())
   const pendingActions = useRef<ApprovalAction[]>([])
@@ -121,8 +126,12 @@ function PayForm({
   const qrAmount = mode === 'BANK' ? total : plan.transfer
 
   const qr = useQuery({
-    queryKey: ['pos-vietqr', qrAmount, qrContent],
-    queryFn: () => unwrap(api.POST('/pos/vietqr', { body: { amount: qrAmount, ref: qrContent } })),
+    queryKey: ['pos-vietqr', qrAmount, qrEpoch],
+    queryFn: async () => {
+      const r = await unwrap(api.POST('/pos/vietqr', { body: { amount: qrAmount, ...(qrRef.current ? { ref: qrRef.current } : {}) } }))
+      qrRef.current = r.ref ?? qrRef.current
+      return r
+    },
     enabled: showQr,
     staleTime: Infinity,
     retry: 1,
@@ -175,11 +184,22 @@ function PayForm({
     [order, user, customer, sentCash],
   )
 
+  /** In qua máy in đã cấu hình (Agent/BLE/RawBT); loại Trình duyệt hoặc chưa cấu hình → hộp thoại in. */
+  async function doPrint(size: PaperSize, orderId = order?.id) {
+    setReceiptPaper(size)
+    if (!orderId) return setPrinting(size)
+    const r = await printOrder(orderId)
+    if (!r.ok) setPrintMsg({ ok: false, text: `${r.message}. Bấm "In hóa đơn" để thử lại.` })
+    else if (r.needsBrowserPrint) { setPrintMsg(null); setPrinting(size) }
+    else setPrintMsg({ ok: true, text: r.message })
+  }
+
   async function send(tokens: string[] = freshTokens()) {
     if (!check.ok) return
     setPhase('submitting')
     onBusy(true)
     setError(null)
+    const sendsOrderRef = plan.transfer > 0 && !!qrRef.current
     setSentCash(plan.cash > 0 ? (plan.cashReceived ?? plan.cash) : null)
     const body: Schemas['PosOrderInput'] = {
       customer_id: customer?.id ?? null,
@@ -189,6 +209,7 @@ function PayForm({
       ...(tokens.length === 1 ? { approval_token: tokens[0] } : {}),
       ...(tokens.length > 1 ? { approval_tokens: tokens } : {}),
       ...(session.note.trim() ? { note: session.note.trim() } : {}),
+      ...(sendsOrderRef ? { order_ref: qrRef.current! } : {}),
     }
     try {
       // Timeout 15s: coi như lỗi mạng (giữ key để thử lại không tạo trùng).
@@ -206,10 +227,7 @@ function PayForm({
       onBusy(false)
       onPaid(created)
       localStorage.setItem(PRINT_KEY, paper)
-      if (paper !== 'NONE') {
-        setReceiptPaper(paper)
-        setPrinting(paper)
-      }
+      if (paper !== 'NONE') void doPrint(paper, created.id)
     } catch (e) {
       onBusy(false)
       setPhase('edit')
@@ -237,6 +255,11 @@ function PayForm({
         setError({ kind: 'stock', items: stockMessages(err.problem?.meta, lines, err.message) })
       } else if (err.code === 'PRICE_CHANGED') {
         onPriceChanged()
+      } else if (err.code === 'CONFLICT' && body.order_ref) {
+        // Mã QR hết hạn (30') / đã dùng: bỏ ref cũ, cấp QR mới.
+        qrRef.current = null
+        setQrEpoch((n) => n + 1)
+        setError({ kind: 'other', message: 'Mã QR đã hết hạn nên đã tạo mã mới. Cho khách quét lại mã mới rồi bấm Hoàn tất.' })
       } else {
         setError({ kind: 'other', message: err.message || 'Không tạo được đơn' })
       }
@@ -295,8 +318,9 @@ function PayForm({
             <Receipt data={receipt} paper={receiptPaper} className="mx-auto" />
           </div>
           <div className="flex min-w-48 flex-1 flex-col gap-2">
-            <Button variant="secondary" size="lg" onClick={() => { setReceiptPaper('K80'); setPrinting('K80') }}>In hóa đơn K80</Button>
-            <Button variant="secondary" size="lg" onClick={() => { setReceiptPaper('K58'); setPrinting('K58') }}>In hóa đơn K58</Button>
+            <Button variant="secondary" size="lg" onClick={() => void doPrint('K80')}>In hóa đơn K80</Button>
+            <Button variant="secondary" size="lg" onClick={() => void doPrint('K58')}>In hóa đơn K58</Button>
+            {printMsg && <p role="status" data-testid="print-msg" className={`m-0 text-sm ${printMsg.ok ? 'text-emerald-700' : 'text-red-800'}`}>{printMsg.text}</p>}
             <Button size="lg" autoFocus onClick={onClose}>Đơn mới ⏎</Button>
           </div>
         </div>
@@ -378,7 +402,7 @@ function PayForm({
       {(mode === 'BANK' || (mode === 'MIXED' && plan.transfer > 0)) && showQr && (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-line p-4">
           {qr.isLoading && <Spinner label="Đang tạo mã VietQR…" />}
-          {qr.isError && <p role="alert" className="m-0 text-red-800">Không tạo được mã QR. Dùng tạm tài khoản ngân hàng của shop và nhập nội dung {qrContent}.</p>}
+          {qr.isError && <p role="alert" className="m-0 text-red-800">Không tạo được mã QR. Dùng tạm tài khoản ngân hàng của shop và nhập nội dung chuyển khoản theo hướng dẫn của shop.</p>}
           {qr.data && (
             <>
               <QrImage value={qr.data.payload} fallbackSrc={qr.data.image_url} size={224} label="Mã VietQR" className="rounded-lg border border-line" />

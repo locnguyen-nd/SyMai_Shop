@@ -96,7 +96,11 @@ function Section({ tab, settings }: { tab: Exclude<Tab, 'users' | 'printers' | '
       <FormGrid>
         <TextField label="Token Zalo Bot (chỉ ghi)" type="password" autoComplete="off" value={draft.notify_zalo_bot_token ?? ''} onFocus={(e) => { if (e.target.value === SECRET_MASK) set({ notify_zalo_bot_token: '' }) }} onChange={(e) => set({ notify_zalo_bot_token: e.target.value })} hint="Giá trị đã lưu hiển thị ***" />
         <TextField label="Giờ gửi báo cáo ngày (HH:mm)" placeholder="21:00" value={draft.daily_report_time ?? ''} error={draft.daily_report_time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.daily_report_time) ? 'Định dạng HH:mm' : undefined} onChange={(e) => set({ daily_report_time: e.target.value })} />
-        <TextField label="Nhà cung cấp OCR" value={draft.ocr_provider ?? ''} onChange={(e) => set({ ocr_provider: e.target.value })} />
+        <SelectField label="Nhà cung cấp OCR" value={draft.ocr_provider ?? 'gemini'} onChange={(e) => set({ ocr_provider: e.target.value as NonNullable<Settings['ocr_provider']> })}>
+          <option value="gemini">Gemini</option>
+          <option value="anthropic">Anthropic</option>
+          <option value="openai_compat">Tương thích OpenAI</option>
+        </SelectField>
         <TextField label="Khóa API OCR (chỉ ghi)" type="password" autoComplete="off" value={draft.ocr_api_key ?? ''} onFocus={(e) => { if (e.target.value === SECRET_MASK) set({ ocr_api_key: '' }) }} onChange={(e) => set({ ocr_api_key: e.target.value })} />
         <p className="m-0 text-sm text-muted sm:col-span-full">Thông báo được xếp hàng (outbox) và gửi nền, không làm chậm bán hàng.</p>
       </FormGrid>

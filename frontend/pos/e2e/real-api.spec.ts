@@ -93,6 +93,40 @@ test.describe('POS với API thật', () => {
     await expect(dialog.getByRole('status').first()).toContainText('Đã thanh toán')
   })
 
+  test('bán Bỉm Bobby → trả hàng theo hóa đơn (hoàn chuyển khoản) → báo đã trả', async ({ page }) => {
+    await loginReal(page)
+    await scan(page, '8935001700035')
+    await page.getByRole('button', { name: /^TIỀN MẶT/ }).click()
+    const dialog = page.getByRole('dialog', { name: 'Thanh toán' })
+    await dialog.getByRole('button', { name: /Hoàn tất/ }).click()
+    const status = dialog.getByRole('status').first()
+    await expect(status).toContainText('Đã thanh toán')
+    const code = /(SM\d{10})/.exec((await status.textContent()) ?? '')?.[1]
+    expect(code).toBeTruthy()
+
+    await page.goto('/pos/returns')
+    await page.getByLabel('Mã hóa đơn').fill(code!)
+    await page.getByRole('button', { name: 'Tìm hóa đơn' }).click()
+    await page.getByRole('list', { name: 'Hóa đơn tìm thấy' }).getByRole('button').first().click()
+    await page.getByRole('button', { name: /^Tăng / }).first().click()
+    await expect(page.getByTestId('refund-preview')).toContainText('215.000')
+    await page.getByLabel('Hoàn tiền bằng').selectOption('BANK_TRANSFER')
+    await page.getByRole('button', { name: 'Xác nhận trả hàng' }).click()
+    await expect(page.getByRole('heading', { name: 'Đã trả hàng' })).toBeVisible()
+    await expect(page.getByTestId('refund-total')).toContainText('215.000')
+  })
+
+  test('in hóa đơn qua máy in mạng: tạo job, báo trạng thái agent', async ({ page }) => {
+    await loginReal(page)
+    await scan(page, '8935001700035')
+    await page.getByRole('button', { name: /^TIỀN MẶT/ }).click()
+    const dialog = page.getByRole('dialog', { name: 'Thanh toán' })
+    await dialog.getByRole('button', { name: /Hoàn tất/ }).click()
+    await expect(dialog.getByRole('status').first()).toContainText('Đã thanh toán')
+    await dialog.getByRole('button', { name: 'In hóa đơn K80' }).click()
+    await expect(dialog.getByTestId('print-msg')).toContainText(/Đã (xếp|gửi) lệnh in|Đã in qua/, { timeout: 30_000 })
+  })
+
   test('tìm "mej" ra sản phẩm', async ({ page }) => {
     await loginReal(page)
     await scanBox(page).click()

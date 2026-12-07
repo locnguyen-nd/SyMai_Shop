@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError, unwrap } from '@symai/api'
+import { ApiError, unwrap, type Schemas } from '@symai/api'
 import { api } from '../../lib/api'
 import { useAuth } from '../../auth/store'
 import { formatDate, formatDateTime, formatVND } from '../../lib/format'
@@ -16,7 +16,14 @@ import { orderKeys, type Order, type OrderItem } from '../orders/api'
 import { clampQty, daysSince, isOverWindow, refundFor, refundTotal, returnableQty, selectedItems, RETURN_WINDOW_DAYS } from './logic'
 
 type Method = 'CASH' | 'BANK_TRANSFER' | 'DEBT'
-interface Result { refund_total: number; lines: { order_item_id: number; qty: number; refund: number }[]; exchange: boolean; order: Order }
+interface Result { refund_total: number; code?: string; lines: { order_item_id: number; qty: number; refund: number }[]; exchange: boolean; order: Order }
+type ReturnDoc = Schemas['OrderReturn']
+
+const RETURN_ERRORS: Record<string, string> = {
+  RETURN_QTY_EXCEEDED: 'Số lượng trả vượt số còn có thể trả. Tải lại hóa đơn rồi chọn lại.',
+  ORDER_NOT_RETURNABLE: 'Đơn này chưa hoàn tất, đã hủy hoặc đã trả hết nên không trả thêm được.',
+  NO_OPEN_SHIFT: 'Chưa mở ca nên không hoàn tiền mặt được. Mở ca hoặc chọn hoàn bằng chuyển khoản / giảm nợ.',
+}
 
 function PinForm({ onApproved, onCancel }: { onApproved: (t: string) => void; onCancel: () => void }) {
   const [pin, setPin] = useState('')
@@ -74,10 +81,26 @@ export function ReturnsPage() {
   const found = useQuery({
     queryKey: ['orders-lookup', searched],
     enabled: !!searched,
-    queryFn: () => unwrap(api.GET('/orders/lookup', { params: { query: { q: searched!.q || undefined, phone: searched!.phone || undefined, date: searched!.date || undefined } } })),
+    // BE chưa có GET /orders/lookup (trùng route /orders/{id}) → dùng GET /orders (q = mã/SĐT/tên), chỉ đơn đã hoàn tất.
+    queryFn: async () => {
+      const r = await unwrap(
+        api.GET('/orders', {
+          params: { query: { q: searched!.q || searched!.phone || undefined, status: 'COMPLETED', from: searched!.date || undefined, to: searched!.date || undefined, limit: 20 } },
+        }),
+      )
+      return r.items ?? []
+    },
   })
 
-  const lines = (order?.items ?? []) as OrderItem[]
+  // Các phiếu trả đã có của đơn → SL đã trả theo dòng (BE chưa trả returned_qty trong Order).
+  const prior = useQuery({
+    queryKey: ['order-returns', order?.id],
+    enabled: !!order?.id,
+    queryFn: () => unwrap(api.GET('/orders/{id}/returns', { params: { path: { id: order!.id! } } })) as Promise<ReturnDoc[]>,
+  })
+  const returnedByItem = new Map<number, number>()
+  for (const r of prior.data ?? []) for (const i of r.items ?? []) returnedByItem.set(i.order_item_id!, (returnedByItem.get(i.order_item_id!) ?? 0) + (i.qty ?? 0))
+  const lines = ((order?.items ?? []) as OrderItem[]).map((l) => ({ ...l, returned_qty: prior.data ? (returnedByItem.get(l.id!) ?? 0) : l.returned_qty }))
   const total = refundTotal(lines, sel)
   const items = selectedItems(lines, sel)
   const over = isOverWindow(order?.created_at)
@@ -88,13 +111,20 @@ export function ReturnsPage() {
       const res = await unwrap(
         api.POST('/orders/{id}/returns', { params: { path: { id: order!.id! }, header: { 'Idempotency-Key': keys.current.keyFor(body) } }, body: body as never }),
       )
-      return { res: res as unknown as { refund_total?: number }, exchange }
+      return { res: res as ReturnDoc, exchange }
     },
     onSuccess: ({ res, exchange }) => {
       keys.current.reset()
       void qc.invalidateQueries({ queryKey: orderKeys.all })
+      void qc.invalidateQueries({ queryKey: ['order-returns'] })
       setNeedPin(null)
-      const done: Result = { refund_total: res.refund_total ?? total, lines: items.map((i) => ({ order_item_id: i.order_item_id, qty: i.qty, refund: 0 })), exchange, order: order! }
+      const done: Result = {
+        refund_total: res.refund_amount ?? total,
+        code: res.code,
+        lines: items.map((i) => ({ order_item_id: i.order_item_id, qty: i.qty, refund: res.items?.find((x) => x.order_item_id === i.order_item_id)?.refund_amount ?? 0 })),
+        exchange,
+        order: order!,
+      }
       if (exchange) {
         cart.addTab()
         if (order!.customer?.id)
@@ -108,7 +138,7 @@ export function ReturnsPage() {
     onError: (e) => {
       setNeedPin(null)
       if (e instanceof ApiError && e.code === 'APPROVAL_REQUIRED') setNeedPin(false)
-      setError(e instanceof Error ? e.message : 'Không trả hàng được')
+      setError(e instanceof ApiError && RETURN_ERRORS[e.code ?? ''] ? RETURN_ERRORS[e.code ?? ''] : e instanceof Error ? e.message : 'Không trả hàng được')
     },
   })
 
@@ -131,13 +161,13 @@ export function ReturnsPage() {
       <div>
         <PageHeader title="Đã trả hàng" />
         <Card>
-          <p className="mt-0 text-lg">Đơn <b>{result.order.code}</b> · hoàn <b data-testid="refund-total">{formatVND(result.refund_total, true)}</b></p>
+          <p className="mt-0 text-lg">Đơn <b>{result.order.code}</b>{result.code && <> · phiếu <b>{result.code}</b></>} · hoàn <b data-testid="refund-total">{formatVND(result.refund_total, true)}</b></p>
           <ul className="m-0 list-none p-0">
             {result.lines.map((l) => {
               const it = (result.order.items ?? []).find((i) => i.id === l.order_item_id)
               return (
                 <li key={l.order_item_id} className="py-1">
-                  {it?.product_name} × {l.qty} → hoàn về lô {(it?.batches ?? []).map((b) => `${b.batch_code} (HSD ${formatDate(b.expiry_date)})`).join(', ')}
+                  {it?.product_name} × {l.qty}{l.refund > 0 && ` (${formatVND(l.refund, true)})`} → hoàn về lô {(it?.batches ?? []).map((b) => `${b.batch_code} (HSD ${formatDate(b.expiry_date)})`).join(', ')}
                 </li>
               )
             })}

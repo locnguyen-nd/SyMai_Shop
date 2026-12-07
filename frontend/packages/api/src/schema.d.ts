@@ -988,7 +988,6 @@ export interface paths {
                 content: {
                     "application/json": {
                         to: components["schemas"]["OrderStatus"];
-                        shipping_fee?: number;
                         note?: string;
                         /** @default true */
                         notify_customer?: boolean;
@@ -1055,6 +1054,80 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/print/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description OWNER. Danh sách Print Agent (không bao giờ trả token/token_hash). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id?: number;
+                            name?: string;
+                            is_active?: boolean;
+                            /** Format: date-time */
+                            last_seen_at?: string | null;
+                            /** @description last_seen_at trong 60 giây gần nhất */
+                            online?: boolean;
+                        }[];
+                    };
+                };
+                403: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        /** @description Tạo Print Agent; trả `token` đúng 1 lần (chỉ lưu hash). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        name: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id?: number;
+                            token?: string;
+                        };
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -1222,51 +1295,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/print/agents": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Tạo Print Agent; trả `token` đúng 1 lần (chỉ lưu hash). */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": {
-                        name: string;
-                    };
-                };
-            };
-            responses: {
-                /** @description Created */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            id?: number;
-                            token?: string;
-                        };
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/print/jobs": {
         parameters: {
             query?: never;
@@ -1276,7 +1304,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Tạo job in. Bấm đúp cùng Idempotency-Key không in 2 lần. `printer_id` bỏ trống = máy mặc định. */
+        /**
+         * @description Tạo job in. Bấm đúp cùng Idempotency-Key không in 2 lần. `printer_id` bỏ trống = máy mặc định.
+         *     Chỉ RECEIPT và PACKING_SLIP tạo job; SHELF_LABEL và DAILY_REPORT trả 422 (in từ trình duyệt/PDF).
+         *     Máy in BLUETOOTH_* và BROWSER không tạo job: client tự in và nhận payload qua `/orders/{id}/receipt`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1310,6 +1342,7 @@ export interface paths {
                     };
                 };
                 409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -3134,7 +3167,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Cấu hình công khai cho storefront (tên shop, giờ mở cửa, link Zalo/Messenger, flags voucher/flash_sale/web_redeem). Cache 60s. */
+        /** @description Cấu hình công khai cho storefront (tên shop, shop_hours, shop_zalo_url, shop_messenger_url, flags voucher/flash_sale/web_redeem). Cache 60s. */
         get: {
             parameters: {
                 query?: never;
@@ -4460,9 +4493,37 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /** @description Các phiếu trả hàng của đơn. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OrderReturn"][];
+                    };
+                };
+            };
+        };
         put?: never;
-        /** @description Trả hàng một phần/toàn bộ. Hoàn kho đúng lô (order_item_batches), hoàn tiền hoặc giảm nợ. */
+        /**
+         * @description Trả hàng một phần/toàn bộ. Hoàn kho đúng lô (order_item_batches), hoàn tiền hoặc giảm nợ.
+         *     Giảm giá cấp đơn được phân bổ theo tỉ lệ giá trị dòng (BR-26), tổng hoàn không vượt số khách đã trả.
+         *     Lỗi: 409 RETURN_QTY_EXCEEDED (vượt SL còn trả được), 409 ORDER_NOT_RETURNABLE (đơn chưa hoàn tất/đã hủy/đã trả hết),
+         *     409 NO_OPEN_SHIFT (hoàn tiền mặt khi chưa mở ca), 422 VALIDATION_ERROR (DEBT mà đơn không có khách),
+         *     403 APPROVAL_REQUIRED (quá hạn đổi trả, thiếu approval_token RETURN_OVER_WINDOW).
+         */
         post: {
             parameters: {
                 query?: never;
@@ -4484,6 +4545,8 @@ export interface paths {
                         /** @enum {string} */
                         refund_method?: "CASH" | "BANK_TRANSFER" | "DEBT";
                         reason?: string;
+                        /** @description Action RETURN_OVER_WINDOW khi quá return_window_days */
+                        approval_token?: string;
                     };
                 };
             };
@@ -4493,8 +4556,12 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["OrderReturn"];
+                    };
                 };
+                403: components["responses"]["Problem"];
+                409: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -4774,6 +4841,137 @@ export interface paths {
                             next_cursor?: string | null;
                         };
                     };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/store/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Giá/tồn/nhãn/flash "tươi" cho trang SSG (P0-3). `slugs` tối đa 50 (nhiều hơn → 422). Slug lạ bị bỏ qua, không lỗi.
+         *     Cache CDN `public, s-maxage=60, stale-while-revalidate=300`. Không lộ số tồn, chỉ in_stock; không lộ giá vốn.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Danh sách slug cách nhau dấu phẩy, tối đa 50 */
+                    slugs: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items?: components["schemas"]["StoreAvailabilityItem"][];
+                            /** Format: date-time */
+                            server_now?: string;
+                        };
+                    };
+                };
+                422: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/store/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Nhận sự kiện funnel từ `navigator.sendBeacon` (P0-9). Chấp nhận `application/json` hoặc `text/plain` (sendBeacon không cần preflight).
+         *     Tối đa 20 sự kiện/yêu cầu, 8 KB; rate limit 120 yêu cầu/phút/IP; chỉ nhận Origin của storefront; không ghi IP, không PII.
+         *     Luôn trả 204 nhanh, lỗi nội bộ không ảnh hưởng người dùng; flag `store_events` tắt → 204 và bỏ qua.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        events: components["schemas"]["StoreEvent"][];
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                413: components["responses"]["Problem"];
+                429: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/store-funnel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description OWNER. Phễu view_item → add_to_cart → begin_checkout → purchase theo ngày và theo nguồn (utm). */
+        get: {
+            parameters: {
+                query: {
+                    from: string;
+                    to: string;
+                    group_by?: "day" | "source";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
             };
         };
@@ -5100,7 +5298,6 @@ export interface paths {
                     content: {
                         "application/json": {
                             discount?: number;
-                            free_shipping?: boolean;
                         };
                     };
                 };
@@ -6291,6 +6488,304 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/webhooks/zalo-bot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Webhook Zalo Bot (ADR-10). Xác thực header secret_token đã đặt khi setWebhook. Tin /dangky <PIN> từ OWNER/STAFF lưu chat_id vào settings notify.zalo_bot_recipients (PIN đăng ký dùng 1 lần, TTL 10 phút do /notifications/zalo-bot/pairing-code cấp). Luôn trả 200 nhanh. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Sai secret */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/vapid-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Khóa công khai VAPID cho PushManager.subscribe. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            public_key?: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Lưu PushSubscription của thiết bị hiện tại cho người dùng đăng nhập (upsert theo endpoint). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        endpoint: string;
+                        keys: {
+                            p256dh: string;
+                            auth: string;
+                        };
+                        user_agent?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Saved */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        /** @description Hủy đăng ký thiết bị hiện tại. */
+        delete: {
+            parameters: {
+                query: {
+                    endpoint: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description OWNER. Gửi tin thử qua mọi kênh đã bật (zalo_bot, webpush, sse) và trả kết quả từng kênh. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            channel?: string;
+                            ok?: boolean;
+                            error?: string | null;
+                        }[];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/zalo-bot/pairing-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description OWNER. Cấp mã ghép cặp 6 số, TTL 10 phút, để người dùng nhắn `/dangky <mã>` cho bot. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            code?: string;
+                            /** Format: date-time */
+                            expires_at?: string;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/outbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description OWNER. Sự kiện gửi lỗi/DEAD để xem và gửi lại. */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "PENDING" | "PROCESSING" | "SENT" | "DEAD";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/outbox/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description OWNER. Đặt DEAD → PENDING, attempts=0. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/webhooks/messenger": {
         parameters: {
             query?: never;
@@ -6426,6 +6921,26 @@ export interface components {
             /** Format: date-time */
             updated_at?: string;
         };
+        OrderReturn: {
+            id?: number;
+            /** @example TH2612060001 */
+            code?: string;
+            order_id?: number;
+            /** @enum {string} */
+            refund_method?: "CASH" | "BANK_TRANSFER" | "DEBT";
+            refund_amount?: number;
+            points_reversed?: number;
+            reason?: string | null;
+            /** Format: date-time */
+            created_at?: string;
+            items?: {
+                order_item_id?: number;
+                qty?: number;
+                refund_amount?: number;
+                /** @description Phần giảm giá cấp đơn đã phân bổ cho lần trả này */
+                order_discount_share?: number;
+            }[];
+        };
         /** @enum {string} */
         ApprovalAction: "DISCOUNT_OVER_LIMIT" | "DEBT_OVER_LIMIT" | "CANCEL_PAID_ORDER" | "BELOW_COST" | "RETURN_OVER_WINDOW";
         /** @description Một dòng lỗi của đơn; mảng này liệt kê TẤT CẢ dòng lỗi, không chỉ dòng đầu tiên. */
@@ -6491,7 +7006,32 @@ export interface components {
         } | null;
         /** @description Cấu hình key-value; chỉ các khóa dưới đây được phép (khóa lạ → 400). */
         Settings: {
+            /** @example Sỹ Mai Shop */
             shop_name?: string;
+            /** @example Nguyễn Thị Mai */
+            shop_owner_name?: string;
+            /** @example Nguyễn Mai */
+            shop_facebook_name?: string;
+            /**
+             * @description Link trang Facebook của shop (không kèm tham số theo dõi như mibextid)
+             * @example https://www.facebook.com/share/18cKb1k1kH/
+             */
+            shop_facebook_url?: string;
+            /**
+             * @description Giờ mở cửa, hiển thị footer/trang giới thiệu/hóa đơn; chuỗi rỗng = không hiển thị
+             * @example 07:30–21:00 hằng ngày
+             */
+            shop_hours?: string;
+            /**
+             * @description Link Zalo cho nút nổi và trang thành công
+             * @example https://zalo.me/0965789728
+             */
+            shop_zalo_url?: string;
+            /**
+             * @description Link Messenger (m.me), ?ref=order_<mã> được thêm ở client. Rỗng → client dùng shop_facebook_url cho nút Messenger (không gắn ref)
+             * @example https://m.me/<page>
+             */
+            shop_messenger_url?: string;
             shop_phone?: string;
             shop_address?: string;
             /** @description BIN ngân hàng VietQR, vd 970436 */
@@ -6522,7 +7062,15 @@ export interface components {
             daily_report_time?: string;
             /** @description Ghi được */
             notify_zalo_bot_token?: string;
-            ocr_provider?: string;
+            /**
+             * @default gemini
+             * @enum {string}
+             */
+            ocr_provider: "gemini" | "anthropic" | "openai_compat";
+            /** @example gemini-2.5-flash-lite */
+            ocr_model?: string;
+            /** @description Chỉ cho openai_compat */
+            ocr_base_url?: string;
             /** @description Ghi được */
             ocr_api_key?: string;
             feature_flags?: {
@@ -6744,7 +7292,7 @@ export interface components {
             /** @example 409 */
             status: number;
             /** @enum {string} */
-            code: "VALIDATION_ERROR" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "INSUFFICIENT_STOCK" | "OUT_OF_STOCK" | "PRICE_CHANGED" | "INVALID_TRANSITION" | "IDEMPOTENCY_CONFLICT" | "APPROVAL_REQUIRED" | "DEBT_LIMIT_EXCEEDED" | "PHONE_EXISTS" | "RATE_LIMITED" | "CAPTCHA_FAILED" | "LOCKED" | "LABEL_CODE_EXISTS" | "LABEL_IN_USE" | "LABEL_SYSTEM" | "ICON_UNKNOWN" | "LIMIT_REACHED" | "AMOUNT_EXCEEDS_DEBT" | "CONFLICT" | "VOUCHER_INVALID" | "POINTS_INSUFFICIENT" | "POINTS_OVER_LIMIT" | "STOCKTAKE_NOT_COUNTING" | "PRODUCT_OUT_OF_SCOPE";
+            code: "VALIDATION_ERROR" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "INSUFFICIENT_STOCK" | "OUT_OF_STOCK" | "PRICE_CHANGED" | "INVALID_TRANSITION" | "IDEMPOTENCY_CONFLICT" | "APPROVAL_REQUIRED" | "DEBT_LIMIT_EXCEEDED" | "PHONE_EXISTS" | "RATE_LIMITED" | "CAPTCHA_FAILED" | "LOCKED" | "LABEL_CODE_EXISTS" | "LABEL_IN_USE" | "LABEL_SYSTEM" | "ICON_UNKNOWN" | "LIMIT_REACHED" | "AMOUNT_EXCEEDS_DEBT" | "CONFLICT" | "RETURN_QTY_EXCEEDED" | "ORDER_NOT_RETURNABLE" | "NO_OPEN_SHIFT" | "VOUCHER_INVALID" | "POINTS_INSUFFICIENT" | "POINTS_OVER_LIMIT" | "STOCKTAKE_NOT_COUNTING" | "PRODUCT_OUT_OF_SCOPE";
             detail?: string;
             errors?: {
                 field?: string;
@@ -6942,7 +7490,11 @@ export interface components {
             }[];
             subtotal?: number;
             discount_amount?: number;
-            shipping_fee?: number;
+            /**
+             * @description Luôn 0: shop không thu phí ship (BR-25)
+             * @enum {integer}
+             */
+            shipping_fee?: 0;
             total?: number;
             paid_amount?: number;
             change_amount?: number;
@@ -6994,8 +7546,64 @@ export interface components {
                 compare_at_price?: number | null;
                 in_stock?: boolean;
             }[];
-            /** @example Date xa T12/2027 */
+            /**
+             * @deprecated
+             * @description Dùng labels[] (nhãn far_expiry) và nearest_expiry_month
+             * @example Date xa T12/2027
+             */
             far_expiry_label?: string | null;
+            /**
+             * @description Tháng HSD của lô FEFO sắp bán (không lộ số lô, số lượng)
+             * @example 2027-12
+             */
+            nearest_expiry_month?: string | null;
+            sku?: string;
+            /** @description Mã vạch đơn vị gốc, cho JSON-LD Product */
+            gtin?: string | null;
+            /**
+             * Format: date-time
+             * @description Cho lastmod sitemap
+             */
+            updated_at?: string;
+            /** @description Nhãn đang bật, theo sort_order (S-01) */
+            labels?: components["schemas"]["LabelPublic"][];
+            flash?: components["schemas"]["FlashInfo"];
+        };
+        /** @description Phần dữ liệu thay đổi nhanh của SP để overlay lên trang tĩnh. */
+        StoreAvailabilityItem: {
+            slug?: string;
+            units?: {
+                unit_id?: number;
+                price?: number;
+                compare_at_price?: number | null;
+                in_stock?: boolean;
+            }[];
+            flash?: components["schemas"]["FlashInfo"];
+            labels?: components["schemas"]["LabelPublic"][];
+            nearest_expiry_month?: string | null;
+            /** @deprecated */
+            far_expiry_label?: string | null;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        /** @description Sự kiện funnel ẩn danh; KHÔNG chứa SĐT, tên, địa chỉ hay IP. */
+        StoreEvent: {
+            /** @enum {string} */
+            name: "view_item" | "add_to_cart" | "begin_checkout" | "purchase";
+            /** Format: date-time */
+            ts: string;
+            /** @description Chuỗi ngẫu nhiên phía client, không liên kết với khách */
+            session_id: string;
+            slug?: string;
+            unit_id?: number;
+            /** @description Giá trị VND (add_to_cart/purchase) */
+            value?: number;
+            /** @description Chỉ với purchase */
+            order_code?: string;
+            /** @description utm_source, utm_medium, utm_campaign, ref (bài viết) */
+            utm?: {
+                [key: string]: string;
+            };
         };
         StoreOrderInput: {
             turnstile_token: string;
@@ -7066,7 +7674,7 @@ export interface components {
             code?: string;
             name?: string;
             /** @enum {string} */
-            kind?: "PERCENT" | "AMOUNT" | "FREESHIP";
+            kind?: "PERCENT" | "AMOUNT";
             value?: number;
             max_discount?: number | null;
             min_order?: number;

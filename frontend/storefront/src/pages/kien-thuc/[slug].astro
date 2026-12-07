@@ -63,7 +63,7 @@ const inline = p.products[0]
       <section aria-labelledby="h-prods" class="mt-4">
         <h2 id="h-prods" class="mb-2 text-lg font-bold">Sản phẩm nhắc đến trong bài</h2>
         <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 md:grid-cols-3">
-          {p.products.map((x) => <ProductCard product={x} />)}
+          {p.products.map((x) => <ProductCard client:visible product={x} />)}
         </ul>
       </section>
     )}

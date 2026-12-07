@@ -1,5 +1,5 @@
 ---
-import CartCount from './CartCount.tsx'
+import CartBadge from './CartBadge.astro'
 interface Props { current?: 'home' | 'catalog' | 'promo' | 'blog' | 'cart' | 'lookup' }
 const { current } = Astro.props
 const item = 'relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs no-underline'
@@ -22,7 +22,7 @@ const cur = (k: string) => (current === k ? 'page' : undefined)
   <a href="/gio-hang" aria-label="Giỏ hàng" class={cls('cart')} aria-current={cur('cart')}>
     <span class="relative inline-flex h-6 w-8 items-center justify-center">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6h15l-1.5 9h-12z"/><path d="M6 6 5 3H2"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg>
-      <CartCount client:load />
+      <CartBadge />
     </span>Giỏ hàng
   </a>
 </nav>

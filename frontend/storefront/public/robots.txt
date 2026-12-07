@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /gio-hang
+Disallow: /dat-hang-thanh-cong
+Disallow: /catalog/
+
+Sitemap: https://shop.symaishop.vn/sitemap-index.xml

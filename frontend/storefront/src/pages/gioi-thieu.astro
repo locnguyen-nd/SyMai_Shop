@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro'
 import { fetchPage } from '../lib/data'
 import { SHOP, ZALO_URL } from '../lib/config'
+import { storeJsonLd } from '../lib/seo'
 
 const page = await fetchPage('gioi-thieu')
 const PROMISES = [
@@ -12,7 +13,7 @@ const PROMISES = [
 ]
 const BRANDS = ['Meiji', 'Morinaga', 'Aptamil', 'Merries', 'Huggies', 'Bobby', 'Moony', '+ khác']
 ---
-<Base title="Về Sỹ Mai Shop" description="Câu chuyện, cam kết chính hãng và thông tin cửa hàng Sỹ Mai Shop." path="/gioi-thieu" jsonLd={{ '@context': 'https://schema.org', '@type': 'LocalBusiness', name: 'Sỹ Mai Shop', address: SHOP.address, telephone: SHOP.hotline, openingHours: 'Mo-Su 07:00-21:30' }}>
+<Base title="Về Sỹ Mai Shop" description="Câu chuyện, cam kết chính hãng và thông tin cửa hàng Sỹ Mai Shop." path="/gioi-thieu" jsonLd={storeJsonLd()}>
   <div class="mx-auto flex max-w-3xl flex-col gap-5">
     <h1 class="m-0 text-2xl font-bold">{page?.title ?? 'Về Sỹ Mai Shop'}</h1>
     <div class="leading-7 text-ink-2" set:html={page?.html ?? ''} />

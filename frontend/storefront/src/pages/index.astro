@@ -2,15 +2,17 @@
 import Base from '../layouts/Base.astro'
 import { ProductCard } from '../components/ProductCard'
 import Countdown from '../components/Countdown.tsx'
-import { fetchHome } from '../lib/data'
-import { AGE_LABELS, CATEGORIES, formatDate, formatVND } from '../lib/format'
-import { SHOP, SITE_NAME, SITE_URL, ZALO_GROUP_URL } from '../lib/config'
+import { fetchCatalog, fetchHome } from '../lib/data'
+import { AGE_LABELS, CATEGORIES, formatDate } from '../lib/format'
+import { FREE_SHIP_TEXT, SHOP, SITE_NAME, ZALO_GROUP_URL } from '../lib/config'
+import { storeJsonLd } from '../lib/seo'
 import { FLAGS } from '../lib/flags'
 
 const { banners, flash, combos, bestSellers, posts } = await fetchHome()
 const hero = banners[0]
 const CAT_ICON: Record<string, string> = { 'sua-bot': '/img/milk.svg', 'bim-ta': '/img/diaper.svg', 'sua-nuoc': '/img/box.svg', 'an-dam': '/img/food.svg' }
-const flashItems = FLAGS.flash_sale && flash ? (flash.items ?? []).slice(0, 4) : []
+// Thẻ flash dùng chung ProductCard (bấm được, có nút mua, đếm ngược theo flash của SP).
+const flashItems = FLAGS.flash_sale && flash ? (await fetchCatalog()).items.filter((p) => p.flash).slice(0, 4) : []
 const TRUST = ['Chính hãng 100%', 'Date xa, rõ lô', 'Giao nhanh trong ngày', 'Đổi trả dễ']
 ---
 <Base
@@ -18,17 +20,9 @@ const TRUST = ['Chính hãng 100%', 'Date xa, rõ lô', 'Giao nhanh trong ngày'
   description="Sữa bột, bỉm tã, đồ ăn dặm chính hãng cho mẹ và bé. Date xa, rõ lô, giá thùng tiết kiệm, giao nhanh."
   nav="home"
   path="/"
-  jsonLd={{
-    '@context': 'https://schema.org',
-    '@type': 'Store',
-    name: SITE_NAME,
-    url: SITE_URL,
-    description: 'Cửa hàng sữa, bỉm tã, đồ ăn dặm chính hãng cho mẹ và bé.',
-    address: SHOP.address,
-    openingHours: 'Mo-Su 07:00-21:30',
-  }}
+  jsonLd={storeJsonLd()}
 >
-  <p class="m-0 mb-3 rounded-xl bg-brand-50 px-3 py-2 text-center text-sm text-brand-800">Giao nhanh nội thành · Phí ship báo sau khi shop xác nhận đơn</p>
+  <p class="m-0 mb-3 rounded-xl bg-brand-50 px-3 py-2 text-center text-sm text-brand-800">{FREE_SHIP_TEXT} · Giao nhanh, nhận hàng rồi thanh toán (COD)</p>
 
   <section aria-label="Ưu đãi nổi bật" class="grid gap-3 md:grid-cols-[2fr_1fr]">
     <a href={hero?.link_url ?? '/khuyen-mai'} class="flex flex-col gap-2 rounded-2xl bg-gradient-to-br from-brand-700 to-brand-400 p-5 text-white no-underline md:p-8">
@@ -73,23 +67,8 @@ const TRUST = ['Chính hãng 100%', 'Date xa, rõ lô', 'Giao nhanh trong ngày'
         <Countdown client:load endsAt={flash.ends_at!} />
         <a href={`/khuyen-mai/${flash.slug}`} class="ml-auto inline-flex min-h-11 items-center font-semibold">Xem tất cả</a>
       </div>
-      <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4">
-        {flashItems.map((i) => {
-          const pct = i.qty_limit ? Math.round(((i.sold_qty ?? 0) / i.qty_limit) * 100) : 0
-          return (
-            <li class="flex flex-col gap-1.5 rounded-[14px] border border-line-soft bg-white p-3">
-              <span class="font-semibold leading-5">{i.product_name}</span>
-              <b class="text-brand-800">{formatVND(i.sale_price ?? i.price ?? 0)}</b>
-              {i.sale_price != null && <s class="text-sm text-muted">{formatVND(i.price ?? 0)}</s>}
-              {i.qty_limit ? (
-                <>
-                  <span class="h-2 overflow-hidden rounded-full bg-brand-100"><i class="block h-full bg-brand-700" style={`width:${pct}%`}></i></span>
-                  <span class="text-xs text-muted">Đã bán {i.sold_qty}/{i.qty_limit}</span>
-                </>
-              ) : null}
-            </li>
-          )
-        })}
+      <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 md:grid-cols-3 lg:grid-cols-4">
+        {flashItems.map((p, i) => <ProductCard client:visible product={p} eager={i < 2} />)}
       </ul>
     </section>
   )}
@@ -101,7 +80,7 @@ const TRUST = ['Chính hãng 100%', 'Date xa, rõ lô', 'Giao nhanh trong ngày'
         <a href="/khuyen-mai" class="inline-flex min-h-11 items-center font-semibold">Xem tất cả</a>
       </div>
       <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4">
-        {combos.map((p) => <ProductCard product={p} />)}
+        {combos.map((p) => <ProductCard client:visible product={p} />)}
       </ul>
     </section>
   )}
@@ -112,7 +91,7 @@ const TRUST = ['Chính hãng 100%', 'Date xa, rõ lô', 'Giao nhanh trong ngày'
       <a href="/danh-muc" class="inline-flex min-h-11 items-center font-semibold">Xem thêm</a>
     </div>
     <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4" data-testid="best-sellers">
-      {bestSellers.map((p, i) => <ProductCard product={p} eager={i < 2} />)}
+      {bestSellers.map((p, i) => <ProductCard client:visible product={p} eager={i < 2} />)}
     </ul>
   </section>
 

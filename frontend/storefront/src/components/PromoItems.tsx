@@ -1,30 +1,21 @@
-import { useState } from 'react'
 import type { Promotion } from '../lib/data'
 import { addToCart } from '../lib/cart'
 import { formatVND } from '../lib/format'
+import { showToast } from '../lib/toast'
 
 type PItem = NonNullable<Promotion['items']>[number]
 
 /** Danh sách SP trong chương trình khuyến mãi + thêm giỏ (giá cuối do server tính lại). */
 export default function PromoItems({ items, flash }: { items: PItem[]; flash: boolean }) {
-  const [added, setAdded] = useState('')
   const add = (i: PItem) => {
     addToCart(
       { unit_id: i.unit_id!, slug: '', name: i.product_name!, unit_name: i.unit_name!, price: i.sale_price ?? i.price!, image: '/img/box.svg' },
       1,
     )
-    setAdded(`Đã thêm ${i.product_name} vào giỏ`)
+    showToast(`Đã thêm ${i.product_name} vào giỏ`)
   }
   return (
     <div className="flex flex-col gap-3">
-      {added && (
-        <p role="status" className="m-0 rounded-xl bg-mint-50 px-3 py-2 text-mint-800">
-          {added}.{' '}
-          <a href="/gio-hang" className="inline-flex min-h-11 items-center font-semibold">
-            Xem giỏ hàng
-          </a>
-        </p>
-      )}
       <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
         {items.map((i) => {
           const limit = i.qty_limit ?? 0

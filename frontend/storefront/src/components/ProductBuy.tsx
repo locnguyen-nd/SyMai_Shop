@@ -1,11 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Product } from '../lib/types'
 import { formatVND } from '../lib/format'
 import { addToCart } from '../lib/cart'
-import { messengerAskLink, zaloAskLink } from '../lib/config'
+import { useFresh } from '../lib/fresh'
+import { track } from '../lib/analytics'
+import { FREE_SHIP_TEXT, messengerAskLink, zaloAskLink } from '../lib/config'
 
 /** Island chi tiết SP: chọn đơn vị (Lon/Thùng), số lượng, thêm giỏ, hỏi Zalo/Messenger. */
-export default function ProductBuy({ product: p }: { product: Product }) {
+export default function ProductBuy({ product }: { product: Product }) {
+  const p = useFresh(product)
+  useEffect(() => track('view_item', { slug: product.slug }), [product.slug])
   const firstInStock = p.units.find((u) => u.in_stock) ?? p.units[0]
   const [unitId, setUnitId] = useState(firstInStock?.unit_id)
   const [qty, setQty] = useState(1)
@@ -95,6 +99,10 @@ export default function ProductBuy({ product: p }: { product: Product }) {
         </button>
         <span className={`ml-auto text-sm ${soldOut ? 'text-muted' : 'text-mint-700'}`}>{soldOut ? 'Hết hàng' : 'Còn hàng'}</span>
       </div>
+
+      <p className="m-0 text-sm font-medium text-mint-800" data-testid="free-ship">
+        🚚 {FREE_SHIP_TEXT}
+      </p>
 
       {added && (
         <p role="status" className="m-0 rounded-xl bg-mint-50 px-3 py-2 text-mint-800">

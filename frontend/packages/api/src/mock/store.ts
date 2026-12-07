@@ -30,6 +30,21 @@ export const storeHandlers = [
     return HttpResponse.json(catalogQuery(new URL(request.url).searchParams))
   }),
 
+  // P0-3 (đề xuất, chưa có trong openapi 0.6.3): giá/tồn/flash tươi theo slug, CDN cache 60s.
+  http.get(`${API}/store/availability`, ({ request }) => {
+    const slugs = (new URL(request.url).searchParams.get('slugs') ?? '').split(',').filter(Boolean).slice(0, 50)
+    const items = storeProducts()
+      .filter((p) => slugs.includes(p.slug!))
+      .map((p) => ({
+        slug: p.slug,
+        units: (p.units ?? []).map((u) => ({ unit_id: u.unit_id, price: u.price, compare_at_price: u.compare_at_price ?? null, in_stock: u.in_stock })),
+        flash: p.flash ? { ...p.flash, server_now: new Date().toISOString() } : null,
+        far_expiry_label: p.far_expiry_label ?? null,
+        labels: p.labels ?? [],
+      }))
+    return HttpResponse.json({ items, server_now: new Date().toISOString() })
+  }),
+
   http.get(`${API}/store/products/:slug`, ({ params }) => {
     const p = storeProducts().find((x) => x.slug === params.slug)
     return p ? HttpResponse.json(p) : problem(404, 'NOT_FOUND', 'Không tìm thấy sản phẩm')

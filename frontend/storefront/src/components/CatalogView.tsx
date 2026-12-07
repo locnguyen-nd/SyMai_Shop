@@ -1,96 +1,102 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Facets, Product } from '../lib/types'
 import { AGE_LABELS, CATEGORIES, DIAPER_SIZES, formatVND } from '../lib/format'
-import { addToCart } from '../lib/cart'
+import { EMPTY, PAGE_SIZE, PRICE_RANGES, filterIndex, fromSearch, isDefault, toSearch, type Filters, type IndexEntry } from '../lib/catalog'
 import { ProductCard } from './ProductCard'
 
-const PRICE_RANGES = [
-  { key: 'lt200', label: 'Dưới 200.000đ', min: 0, max: 200000 },
-  { key: '200-500', label: '200.000đ – 500.000đ', min: 200000, max: 500000 },
-  { key: '500-1000', label: '500.000đ – 1.000.000đ', min: 500000, max: 1000000 },
-  { key: 'gt1000', label: 'Trên 1.000.000đ', min: 1000000, max: Infinity },
-] as const
-
-const fold = (s: string) =>
-  s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase()
-const slugOf = (s: string) => fold(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-const priceOf = (p: Product) => (p.units.find((u) => u.in_stock) ?? p.units[0])?.price ?? 0
-
-interface Filters {
-  q: string
-  cat: string
-  age: string
-  brands: string[]
-  size: string
-  price: string
-  sort: string
-}
-const EMPTY: Filters = { q: '', cat: '', age: '', brands: [], size: '', price: '', sort: 'popular' }
-
-function fromUrl(): Filters {
-  const sp = new URLSearchParams(location.search)
-  return {
-    q: sp.get('q') ?? '',
-    cat: sp.get('category') ?? '',
-    age: sp.get('age') ?? '',
-    brands: (sp.get('brand') ?? '').split(',').filter(Boolean),
-    size: sp.get('size') ?? '',
-    price: sp.get('price') ?? '',
-    sort: sp.get('sort') ?? 'popular',
+const jsonCache = new Map<string, Promise<unknown>>()
+function getJson<T>(url: string): Promise<T> {
+  if (!jsonCache.has(url)) {
+    const p = fetch(url).then((r) => {
+      if (!r.ok) throw new Error(url)
+      return r.json()
+    })
+    p.catch(() => jsonCache.delete(url))
+    jsonCache.set(url, p)
   }
-}
-function toUrl(f: Filters) {
-  const sp = new URLSearchParams()
-  if (f.q) sp.set('q', f.q)
-  if (f.cat) sp.set('category', f.cat)
-  if (f.age) sp.set('age', f.age)
-  if (f.brands.length) sp.set('brand', f.brands.join(','))
-  if (f.size) sp.set('size', f.size)
-  if (f.price) sp.set('price', f.price)
-  if (f.sort !== 'popular') sp.set('sort', f.sort)
-  const s = sp.toString()
-  return location.pathname + (s ? `?${s}` : '')
+  return jsonCache.get(url) as Promise<T>
 }
 
-export function applyFilters(items: Product[], f: Filters): Product[] {
-  const q = fold(f.q).trim()
-  const range = PRICE_RANGES.find((r) => r.key === f.price)
-  let rows = items.filter((p) => {
-    if (q && !q.split(/\s+/).every((t) => fold(`${p.name} ${p.brand}`).includes(t))) return false
-    if (f.cat && !p.tags.includes(`cat:${f.cat}`)) return false
-    if (f.age && !p.age_ranges.includes(f.age)) return false
-    if (f.brands.length && !f.brands.includes(slugOf(p.brand))) return false
-    if (f.size && p.size_label !== f.size) return false
-    if (range && !(priceOf(p) >= range.min && priceOf(p) < range.max)) return false
-    return true
-  })
-  if (f.sort === 'price_asc') rows = [...rows].sort((a, b) => priceOf(a) - priceOf(b))
-  if (f.sort === 'price_desc') rows = [...rows].sort((a, b) => priceOf(b) - priceOf(a))
-  return rows
-}
-
-export default function CatalogView({ items, facets }: { items: Product[]; facets: Facets }) {
+/**
+ * Island danh mục (P0-4): HTML chỉ chứa PAGE_SIZE SP đầu; khi khách tìm/lọc/"Xem thêm" mới tải chỉ mục gọn
+ * (/catalog/index.json) và các shard dữ liệu (/catalog/N.json), tránh nhúng toàn bộ SP vào HTML.
+ */
+export default function CatalogView({ items, facets, total }: { items: Product[]; facets: Facets; total: number }) {
   const [f, setF] = useState<Filters>(EMPTY)
+  const [qInput, setQInput] = useState('')
   const [panel, setPanel] = useState(false)
-  const [added, setAdded] = useState('')
+  const [index, setIndex] = useState<IndexEntry[] | null>(null)
+  const [shown, setShown] = useState(PAGE_SIZE)
+  const [loading, setLoading] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [, bump] = useState(0)
+  const products = useRef(new Map<string, Product>(items.map((p) => [p.slug, p])))
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
-  useEffect(() => setF(fromUrl()), [])
+  const needIndex = !isDefault(f) || (items.length < total && shown > items.length)
+
+  useEffect(() => {
+    const init = fromSearch(location.search)
+    setF(init)
+    setQInput(init.q)
+  }, [])
+  useEffect(() => {
+    if (!needIndex || index) return
+    setLoading(true)
+    setFailed(false)
+    getJson<IndexEntry[]>('/catalog/index.json')
+      .then(setIndex)
+      .catch(() => setFailed(true))
+      .finally(() => setLoading(false))
+  }, [needIndex, index])
+
   const update = (patch: Partial<Filters>) => {
     const next = { ...f, ...patch }
     setF(next)
-    history.replaceState(null, '', toUrl(next))
+    setShown(PAGE_SIZE)
+    history.replaceState(null, '', location.pathname + toSearch(next))
   }
+  // Gõ tìm kiếm: debounce 200ms để không lọc lại mỗi phím (INP)
+  const onSearch = (v: string) => {
+    setQInput(v)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => update({ q: v }), 200)
+  }
+  useEffect(() => () => clearTimeout(timer.current), [])
 
-  const rows = useMemo(() => applyFilters(items, f), [items, f])
+  // Danh sách khớp: chưa có chỉ mục + đang mặc định → chính SP SSG; ngược lại lọc trên chỉ mục.
+  const matches = useMemo<IndexEntry[] | null>(() => (index ? filterIndex(index, f) : null), [index, f])
+  const slugs = useMemo(
+    () => (matches ? matches.slice(0, shown).map((e) => e.s) : items.slice(0, shown).map((p) => p.slug)),
+    [matches, items, shown],
+  )
+
+  // Tải shard còn thiếu cho các slug đang hiển thị
+  useEffect(() => {
+    if (!matches || !index) return
+    const need = new Set<number>()
+    for (const e of matches.slice(0, shown)) if (!products.current.has(e.s)) need.add(e.h)
+    if (!need.size) return
+    let live = true
+    setLoading(true)
+    Promise.all([...need].map((h) => getJson<Product[]>(`/catalog/${h}.json`)))
+      .then((shards) => {
+        for (const r of shards) for (const p of r) products.current.set(p.slug, p)
+        if (live) bump((n) => n + 1)
+      })
+      .catch(() => live && setFailed(true))
+      .finally(() => live && setLoading(false))
+    return () => {
+      live = false
+    }
+  }, [matches, index, shown])
+
+  const rows = slugs.map((s) => products.current.get(s)).filter((p): p is Product => !!p)
+  const count = matches ? matches.length : total
   const sizes = facets.sizes.filter((s) => DIAPER_SIZES.includes(s))
   const activeCount = f.brands.length + (f.size ? 1 : 0) + (f.price ? 1 : 0)
-
-  const onAdd = (p: Product) => {
-    const u = p.units.find((x) => x.in_stock)
-    if (!u) return
-    addToCart({ unit_id: u.unit_id, slug: p.slug, name: p.name, unit_name: u.name, price: u.price, image: p.image })
-    setAdded(`Đã thêm ${p.name} vào giỏ`)
-  }
+  const waiting = needIndex && !index && !failed
+  const minPrice = rows.length ? Math.min(...rows.map((p) => (p.units.find((u) => u.in_stock) ?? p.units[0])?.price ?? 0)) : 0
 
   const filterPanel = (
     <div className="flex flex-col gap-4">
@@ -157,8 +163,8 @@ export default function CatalogView({ items, facets }: { items: Product[]; facet
         type="search"
         className="input"
         placeholder="Tìm sữa, bỉm… (gõ không dấu)"
-        value={f.q}
-        onChange={(e) => update({ q: e.target.value })}
+        value={qInput}
+        onChange={(e) => onSearch(e.target.value)}
       />
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Danh mục">
         <button type="button" className="chip" aria-pressed={f.cat === ''} onClick={() => update({ cat: '' })}>
@@ -180,7 +186,7 @@ export default function CatalogView({ items, facets }: { items: Product[]; facet
       </div>
       <div className="flex items-center justify-between gap-2 text-sm text-muted">
         <span data-testid="result-count" role="status">
-          {rows.length} sản phẩm
+          {count} sản phẩm
         </span>
         <div className="flex items-center gap-2">
           <label htmlFor="sort" className="sr-only">
@@ -202,14 +208,6 @@ export default function CatalogView({ items, facets }: { items: Product[]; facet
           </button>
         </div>
       </div>
-      {added && (
-        <p role="status" className="m-0 rounded-xl bg-mint-50 px-3 py-2 text-mint-800">
-          {added}.{' '}
-          <a href="/gio-hang" className="inline-flex min-h-11 items-center font-semibold">
-            Xem giỏ hàng
-          </a>
-        </p>
-      )}
       <div className="lg:grid lg:grid-cols-[240px_1fr] lg:items-start lg:gap-6">
         <aside
           id="filter-panel"
@@ -219,14 +217,31 @@ export default function CatalogView({ items, facets }: { items: Product[]; facet
           {filterPanel}
         </aside>
         <div>
-          {rows.length === 0 ? (
+          {waiting ? (
+            <p className="rounded-xl bg-white p-6 text-center text-muted" role="status">
+              Đang tìm…
+            </p>
+          ) : failed && rows.length === 0 ? (
+            <p className="rounded-xl bg-white p-6 text-center text-muted" role="alert">
+              Không tải được danh sách. Kiểm tra mạng rồi thử lại, hoặc hỏi shop qua Zalo.
+            </p>
+          ) : rows.length === 0 && !loading ? (
             <p className="rounded-xl bg-white p-6 text-center text-muted">Không tìm thấy sản phẩm phù hợp. Thử bỏ bớt bộ lọc hoặc hỏi shop qua Zalo.</p>
           ) : (
-            <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4" aria-label={`Danh sách sản phẩm, từ ${formatVND(Math.min(...rows.map(priceOf)))}`}>
-              {rows.map((p, i) => (
-                <ProductCard key={p.slug} product={p} eager={i < 2} onAdd={onAdd} />
-              ))}
-            </ul>
+            <>
+              <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4" aria-label={`Danh sách sản phẩm, từ ${formatVND(minPrice)}`}>
+                {rows.map((p, i) => (
+                  <ProductCard key={p.slug} product={p} eager={i < 2} />
+                ))}
+              </ul>
+              {count > shown && (
+                <div className="mt-4 flex justify-center">
+                  <button type="button" className="btn border border-line bg-white text-ink-2" disabled={loading} onClick={() => setShown((n) => n + PAGE_SIZE)} data-testid="load-more">
+                    {loading ? 'Đang tải…' : `Xem thêm (còn ${count - shown} sản phẩm)`}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>

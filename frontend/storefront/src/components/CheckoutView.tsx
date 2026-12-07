@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useStore } from '@nanostores/react'
-import { cartTotal, clearCart, markOutOfStock, removeLine, setQty, useCart } from '../lib/cart'
+import { cartTotal, clearCart, markOutOfStock, removeLine, setQty } from '../lib/cart'
+import { useCart } from '../lib/useCart'
+import { track } from '../lib/analytics'
 import { formatVND, isValidVnPhone, normalizePhone } from '../lib/format'
-import { ApiError, createOrder, validateVoucher, getTurnstileToken, newIdempotencyKey, shortagesOf, type OrderPayload } from '../lib/api'
+import { ApiError, createOrder, validateVoucher, getTurnstileToken, preloadTurnstile, newIdempotencyKey, shortagesOf, type OrderPayload } from '../lib/api'
 import { loadContact, loadRedeem, loadSavedVouchers, saveContact, saveLastOrder, type RedeemSession } from '../lib/storage'
 import { FLAGS } from '../lib/flags'
 
@@ -38,7 +40,15 @@ export default function CheckoutView() {
     if (c.payment) setPayment(c.payment)
     setSavedCodes(loadSavedVouchers())
     setRedeem(loadRedeem())
+    preloadTurnstile()
   }, [])
+  const began = useRef(false)
+  useEffect(() => {
+    if (ready && lines.length && !began.current) {
+      began.current = true
+      track('begin_checkout', { items: lines.length, value: lines.reduce((n, l) => n + l.price * l.qty, 0) })
+    }
+  }, [ready, lines])
 
   // Giỏ đổi → mã/điểm đã áp dụng không còn đúng, tính lại.
   const cartSig = lines.map((l) => `${l.unit_id}:${l.qty}`).join(',')
@@ -82,8 +92,17 @@ export default function CheckoutView() {
     const e = validate()
     setErrors(e)
     if (Object.keys(e).length) return
+    let token: string
+    setBusy(true)
+    try {
+      token = await getTurnstileToken()
+    } catch {
+      setBusy(false)
+      setErrors({ form: 'Không xác minh được bạn là người thật (kiểm tra mạng rồi bấm “Đặt hàng” lại), hoặc nhắn Zalo để shop chốt đơn giúp bạn.' })
+      return
+    }
     const body: OrderPayload = {
-      turnstile_token: await getTurnstileToken(),
+      turnstile_token: token,
       name: name.trim(),
       phone: normalizePhone(phone),
       fulfillment,
@@ -97,11 +116,11 @@ export default function CheckoutView() {
     }
     const sig = JSON.stringify({ ...body, turnstile_token: undefined })
     if (keyRef.current?.sig !== sig) keyRef.current = { sig, key: newIdempotencyKey() }
-    setBusy(true)
     try {
       const res = await createOrder(body, keyRef.current.key)
       saveContact({ name: body.name, phone: body.phone, address, fulfillment, payment })
       saveLastOrder({ ...res, customer_name: body.name })
+      track('purchase', { value: res.total ?? 0 })
       clearCart()
       location.assign('/dat-hang-thanh-cong')
     } catch (err) {
@@ -275,7 +294,7 @@ export default function CheckoutView() {
 
         <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2 border-t border-line-soft bg-white px-4 pb-3 pt-3 md:static md:border-0 md:p-0">
           <div className="flex items-baseline justify-between">
-            <span>Tổng (phí ship báo sau)</span>
+            <span>Tổng (miễn phí giao hàng)</span>
             <b className="text-xl text-brand-800" data-testid="total">
               {formatVND(payable)}
             </b>

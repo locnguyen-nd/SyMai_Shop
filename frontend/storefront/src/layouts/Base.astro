@@ -3,6 +3,7 @@ import '../styles/global.css'
 import Header from '../components/Header.astro'
 import BottomNav from '../components/BottomNav.astro'
 import FloatingChat from '../components/FloatingChat.astro'
+import Toaster from '../components/Toaster.astro'
 import { SHOP, SITE_NAME, SITE_URL } from '../lib/config'
 
 interface Props {
@@ -14,12 +15,16 @@ interface Props {
   /** Trang có thanh hành động riêng (chi tiết SP, checkout): ẩn bottom nav + nút nổi. */
   bare?: boolean
   noindex?: boolean
-  jsonLd?: Record<string, unknown>
+  jsonLd?: Record<string, unknown> | Record<string, unknown>[]
 }
-const { title, description = 'Sữa bột, bỉm tã, đồ ăn dặm chính hãng cho mẹ và bé. Date mới, giá tốt, giao nhanh.', image = '/img/milk.svg', path, nav, bare = false, noindex = false, jsonLd } = Astro.props
+const { title, description = 'Sữa bột, bỉm tã, đồ ăn dặm chính hãng cho mẹ và bé. Date mới, giá tốt, giao nhanh.', image = '/og-default.png', path, nav, bare = false, noindex = false, jsonLd } = Astro.props
+const jsonLds = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : []
+const beacon = import.meta.env.PUBLIC_CF_BEACON_TOKEN
 const fullTitle = title === SITE_NAME ? title : `${title} | ${SITE_NAME}`
 const canonical = new URL(path ?? Astro.url.pathname, SITE_URL).toString().replace(/\/$/, '') || SITE_URL
-const ogImage = new URL(image, SITE_URL).toString()
+// Zalo/Facebook không hiển thị SVG → ảnh mock .svg quay về ảnh PNG mặc định
+const ogSrc = image.endsWith('.svg') ? '/og-default.png' : image
+const ogImage = new URL(ogSrc, SITE_URL).toString()
 ---
 <!doctype html>
 <html lang="vi">
@@ -31,6 +36,8 @@ const ogImage = new URL(image, SITE_URL).toString()
     <meta name="theme-color" content="#be185d" />
     <link rel="canonical" href={canonical} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     {noindex && <meta name="robots" content="noindex,nofollow" />}
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content={SITE_NAME} />
@@ -39,16 +46,13 @@ const ogImage = new URL(image, SITE_URL).toString()
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={ogImage} />
+    {ogSrc === '/og-default.png' && <meta property="og:image:width" content="1200" />}
+    {ogSrc === '/og-default.png' && <meta property="og:image:height" content="630" />}
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
-      media="print"
-      onload="this.media='all'"
-    />
-    {jsonLd && <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
+    <link rel="preload" href="/fonts/be-vietnam-pro-latin-400.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/be-vietnam-pro-vietnamese-400.woff2" as="font" type="font/woff2" crossorigin />
+    {jsonLds.map((j) => <script type="application/ld+json" set:html={JSON.stringify(j)} />)}
+    {beacon && <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon={JSON.stringify({ token: beacon })}></script>}
   </head>
   <body class={bare ? 'pb-28 md:pb-0' : 'pb-20 md:pb-0'}>
     <Header bare={bare} />
@@ -56,6 +60,7 @@ const ogImage = new URL(image, SITE_URL).toString()
       <slot />
     </main>
     {!bare && <FloatingChat />}
+    <Toaster />
     {!bare && <BottomNav current={nav} />}
     <footer class="mx-auto max-w-6xl px-4 pb-6 pt-4 text-sm text-muted">
       <nav aria-label="Thông tin shop" class="flex flex-wrap gap-x-1">
@@ -68,5 +73,16 @@ const ogImage = new URL(image, SITE_URL).toString()
       </nav>
       <p class="m-0 px-2 text-xs">© Sỹ Mai Shop · {SHOP.address} · Mở cửa {SHOP.hours}</p>
     </footer>
+    <script>
+      // Huy hiệu giỏ (vanilla, không kéo React vào trang tĩnh)
+      import { cartCount } from '../lib/cart'
+      const badges = () => document.querySelectorAll<HTMLElement>('[data-cart-badge]')
+      cartCount.subscribe((n) => {
+        badges().forEach((el) => {
+          el.textContent = String(n)
+          el.hidden = n === 0
+        })
+      })
+    </script>
   </body>
 </html>

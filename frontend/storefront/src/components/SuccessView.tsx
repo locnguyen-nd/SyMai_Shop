@@ -61,7 +61,7 @@ export default function SuccessView() {
         </button>
       </div>
       <p className="m-0 text-muted">
-        Tổng thanh toán: <b className="text-brand-800">{formatVND(order.total)}</b> (phí ship báo sau)
+        Tổng thanh toán: <b className="text-brand-800">{formatVND(order.total)}</b> (miễn phí giao hàng)
       </p>
 
       {qr ? (

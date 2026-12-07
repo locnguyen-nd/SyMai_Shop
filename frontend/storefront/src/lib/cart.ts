@@ -1,6 +1,5 @@
 import { atom, computed } from 'nanostores'
-import { useStore } from '@nanostores/react'
-import { useEffect, useState } from 'react'
+import { track } from './analytics'
 
 export interface CartLine {
   unit_id: number
@@ -46,6 +45,7 @@ if (typeof window !== 'undefined') {
 }
 
 export function addToCart(line: Omit<CartLine, 'qty' | 'oos'>, qty = 1) {
+  track('add_to_cart', { slug: line.slug, unit_id: line.unit_id, qty, value: line.price * qty })
   const cur = cart.get()
   const i = cur.findIndex((x) => x.unit_id === line.unit_id)
   if (i >= 0) {
@@ -67,12 +67,4 @@ export function markOutOfStock(shortages: { unit_id: number; available: number }
 }
 export function clearCart() {
   cart.set([])
-}
-
-/** Hook: `ready` = đã hydrate ở client (tránh lệch HTML SSG, nơi giỏ luôn rỗng). */
-export function useCart() {
-  const lines = useStore(cart)
-  const [ready, setReady] = useState(false)
-  useEffect(() => setReady(true), [])
-  return { lines: ready ? lines : [], ready }
 }

@@ -6,7 +6,7 @@
  */
 import { createApiClient, unwrap } from '@symai/api'
 import type { Schemas } from '@symai/api'
-import type { Facets, Product } from './types'
+import type { Facets, Flash, Label, Product } from './types'
 
 export type Promotion = Schemas['Promotion']
 export type Voucher = Schemas['VoucherPublic']
@@ -17,6 +17,16 @@ export interface Post extends Omit<Schemas['Post'], 'products'> {
 }
 
 type Raw = Record<string, unknown>
+
+function normalizeFlash(f: Raw | null | undefined): Flash | null {
+  if (!f || !f.ends_at) return null
+  return {
+    ends_at: String(f.ends_at),
+    sold_qty: Number(f.sold_qty ?? 0),
+    qty_limit: Number(f.qty_limit ?? 0),
+    server_now: String(f.server_now ?? new Date().toISOString()),
+  }
+}
 
 function normalize(p: Raw): Product {
   const units = (p.units as Raw[] | undefined) ?? []
@@ -39,6 +49,14 @@ function normalize(p: Raw): Product {
       in_stock: u.in_stock !== false,
     })),
     far_expiry_label: (p.far_expiry_label as string | null) ?? null,
+    labels: ((p.labels as Raw[] | undefined) ?? []).map((l) => ({
+      code: String(l.code),
+      name: String(l.name),
+      description: (l.description as string | null) ?? null,
+      icon_key: String(l.icon_key ?? ''),
+      color_key: (l.color_key as Label['color_key']) ?? 'brand',
+    })),
+    flash: normalizeFlash(p.flash as Raw | null | undefined),
   }
 }
 

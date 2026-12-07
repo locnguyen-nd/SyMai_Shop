@@ -171,7 +171,7 @@ test.describe('Storefront F-04', () => {
 
   test('SP hết hàng: không thêm được vào giỏ', async ({ page }) => {
     await openCatalog(page)
-    await expect(page.getByRole('button', { name: /^Thêm Sữa Morinaga.* vào giỏ$/ })).toBeDisabled()
+    await expect(page.getByRole('button', { name: /^Sữa Morinaga.* đã hết hàng$/ })).toBeDisabled()
     await page.getByRole('link', { name: /Morinaga/ }).first().click()
     await expect(page.getByRole('button', { name: 'Hết hàng' })).toBeDisabled()
   })
@@ -181,9 +181,9 @@ test.describe('Storefront F-04', () => {
     await expect(page).toHaveTitle(/Sữa Meiji số 0 800g \| Sỹ Mai Shop/)
     expect(await page.locator('link[rel=canonical]').getAttribute('href')).toBe('https://shop.symaishop.vn/san-pham/sua-meiji-so-0-800g')
     expect(await page.locator('meta[property="og:title"]').getAttribute('content')).toContain('Meiji')
-    const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!)
+    const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent())!)
     expect(ld['@type']).toBe('Product')
-    expect(ld.offers.priceCurrency).toBe('VND')
+    expect(ld.offers[0].priceCurrency).toBe('VND')
   })
 
   test('điều hướng: bottom nav (mobile) / header ngang (desktop); nút nổi Zalo/Messenger', async ({ page }, info) => {
@@ -196,6 +196,7 @@ test.describe('Storefront F-04', () => {
       await expect(page.getByRole('navigation', { name: 'Danh mục chính' })).toBeVisible()
       await expect(page.getByRole('navigation', { name: 'Điều hướng nhanh' })).toBeHidden()
     }
+    await page.getByRole('button', { name: 'Chat với shop' }).click()
     await expect(page.getByRole('link', { name: 'Chat Zalo' })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Chat Messenger' })).toBeVisible()
     void info

@@ -2,10 +2,20 @@
 import Base from '../layouts/Base.astro'
 import CatalogView from '../components/CatalogView.tsx'
 import { fetchCatalog } from '../lib/data'
+import { PAGE_SIZE } from '../lib/catalog'
+import { breadcrumbJsonLd } from '../lib/seo'
 
 const { items, facets } = await fetchCatalog()
+// Chỉ nhúng PAGE_SIZE SP đầu vào HTML; phần còn lại tải lười từ /catalog/*.json (P0-4).
+const first = items.slice(0, PAGE_SIZE)
 ---
-<Base title="Sữa, bỉm, đồ ăn dặm cho bé" description="Lọc theo hãng, độ tuổi, size bỉm và khoảng giá. Hàng chính hãng, date mới." nav="catalog" path="/danh-muc">
+<Base
+  title="Sữa, bỉm, đồ ăn dặm cho bé"
+  description="Lọc theo hãng, độ tuổi, size bỉm và khoảng giá. Hàng chính hãng, date mới, miễn phí giao hàng."
+  nav="catalog"
+  path="/danh-muc"
+  jsonLd={breadcrumbJsonLd([{ name: 'Trang chủ', path: '/' }, { name: 'Danh mục', path: '/danh-muc' }])}
+>
   <h1 class="sr-only">Danh mục sản phẩm</h1>
-  <CatalogView client:load items={items} facets={facets} />
+  <CatalogView client:load items={first} facets={facets} total={items.length} />
 </Base>

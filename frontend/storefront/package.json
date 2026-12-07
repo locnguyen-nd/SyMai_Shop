@@ -9,7 +9,7 @@
     "preview": "astro preview",
     "typecheck": "astro check",
     "lint": "astro check",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run src --passWithNoTests"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.9",

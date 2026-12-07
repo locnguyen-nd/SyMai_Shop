@@ -57,10 +57,66 @@ export function shortagesOf(e: unknown): { unit_id: number; available: number }[
 
 export { newIdempotencyKey, ApiError }
 
-/** TODO(F-04): gắn widget Cloudflare Turnstile thật với PUBLIC_TURNSTILE_SITEKEY. Mock dùng token giả. */
+/** Cloudflare Turnstile (C-07): widget ẩn, chỉ hiện khi Cloudflare cần khách tương tác. Mock/không có sitekey → token giả. */
+interface TurnstileApi {
+  render: (el: HTMLElement, opts: Record<string, unknown>) => string
+  remove: (id: string) => void
+}
+declare global {
+  interface Window {
+    turnstile?: TurnstileApi
+  }
+}
+let tsScript: Promise<void> | null = null
+const turnstileEnabled = () => import.meta.env.MODE !== 'mock' && !!import.meta.env.PUBLIC_TURNSTILE_SITEKEY
+
+function loadTurnstile(): Promise<void> {
+  tsScript ??= new Promise<void>((resolve, reject) => {
+    if (window.turnstile) return resolve()
+    const s = document.createElement('script')
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+    s.async = true
+    s.onload = () => resolve()
+    s.onerror = () => {
+      tsScript = null
+      reject(new Error('TURNSTILE_LOAD'))
+    }
+    document.head.append(s)
+  })
+  return tsScript
+}
+/** Tải sẵn script khi khách vào trang đặt hàng để bấm "Đặt hàng" không phải chờ. */
+export function preloadTurnstile() {
+  if (turnstileEnabled()) void loadTurnstile().catch(() => {})
+}
+
 export async function getTurnstileToken(): Promise<string> {
-  if (import.meta.env.MODE === 'mock' || !import.meta.env.PUBLIC_TURNSTILE_SITEKEY) return 'mock-turnstile-token'
-  return 'TODO_TURNSTILE_TOKEN'
+  if (!turnstileEnabled()) return 'mock-turnstile-token'
+  await loadTurnstile()
+  return new Promise<string>((resolve, reject) => {
+    const box = document.createElement('div')
+    box.setAttribute('data-testid', 'turnstile-box')
+    box.style.cssText = 'position:fixed;inset:auto 0 5rem 0;z-index:60;display:none;justify-content:center'
+    document.body.append(box)
+    let id = ''
+    const done = (fn: () => void) => {
+      clearTimeout(timer)
+      if (id) window.turnstile?.remove(id)
+      box.remove()
+      fn()
+    }
+    const timer = setTimeout(() => done(() => reject(new Error('TURNSTILE_TIMEOUT'))), 30_000)
+    id = window.turnstile!.render(box, {
+      sitekey: import.meta.env.PUBLIC_TURNSTILE_SITEKEY,
+      appearance: 'interaction-only',
+      language: 'vi',
+      callback: (t: string) => done(() => resolve(t)),
+      'error-callback': () => done(() => reject(new Error('TURNSTILE_ERROR'))),
+      'expired-callback': () => done(() => reject(new Error('TURNSTILE_EXPIRED'))),
+      'before-interactive-callback': () => (box.style.display = 'flex'),
+      'after-interactive-callback': () => (box.style.display = 'none'),
+    })
+  })
 }
 
 export async function validateVoucher(code: string, phone: string, items: { unit_id: number; qty: number }[]) {

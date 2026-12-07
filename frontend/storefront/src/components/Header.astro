@@ -1,5 +1,5 @@
 ---
-import CartCount from './CartCount.tsx'
+import CartBadge from './CartBadge.astro'
 import { CATEGORIES } from '../lib/format'
 interface Props { bare?: boolean }
 const { bare = false } = Astro.props
@@ -28,7 +28,13 @@ const link = 'inline-flex min-h-11 items-center px-3 font-medium text-ink-2 no-u
       class:list={['relative ml-auto h-11 w-11 items-center justify-center text-ink no-underline md:flex lg:ml-0', bare ? 'flex' : 'hidden']}
     >
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6h15l-1.5 9h-12z"/><path d="M6 6 5 3H2"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg>
-      <CartCount client:load />
+      <CartBadge />
     </a>
   </div>
+  {!bare && (
+    <form action="/danh-muc" method="get" role="search" class="mx-auto max-w-6xl px-4 pb-2 lg:hidden">
+      <label for="hdr-q-m" class="sr-only">Tìm sản phẩm</label>
+      <input id="hdr-q-m" name="q" type="search" enterkeyhint="search" placeholder="Tìm sữa, bỉm… (gõ không dấu)" class="input" />
+    </form>
+  )}
 </header>

@@ -1,9 +1,36 @@
 ---
 import { MESSENGER_URL, ZALO_URL } from '../lib/config'
+const item = 'flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold !text-white no-underline shadow-lg'
 ---
-<div class="fixed bottom-20 right-3.5 z-20 flex flex-col gap-2.5 md:bottom-6">
-  <a href={ZALO_URL} target="_blank" rel="noopener noreferrer" aria-label="Chat Zalo" class="flex h-[52px] w-[52px] items-center justify-center rounded-full bg-zalo text-sm font-bold !text-white no-underline shadow-lg">Zalo</a>
-  <a href={MESSENGER_URL} target="_blank" rel="noopener noreferrer" aria-label="Chat Messenger" class="flex h-[52px] w-[52px] items-center justify-center rounded-full bg-messenger !text-white no-underline shadow-lg">
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 0 1-13 8l-5 1 1-4a9 9 0 1 1 17-5z"/></svg>
-  </a>
+<!-- Một nút "Chat" gom Zalo + Messenger (vanilla, không React); nằm trên thanh điều hướng đáy. -->
+<div id="chat-fab" class="fixed bottom-[4.75rem] right-3.5 z-20 flex flex-col items-end gap-2 md:bottom-6">
+  <div id="chat-menu" data-testid="chat-menu" hidden class="flex flex-col items-end gap-2">
+    <a href={ZALO_URL} target="_blank" rel="noopener noreferrer" aria-label="Chat Zalo" class={`${item} bg-zalo`}>Zalo</a>
+    <a href={MESSENGER_URL} target="_blank" rel="noopener noreferrer" aria-label="Chat Messenger" class={`${item} bg-messenger`}>Messenger</a>
+  </div>
+  <button
+    id="chat-btn"
+    type="button"
+    aria-expanded="false"
+    aria-controls="chat-menu"
+    aria-label="Chat với shop"
+    class="flex h-[52px] min-w-[52px] items-center justify-center gap-1.5 rounded-full border-0 bg-brand-700 px-4 text-sm font-bold text-white shadow-lg"
+  >
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 0 1-13 8l-5 1 1-4a9 9 0 1 1 17-5z"/></svg>
+    Chat
+  </button>
 </div>
+<script>
+  const root = document.getElementById('chat-fab')!
+  const btn = document.getElementById('chat-btn')!
+  const menu = document.getElementById('chat-menu')!
+  const set = (open: boolean) => {
+    menu.hidden = !open
+    btn.setAttribute('aria-expanded', String(open))
+  }
+  btn.addEventListener('click', () => set(menu.hidden))
+  document.addEventListener('mousedown', (e) => {
+    if (!menu.hidden && !root.contains(e.target as Node)) set(false)
+  })
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && set(false))
+</script>

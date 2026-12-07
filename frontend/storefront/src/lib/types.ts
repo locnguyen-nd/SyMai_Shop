@@ -8,6 +8,21 @@ export interface StoreUnit {
   compare_at_price: number | null
   in_stock: boolean
 }
+export type LabelColor = 'mint' | 'brand' | 'amber' | 'rose' | 'sky' | 'violet' | 'slate'
+export interface Label {
+  code: string
+  name: string
+  description: string | null
+  icon_key: string
+  color_key: LabelColor
+}
+/** Có khi SP đang flash; đồng hồ tính theo server_now (tránh lệch đồng hồ máy khách). */
+export interface Flash {
+  ends_at: string
+  sold_qty: number
+  qty_limit: number
+  server_now: string
+}
 export interface Product {
   slug: string
   name: string
@@ -20,6 +35,8 @@ export interface Product {
   description: string | null
   units: StoreUnit[]
   far_expiry_label: string | null
+  labels: Label[]
+  flash: Flash | null
 }
 export interface Facets {
   brands: { slug: string; name: string; count: number }[]

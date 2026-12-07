@@ -4,7 +4,7 @@ import ProductBuy from '../../components/ProductBuy.tsx'
 import { fetchCatalog } from '../../lib/data'
 import { AGE_LONG, imgSrcSet } from '../../lib/format'
 import type { Product } from '../../lib/types'
-import { SITE_URL } from '../../lib/config'
+import { productJsonLd, breadcrumbJsonLd } from '../../lib/seo'
 
 export async function getStaticPaths() {
   const { items } = await fetchCatalog()
@@ -13,26 +13,16 @@ export async function getStaticPaths() {
 interface Props { product: Product }
 const { product: p } = Astro.props
 
-const inStock = p.units.some((u) => u.in_stock)
-const prices = p.units.map((u) => u.price)
-const url = `${SITE_URL}/san-pham/${p.slug}`
-const jsonLd = {
-  '@context': 'https://schema.org',
-  '@type': 'Product',
-  name: p.name,
-  image: p.images.map((i) => new URL(i, SITE_URL).toString()),
-  description: p.description ?? p.name,
-  brand: { '@type': 'Brand', name: p.brand },
-  offers: {
-    '@type': 'AggregateOffer',
-    priceCurrency: 'VND',
-    lowPrice: Math.min(...prices),
-    highPrice: Math.max(...prices),
-    offerCount: p.units.length,
-    availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-    url,
-  },
-}
+// priceValidUntil: hết ngày kế tiếp của lần build (giá "tươi" được lớp phủ availability cập nhật ở client)
+const validUntil = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10)
+const jsonLd = [
+  productJsonLd(p, validUntil),
+  breadcrumbJsonLd([
+    { name: 'Trang chủ', path: '/' },
+    { name: 'Danh mục', path: '/danh-muc' },
+    { name: p.name, path: `/san-pham/${p.slug}` },
+  ]),
+]
 ---
 <Base
   title={p.name}
@@ -42,9 +32,13 @@ const jsonLd = {
   bare
   jsonLd={jsonLd}
 >
-  <a href="/danh-muc" class="mb-2 inline-flex min-h-11 items-center gap-1 font-medium text-ink no-underline">
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18 9 12l6-6"/></svg>Danh mục
-  </a>
+  <nav aria-label="Đường dẫn" class="mb-2 flex items-center gap-1 text-sm text-muted">
+    <a href="/danh-muc" class="inline-flex min-h-11 items-center gap-1 font-medium text-ink no-underline">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18 9 12l6-6"/></svg>Danh mục
+    </a>
+    <span aria-hidden="true">/</span>
+    <span class="line-clamp-1" aria-current="page">{p.name}</span>
+  </nav>
   <article class="md:grid md:grid-cols-2 md:gap-8">
     <div class="flex snap-x snap-mandatory gap-3 overflow-x-auto rounded-2xl" aria-label="Ảnh sản phẩm (vuốt xem thêm)" role="group">
       {p.images.map((src, i) => (

@@ -23,6 +23,11 @@ func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.
 		g.Use(auth.Authenticate(tm), auth.RequireRole(auth.RoleOwner, auth.RoleStaff), perUserIdempotency(idem))
 		g.Post("/pos/orders", httpx.Handle(h.Create))
 	})
+	r.Group(func(g chi.Router) {
+		g.Use(auth.Authenticate(tm), auth.RequireRole(auth.RoleOwner, auth.RoleStaff))
+		g.Get("/orders", httpx.Handle(h.List))
+		g.Get("/orders/{id}", httpx.Handle(h.Get))
+	})
 }
 
 func perUserIdempotency(idem *idempotency.Store) func(http.Handler) http.Handler {

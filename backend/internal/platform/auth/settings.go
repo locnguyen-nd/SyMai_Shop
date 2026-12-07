@@ -1,11 +1,17 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/netip"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -18,16 +24,69 @@ const (
 	KeyReturnWindowDays    = "return_window_days"
 	KeyPinMaxAttempts      = "pin_max_attempts"
 	KeyPinLockMinutes      = "pin_lock_minutes"
+	KeyFeatureFlags        = "feature_flags"
 )
 
-type settingRule struct{ def, min, max int64 }
+// MaskedSecret là giá trị trả thay cho cấu hình bí mật (token Zalo Bot, khóa OCR).
+const MaskedSecret = "***"
 
-var settingRules = map[string]settingRule{
-	KeyStaffMaxDiscountPct: {5, 0, 100},
-	KeyReturnWindowDays:    {30, 0, 365},
-	KeyPinMaxAttempts:      {5, 1, 20},
-	KeyPinLockMinutes:      {15, 1, 1440},
+type settingKind int
+
+const (
+	kindString settingKind = iota
+	kindInt
+	kindFlags
+)
+
+type settingDef struct {
+	kind     settingKind
+	def      int64
+	min, max int64
+	secret   bool
+	public   bool // có trong GET /settings/public
+	re       *regexp.Regexp
 }
+
+var (
+	reBIN  = regexp.MustCompile(`^[0-9]{6}$`)
+	reAcct = regexp.MustCompile(`^[0-9]{6,19}$`)
+	reHHMM = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+)
+
+// settingDefs liệt kê mọi khóa hợp lệ (openapi Settings, additionalProperties=false). Khóa shop_hours,
+// shop_zalo_url, shop_messenger_url phục vụ /settings/public (spec mô tả nhưng schema Settings chưa liệt kê).
+var settingDefs = map[string]settingDef{
+	"shop_name":                    {kind: kindString, public: true},
+	"shop_phone":                   {kind: kindString, public: true},
+	"shop_address":                 {kind: kindString, public: true},
+	"shop_hours":                   {kind: kindString, public: true},
+	"shop_zalo_url":                {kind: kindString, public: true},
+	"shop_messenger_url":           {kind: kindString, public: true},
+	"bank.bin":                     {kind: kindString, re: reBIN},
+	"bank.account_no":              {kind: kindString, re: reAcct},
+	"bank.account_name":            {kind: kindString},
+	KeyStaffMaxDiscountPct:         {kind: kindInt, def: 5, min: 0, max: 100},
+	KeyReturnWindowDays:            {kind: kindInt, def: 30, min: 0, max: 365},
+	"ocr_daily_limit":              {kind: kindInt, def: 30, min: 0, max: 10000},
+	"receipt_price_variance_pct":   {kind: kindInt, def: 10, min: 0, max: 100},
+	KeyPinMaxAttempts:              {kind: kindInt, def: 5, min: 1, max: 20},
+	KeyPinLockMinutes:              {kind: kindInt, def: 15, min: 1, max: 1440},
+	"reservation_hours":            {kind: kindInt, def: 24, min: 1, max: 168},
+	"loyalty_earn_per_vnd":         {kind: kindInt, def: 10000, min: 1, max: 100_000_000},
+	"loyalty_redeem_vnd_per_point": {kind: kindInt, def: 100, min: 1, max: 1_000_000},
+	"loyalty_redeem_max_pct":       {kind: kindInt, def: 50, min: 0, max: 100},
+	"daily_report_time":            {kind: kindString, re: reHHMM},
+	"notify_zalo_bot_token":        {kind: kindString, secret: true},
+	"ocr_provider":                 {kind: kindString},
+	"ocr_api_key":                  {kind: kindString, secret: true},
+	KeyFeatureFlags:                {kind: kindFlags},
+}
+
+// featureFlagNames là các cờ hợp lệ; cờ chưa đặt = false. publicFlags lộ ra storefront.
+var featureFlagNames = []string{"voucher", "flash_sale", "web_redeem", "print_ble", "print_rawbt", "ocr_receipt"}
+var publicFlags = []string{"voucher", "flash_sale", "web_redeem"}
+
+const maxSettingString = 300
 
 type rowQuerier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
@@ -35,8 +94,8 @@ type rowQuerier interface {
 
 // SettingInt đọc ngưỡng số nguyên từ settings; thiếu/không hợp lệ -> giá trị mặc định của O-17.
 func SettingInt(ctx context.Context, q rowQuerier, key string) int64 {
-	rule, ok := settingRules[key]
-	if !ok {
+	rule, ok := settingDefs[key]
+	if !ok || rule.kind != kindInt {
 		return 0
 	}
 	var raw []byte
@@ -50,60 +109,290 @@ func SettingInt(ctx context.Context, q rowQuerier, key string) int64 {
 	return n
 }
 
-// ListSettings trả các ngưỡng O-17 hiện hành.
-func (s *Service) ListSettings(ctx context.Context) map[string]int64 {
-	out := make(map[string]int64, len(settingRules))
-	for k := range settingRules {
-		out[k] = SettingInt(ctx, s.pool, k)
-	}
-	return out
+type settingRow struct {
+	raw []byte
+	at  time.Time
 }
 
-// UpdateSetting đặt ngưỡng (đã kiểm quyền OWNER ở router) và ghi audit_logs trong cùng transaction.
-func (s *Service) UpdateSetting(ctx context.Context, actorID int64, key string, value int64, ip netip.Addr) error {
-	rule, ok := settingRules[key]
+func (s *Service) loadSettings(ctx context.Context) (map[string]settingRow, error) {
+	rows, err := s.pool.Query(ctx, `SELECT key, value, updated_at FROM settings`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]settingRow{}
+	for rows.Next() {
+		var k string
+		var r settingRow
+		if err := rows.Scan(&k, &r.raw, &r.at); err != nil {
+			return nil, err
+		}
+		out[k] = r
+	}
+	return out, rows.Err()
+}
+
+// present trả giá trị hiển thị của khóa: mặc định khi chưa đặt; bí mật che ***; ok=false nếu không có gì để trả.
+func present(d settingDef, r settingRow, has bool) (any, bool) {
+	switch d.kind {
+	case kindInt:
+		v := d.def
+		if has {
+			var n int64
+			if json.Unmarshal(r.raw, &n) == nil && n >= d.min && n <= d.max {
+				v = n
+			}
+		}
+		return v, true
+	case kindFlags:
+		flags := map[string]bool{}
+		for _, f := range featureFlagNames {
+			flags[f] = false
+		}
+		if has {
+			var m map[string]bool
+			if json.Unmarshal(r.raw, &m) == nil {
+				for _, f := range featureFlagNames {
+					if v, ok := m[f]; ok {
+						flags[f] = v
+					}
+				}
+			}
+		}
+		return flags, true
+	default:
+		var str string
+		if !has || json.Unmarshal(r.raw, &str) != nil || str == "" {
+			return nil, false
+		}
+		if d.secret {
+			return MaskedSecret, true
+		}
+		return str, true
+	}
+}
+
+// AllSettings trả toàn bộ cấu hình (secret che ***; khóa chuỗi chưa đặt bị bỏ qua).
+func (s *Service) AllSettings(ctx context.Context) (map[string]any, error) {
+	rows, err := s.loadSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{}
+	for k, d := range settingDefs {
+		r, has := rows[k]
+		if v, ok := present(d, r, has); ok {
+			out[k] = v
+		}
+	}
+	return out, nil
+}
+
+// SettingValue là body GET/PUT /settings/{key}.
+type SettingValue struct {
+	Value     any        `json:"value"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
+// GetSetting đọc một khóa; khóa không có trong Settings -> 404.
+func (s *Service) GetSetting(ctx context.Context, key string) (*SettingValue, error) {
+	d, ok := settingDefs[key]
 	if !ok {
-		return httpx.NotFound("unknown setting")
+		return nil, httpx.NotFound("unknown setting")
 	}
-	if value < rule.min || value > rule.max {
-		return httpx.Validation(httpx.FieldError{Field: "value", Message: fmt.Sprintf("must be between %d and %d", rule.min, rule.max)})
+	rows, err := s.loadSettings(ctx)
+	if err != nil {
+		return nil, err
 	}
+	r, has := rows[key]
+	v, ok := present(d, r, has)
+	if !ok {
+		v = ""
+	}
+	out := &SettingValue{Value: v}
+	if has {
+		at := r.at
+		out.UpdatedAt = &at
+	}
+	return out, nil
+}
+
+// PublicSettings là cấu hình công khai cho storefront.
+func (s *Service) PublicSettings(ctx context.Context) (map[string]any, error) {
+	rows, err := s.loadSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{}
+	for k, d := range settingDefs {
+		if !d.public {
+			continue
+		}
+		r, has := rows[k]
+		if v, ok := present(d, r, has); ok {
+			out[k] = v
+		}
+	}
+	r, has := rows[KeyFeatureFlags]
+	fl, _ := present(settingDefs[KeyFeatureFlags], r, has)
+	all, _ := fl.(map[string]bool)
+	flags := map[string]bool{}
+	for _, f := range publicFlags {
+		flags[f] = all[f]
+	}
+	out[KeyFeatureFlags] = flags
+	return out, nil
+}
+
+// normalize kiểm tra kiểu/khoảng của raw cho khóa và trả JSON sẽ lưu. skip=true: bỏ qua (bí mật gửi lại ***).
+func normalize(key string, d settingDef, raw json.RawMessage, old []byte) (stored []byte, skip bool, err error) {
+	bad := func(msg string) error { return httpx.Validation(httpx.FieldError{Field: key, Message: msg}) }
+	raw = bytes.TrimSpace(raw)
+	switch d.kind {
+	case kindInt:
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.UseNumber()
+		var num json.Number
+		if dec.Decode(&num) != nil {
+			return nil, false, bad("must be an integer")
+		}
+		n, e := num.Int64()
+		if e != nil {
+			return nil, false, bad("must be an integer")
+		}
+		if n < d.min || n > d.max {
+			return nil, false, bad(fmt.Sprintf("must be between %d and %d", d.min, d.max))
+		}
+		b, _ := json.Marshal(n)
+		return b, false, nil
+	case kindFlags:
+		var in map[string]json.RawMessage
+		if json.Unmarshal(raw, &in) != nil || in == nil {
+			return nil, false, bad("must be an object of booleans")
+		}
+		cur := map[string]bool{}
+		if old != nil {
+			_ = json.Unmarshal(old, &cur)
+		}
+		known := map[string]bool{}
+		for _, f := range featureFlagNames {
+			known[f] = true
+		}
+		for f, v := range in {
+			if !known[f] {
+				return nil, false, bad("unknown flag " + f)
+			}
+			var b bool
+			if json.Unmarshal(v, &b) != nil {
+				return nil, false, bad("flag " + f + " must be boolean")
+			}
+			cur[f] = b
+		}
+		b, _ := json.Marshal(cur)
+		return b, false, nil
+	default:
+		var str string
+		if json.Unmarshal(raw, &str) != nil {
+			return nil, false, bad("must be a string")
+		}
+		str = strings.TrimSpace(str)
+		if d.secret && str == MaskedSecret {
+			return nil, true, nil
+		}
+		if len([]rune(str)) > maxSettingString {
+			return nil, false, bad("too long")
+		}
+		if str != "" && d.re != nil && !d.re.MatchString(str) {
+			return nil, false, bad("invalid format")
+		}
+		b, _ := json.Marshal(str)
+		return b, false, nil
+	}
+}
+
+// PatchSettings cập nhật một phần trong 1 TX (OWNER, đã kiểm ở router), ghi 1 dòng audit_logs giá trị cũ/mới
+// (bí mật chỉ ghi "đã đổi"). Khóa lạ -> 400; sai kiểu/ngoài khoảng -> 422. Trả toàn bộ cấu hình (secret che).
+func (s *Service) PatchSettings(ctx context.Context, actorID int64, in map[string]json.RawMessage, ip netip.Addr) (map[string]any, error) {
+	if len(in) == 0 {
+		return nil, httpx.Validation(httpx.FieldError{Field: "body", Message: "at least one setting required"})
+	}
+	keys := make([]string, 0, len(in))
+	for k := range in {
+		if _, ok := settingDefs[k]; !ok {
+			return nil, httpx.New(http.StatusBadRequest, httpx.CodeValidation, "Khóa cấu hình không hợp lệ", "unknown setting: "+k)
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
-	var oldRaw []byte
-	err = tx.QueryRow(ctx, `SELECT value FROM settings WHERE key=$1 FOR UPDATE`, key).Scan(&oldRaw)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
+	before, after := map[string]any{}, map[string]any{}
+	for _, k := range keys {
+		d := settingDefs[k]
+		var old []byte
+		err := tx.QueryRow(ctx, `SELECT value FROM settings WHERE key=$1 FOR UPDATE`, k).Scan(&old)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		stored, skip, err := normalize(k, d, in[k], old)
+		if err != nil {
+			return nil, err
+		}
+		if skip {
+			continue
+		}
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO settings (key, value, updated_by, updated_at) VALUES ($1,$2,$3,now())
+			 ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_by=EXCLUDED.updated_by, updated_at=now()`,
+			k, stored, actorID); err != nil {
+			return nil, err
+		}
+		if d.secret {
+			before[k], after[k] = "đã đổi", "đã đổi"
+			continue
+		}
+		if old != nil {
+			before[k] = json.RawMessage(old)
+		}
+		after[k] = json.RawMessage(stored)
 	}
-	newRaw, _ := json.Marshal(value)
-	if _, err := tx.Exec(ctx,
-		`INSERT INTO settings (key, value, updated_by, updated_at) VALUES ($1,$2,$3,now())
-		 ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_by=EXCLUDED.updated_by, updated_at=now()`,
-		key, newRaw, actorID); err != nil {
-		return err
+	if len(after) > 0 {
+		bb, _ := json.Marshal(before)
+		ab, _ := json.Marshal(after)
+		var ipArg *netip.Addr
+		if ip.IsValid() {
+			ipArg = &ip
+		}
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO audit_logs (user_id, action, entity_type, before, after, ip)
+			 VALUES ($1,'settings.update','settings',$2::jsonb,$3::jsonb,$4)`, actorID, bb, ab, ipArg); err != nil {
+			return nil, err
+		}
 	}
-	var before any
-	if oldRaw != nil {
-		before = jsonObj(key, oldRaw)
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
 	}
-	var ipArg *netip.Addr
-	if ip.IsValid() {
-		ipArg = &ip
-	}
-	if _, err := tx.Exec(ctx,
-		`INSERT INTO audit_logs (user_id, action, entity_type, before, after, ip)
-		 VALUES ($1,'settings.update','settings', $2::jsonb, $3::jsonb, $4)`,
-		actorID, before, jsonObj(key, newRaw), ipArg); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return s.AllSettings(ctx)
 }
 
-func jsonObj(key string, val []byte) []byte {
-	b, _ := json.Marshal(map[string]json.RawMessage{key: val})
-	return b
+// PutSetting ghi một khóa (khóa không có trong Settings -> 404) và trả giá trị mới.
+func (s *Service) PutSetting(ctx context.Context, actorID int64, key string, raw json.RawMessage, ip netip.Addr) (*SettingValue, error) {
+	if _, ok := settingDefs[key]; !ok {
+		return nil, httpx.NotFound("unknown setting")
+	}
+	if _, err := s.PatchSettings(ctx, actorID, map[string]json.RawMessage{key: raw}, ip); err != nil {
+		var he *httpx.Error
+		if errors.As(err, &he) {
+			for i := range he.Errors {
+				he.Errors[i].Field = "value"
+			}
+		}
+		return nil, err
+	}
+	return s.GetSetting(ctx, key)
 }

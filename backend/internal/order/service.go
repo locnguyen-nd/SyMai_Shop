@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"math/bits"
+	"regexp"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 
 	"github.com/symaishop/symaishop/internal/customer"
 	"github.com/symaishop/symaishop/internal/inventory"
+	"github.com/symaishop/symaishop/internal/orderref"
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
 )
@@ -45,6 +47,8 @@ const (
 )
 
 var vnZone = time.FixedZone("Asia/Ho_Chi_Minh", 7*3600)
+
+var refRe = regexp.MustCompile(`^SM[0-9]{10}$`)
 
 // Hook chạy trong TX ngay trước commit của đơn POS COMPLETED (điểm móc cho B-14 tích điểm...).
 // Lỗi từ hook làm rollback cả đơn.
@@ -204,6 +208,9 @@ func validate(in *PosOrderInput) error {
 			}
 		}
 	}
+	if in.OrderRef != "" && !refRe.MatchString(in.OrderRef) {
+		add("order_ref", "must look like SM + 10 digits")
+	}
 	if len(in.ApprovalTokens) > maxApprovalTokens {
 		add("approval_tokens", fmt.Sprintf("at most %d tokens", maxApprovalTokens))
 	}
@@ -258,15 +265,15 @@ func (s *Service) CreatePosOrder(ctx context.Context, p auth.Principal, in PosOr
 	// ---- giá & tổng tiền ----
 	lines := make([]*line, len(in.Items))
 	var subtotal, gross, itemDisc int64
+	var priceLines []map[string]any
 	for i, it := range in.Items {
 		u, ok := units[it.UnitID]
 		if !ok || !u.Sellable || !u.Active {
 			return nil, fieldErr(fmt.Sprintf("items[%d].unit_id", i), "unit not found or not sellable")
 		}
 		if it.UnitPrice != nil && *it.UnitPrice != u.Price {
-			e := httpx.Conflict(CodePriceChanged, "Giá đã thay đổi", fmt.Sprintf("price of unit %d is now %d", u.ID, u.Price))
-			e.Meta = map[string]any{"unit_id": u.ID, "price": u.Price}
-			return nil, e
+			priceLines = append(priceLines, map[string]any{"line_index": i, "unit_id": u.ID, "reason": CodePriceChanged,
+				"client_price": *it.UnitPrice, "server_price": u.Price})
 		}
 		l := &line{in: it, u: u, price: u.Price, gross: it.Qty * u.Price}
 		if it.DiscountAmount > l.gross {
@@ -277,6 +284,13 @@ func (s *Service) CreatePosOrder(ctx context.Context, p auth.Principal, in PosOr
 		subtotal += l.lineTotal
 		gross += l.gross
 		itemDisc += it.DiscountAmount
+	}
+	if len(priceLines) > 0 {
+		first := priceLines[0]
+		e := httpx.Conflict(CodePriceChanged, "Giá đã thay đổi", fmt.Sprintf("%d line(s) have a different price on the server", len(priceLines)))
+		// unit_id/price (dòng đầu) giữ cho client cũ; meta.lines liệt kê mọi dòng lệch (openapi ProblemLine).
+		e.Meta = map[string]any{"unit_id": first["unit_id"], "price": first["server_price"], "lines": priceLines}
+		return nil, e
 	}
 	if in.OrderDiscount > subtotal {
 		return nil, fieldErr("order_discount", "exceeds subtotal")
@@ -331,7 +345,7 @@ func (s *Service) CreatePosOrder(ctx context.Context, p auth.Principal, in PosOr
 		return err
 	})
 	if err != nil {
-		return nil, mapErr(err)
+		return nil, mapErr(err, lines)
 	}
 	return out, nil
 }
@@ -348,11 +362,31 @@ func (s *Service) withTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 	return tx.Commit(ctx)
 }
 
-func mapErr(err error) error {
+func mapErr(err error, lines []*line) error {
 	var ise *inventory.InsufficientStockError
 	if errors.As(err, &ise) {
 		e := httpx.Conflict(CodeInsufficientStock, "Không đủ tồn kho", ise.Error())
-		e.Meta = map[string]any{"product_id": ise.ProductID, "requested": ise.Requested, "available": ise.Available}
+		meta := map[string]any{"product_id": ise.ProductID, "requested": ise.Requested, "available": ise.Available}
+		// meta.lines: mọi dòng của các sản phẩm thiếu hàng, số lượng theo đơn vị bán của dòng (openapi ProblemLine).
+		avail := make(map[int64]int64, len(ise.All))
+		for _, s := range ise.All {
+			avail[s.ProductID] = s.Available
+		}
+		var pl []map[string]any
+		for i, l := range lines {
+			a, short := avail[l.u.ProductID]
+			if !short {
+				continue
+			}
+			reason := CodeInsufficientStock
+			if a == 0 {
+				reason = "OUT_OF_STOCK"
+			}
+			pl = append(pl, map[string]any{"line_index": i, "unit_id": l.u.ID, "reason": reason,
+				"requested_qty": l.in.Qty, "available_qty": a / l.u.Factor})
+		}
+		meta["lines"] = pl
+		e.Meta = meta
 		return e
 	}
 	return err
@@ -372,6 +406,11 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 	}
 	if err := inventory.LockProducts(ctx, tx, pids); err != nil {
 		return nil, err
+	}
+	if in.OrderRef != "" { // ref VietQR phải do chính thu ngân cấp, chưa dùng, chưa hết hạn (409 CONFLICT nếu sai)
+		if err := orderref.Claim(ctx, tx, p.UserID, in.OrderRef, s.now()); err != nil {
+			return nil, err
+		}
 	}
 
 	// 2. công nợ: khóa khách + kiểm hạn mức (BR-06)
@@ -607,14 +646,15 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 	}
 
 	// 8. mã đơn (BR-08) + giá vốn
-	var seq int
-	day := s.today()
-	if err := tx.QueryRow(ctx,
-		`INSERT INTO daily_counters (scope, day, value) VALUES ('order', $1, 1)
-		 ON CONFLICT (scope, day) DO UPDATE SET value = daily_counters.value + 1 RETURNING value`, day).Scan(&seq); err != nil {
-		return nil, err
+	if in.OrderRef != "" {
+		o.Code = in.OrderRef // mã đã cấp từ bộ đếm lúc sinh QR
+	} else {
+		code, err := orderref.NextCode(ctx, tx, s.today())
+		if err != nil {
+			return nil, err
+		}
+		o.Code = code
 	}
-	o.Code = fmt.Sprintf("SM%s%04d", day.Format("060102"), seq)
 	var approvedBy *int64
 	var reason *string
 	if orderApprover != 0 {
@@ -624,6 +664,11 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 	if _, err := tx.Exec(ctx, `UPDATE orders SET code=$2, cogs_amount=$3, approved_by=$4, approval_reason=$5 WHERE id=$1`,
 		o.ID, o.Code, cogs, approvedBy, reason); err != nil {
 		return nil, err
+	}
+	if in.OrderRef != "" {
+		if _, err := orderref.Attach(ctx, tx, o.ID, o.Code); err != nil {
+			return nil, err
+		}
 	}
 	for _, a := range audits {
 		after := map[string]any{"order_id": o.ID, "order_code": o.Code, "approved_by": a.approver, "seller_id": p.UserID}

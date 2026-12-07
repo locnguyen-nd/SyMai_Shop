@@ -311,6 +311,9 @@ func TestVietQREndpoint(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := e.app.Pool.Exec(context.Background(), `INSERT INTO order_refs (code, user_id, amount, expires_at) VALUES ('SM2612060013', $1, 50000, now() + interval '30 minutes')`, e.user); err != nil {
+		t.Fatal(err)
+	}
 	c, m := e.api("POST", "/pos/vietqr", body)
 	if c != 200 || m["content"] != "SM2612060013" || m["amount"].(float64) != 50000 ||
 		m["payload"] != "00020101021238540010A00000072701240006970436011001234567890208QRIBFTTA53037045405500005802VN62160812SM261206001363046526" {
@@ -320,5 +323,80 @@ func TestVietQREndpoint(t *testing.T) {
 		if c, _ := e.api("POST", "/pos/vietqr", b); c != 422 {
 			t.Errorf("%s => %d want 422", b, c)
 		}
+	}
+}
+
+// Lô 2 (spec 0.6.1): ref bỏ trống -> server cấp mã mới; gọi lại cùng ref đổi số tiền; ref lạ/của người khác/hết hạn -> 409.
+func TestVietQRRefIssueAndReprice(t *testing.T) {
+	e := newEnv(t)
+	for k, v := range map[string]string{"bank.bin": `"970436"`, "bank.account_no": `"0123456789"`, "bank.account_name": `"SY MAI SHOP"`} {
+		if _, err := e.app.Pool.Exec(context.Background(), `INSERT INTO settings (key,value) VALUES ($1,$2::jsonb)`, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, m := e.api("POST", "/pos/vietqr", `{"amount":120000}`)
+	ref, _ := m["ref"].(string)
+	if c != 200 || len(ref) != 12 || !strings.HasPrefix(ref, "SM") || m["content"] != ref || m["expires_at"] == nil {
+		t.Fatalf("issue: %d %v", c, m)
+	}
+	c2, m2 := e.api("POST", "/pos/vietqr", `{"amount":150000,"ref":"`+ref+`"}`)
+	if c2 != 200 || m2["ref"] != ref || m2["amount"] != float64(150000) || m2["payload"] == m["payload"] {
+		t.Fatalf("reprice: %d %v", c2, m2)
+	}
+	if n := e.count(`SELECT amount FROM order_refs WHERE code='` + ref + `'`); n != 150000 {
+		t.Fatalf("amount stored %d", n)
+	}
+	// ref lạ
+	if c, _ := e.api("POST", "/pos/vietqr", `{"amount":150000,"ref":"SM9999999999"}`); c != 409 {
+		t.Fatalf("unknown ref: %d", c)
+	}
+	// ref của người khác
+	var other int64
+	if err := e.app.Pool.QueryRow(context.Background(), `INSERT INTO users (username, full_name, password_hash, role) VALUES ('khac','k','x','STAFF') RETURNING id`).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.Pool.Exec(context.Background(), `UPDATE order_refs SET user_id=$1 WHERE code=$2`, other, ref); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := e.api("POST", "/pos/vietqr", `{"amount":150000,"ref":"`+ref+`"}`); c != 409 {
+		t.Fatalf("foreign ref: %d", c)
+	}
+	// hết hạn
+	if _, err := e.app.Pool.Exec(context.Background(), `UPDATE order_refs SET user_id=$1, expires_at=now()-interval '1 minute' WHERE code=$2`, e.user, ref); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := e.api("POST", "/pos/vietqr", `{"amount":150000,"ref":"`+ref+`"}`); c != 409 {
+		t.Fatalf("expired ref: %d", c)
+	}
+	// số tiền tối thiểu 1000
+	if c, _ := e.api("POST", "/pos/vietqr", `{"amount":999}`); c != 422 {
+		t.Fatalf("min amount: %d", c)
+	}
+}
+
+// Lô 2: POS đã ghi CK trước khi tiền về -> webhook gắn vào dòng thanh toán đó, không cộng hai lần.
+func TestWebhookLinksExistingPosBankPayment(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var oid int64
+	if err := e.app.Pool.QueryRow(ctx, `INSERT INTO orders (code, channel, status, payment_status, fulfillment, subtotal, total, paid_amount)
+		VALUES ('SM2612060050','POS','COMPLETED','PAID','IN_STORE',90000,90000,90000) RETURNING id`).Scan(&oid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.Pool.Exec(ctx, `INSERT INTO payments (order_id, method, amount) VALUES ($1,'BANK_TRANSFER',90000)`, oid); err != nil {
+		t.Fatal(err)
+	}
+	e.send(31, "SM2612060050", 90000)
+	if n := e.count(`SELECT count(*) FROM payments WHERE order_id=` + fmt.Sprint(oid)); n != 1 {
+		t.Fatalf("payments=%d want 1 (linked, not duplicated)", n)
+	}
+	if n := e.count(`SELECT paid_amount FROM orders WHERE id=` + fmt.Sprint(oid)); n != 90000 {
+		t.Fatalf("paid_amount=%d", n)
+	}
+	if n := e.count(`SELECT count(*) FROM payments WHERE order_id=` + fmt.Sprint(oid) + ` AND bank_txn_id IS NOT NULL`); n != 1 {
+		t.Fatalf("payment not linked to bank txn")
+	}
+	if n := e.count(`SELECT count(*) FROM bank_transactions WHERE matched_order_id=` + fmt.Sprint(oid)); n != 1 {
+		t.Fatalf("bank txn not marked matched")
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -27,11 +28,25 @@ var pinRe = regexp.MustCompile(`^[0-9]{4,6}$`)
 // Các hành động duyệt hợp lệ của /auth/verify-pin.
 var approvalActions = map[string]struct{}{
 	"DISCOUNT_OVER_LIMIT": {}, "DEBT_OVER_LIMIT": {}, "CANCEL_PAID_ORDER": {},
-	"BELOW_COST": {},
+	"BELOW_COST": {}, "RETURN_OVER_WINDOW": {},
+}
+
+// maxReasonLen: độ dài tối đa của lý do duyệt (openapi /auth/verify-pin).
+const maxReasonLen = 200
+
+// ApprovalResult là kết quả POST /auth/verify-pin.
+type ApprovalResult struct {
+	Token     string    `json:"approval_token"`
+	Action    string    `json:"action"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Approver  struct {
+		ID       int64  `json:"id"`
+		FullName string `json:"full_name"`
+	} `json:"approver"`
 }
 
 // IssueApprovalFunc phát approval_token (order.IssueApproval); nối ở server để tránh import vòng.
-type IssueApprovalFunc func(ctx context.Context, approverID int64, action string, now time.Time) (string, error)
+type IssueApprovalFunc func(ctx context.Context, approverID, requesterID int64, action, reason string, now time.Time) (string, time.Time, error)
 
 func pinErr(msg string) *httpx.Error {
 	return httpx.Validation(httpx.FieldError{Field: "pin", Message: msg})
@@ -262,16 +277,23 @@ func (s *Service) LoginPIN(ctx context.Context, userID int64, pin, deviceToken, 
 // VerifyOwnerPIN kiểm PIN OWNER cho thao tác vượt quyền và phát approval_token qua issue (order.IssueApproval).
 // Bộ đếm sai/khóa tính trên người GỌI (caller), nên không ai khóa được OWNER bằng cách đoán PIN.
 // PIN của STAFF không bao giờ cấp được token vì chỉ so với PIN của các OWNER đang hoạt động.
-func (s *Service) VerifyOwnerPIN(ctx context.Context, callerID int64, pin, action string, issue IssueApprovalFunc) (string, error) {
+func (s *Service) VerifyOwnerPIN(ctx context.Context, callerID int64, pin, action, reason string, issue IssueApprovalFunc) (*ApprovalResult, error) {
 	if !pinRe.MatchString(pin) {
-		return "", pinErr("must be 4-6 digits")
+		return nil, pinErr("must be 4-6 digits")
 	}
 	if _, ok := approvalActions[action]; !ok {
-		return "", httpx.Validation(httpx.FieldError{Field: "action", Message: "unsupported action"})
+		return nil, httpx.Validation(httpx.FieldError{Field: "action", Message: "unsupported action"})
+	}
+	reason = strings.TrimSpace(reason)
+	if len([]rune(reason)) > maxReasonLen {
+		return nil, httpx.Validation(httpx.FieldError{Field: "reason", Message: "max 200 characters"})
+	}
+	if reason == "" && (action == "BELOW_COST" || action == "RETURN_OVER_WINDOW") {
+		return nil, httpx.Validation(httpx.FieldError{Field: "reason", Message: "required for " + action})
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
@@ -280,51 +302,64 @@ func (s *Service) VerifyOwnerPIN(ctx context.Context, callerID int64, pin, actio
 	if err := tx.QueryRow(ctx,
 		`SELECT pin_failed_count, pin_locked_until FROM users WHERE id=$1 AND is_active FOR UPDATE`, callerID).
 		Scan(&failed, &lockedUntil); err != nil {
-		return "", httpx.Forbidden("user not active")
+		return nil, httpx.Forbidden("user not active")
 	}
 	if lockedUntil != nil && lockedUntil.After(time.Now()) {
-		return "", locked(*lockedUntil)
+		return nil, locked(*lockedUntil)
 	}
-	rows, err := tx.Query(ctx, `SELECT id, pin_hash FROM users WHERE is_active AND role='OWNER' AND pin_hash IS NOT NULL ORDER BY id`)
+	rows, err := tx.Query(ctx, `SELECT id, full_name, pin_hash FROM users WHERE is_active AND role='OWNER' AND pin_hash IS NOT NULL ORDER BY id`)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	var approver int64
+	var approverName string
 	for rows.Next() {
 		var id int64
-		var h string
-		if err := rows.Scan(&id, &h); err != nil {
+		var name, h string
+		if err := rows.Scan(&id, &name, &h); err != nil {
 			rows.Close()
-			return "", err
+			return nil, err
 		}
 		if approver == 0 && bcrypt.CompareHashAndPassword([]byte(h), []byte(pin)) == nil {
-			approver = id
+			approver, approverName = id, name
 		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return "", err
+		return nil, err
 	}
 	if approver == 0 {
 		until, err := s.recordPinFailure(ctx, tx, callerID, failed)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if err := tx.Commit(ctx); err != nil {
-			return "", err
+			return nil, err
 		}
 		if until != nil {
-			return "", locked(*until)
+			return nil, locked(*until)
 		}
-		return "", httpx.Forbidden("owner PIN incorrect")
+		return nil, httpx.Forbidden("owner PIN incorrect")
 	}
 	if failed != 0 || lockedUntil != nil {
 		if _, err := tx.Exec(ctx, `UPDATE users SET pin_failed_count=0, pin_locked_until=NULL WHERE id=$1`, callerID); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return "", err
+		return nil, err
 	}
-	return issue(ctx, approver, action, time.Now())
+	tok, exp, err := issue(ctx, approver, callerID, action, reason, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	res := &ApprovalResult{Token: tok, Action: action, ExpiresAt: exp}
+	res.Approver.ID, res.Approver.FullName = approver, approverName
+	after, _ := json.Marshal(map[string]any{"action": action, "approver_id": approver, "requested_by": callerID, "reason": reason})
+	if _, err := s.pool.Exec(ctx,
+		`INSERT INTO audit_logs (user_id, action, entity_type, entity_id, after) VALUES ($1,'approval.issue','user',$2,$3)`,
+		approver, callerID, after); err != nil {
+		return nil, err
+	}
+	return res, nil
 }

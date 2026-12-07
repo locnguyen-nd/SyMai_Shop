@@ -77,15 +77,32 @@ func hashToken(tok string) string {
 func IssueApproval(ctx context.Context, q interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }, approverID int64, action string, now time.Time) (string, error) {
+	tok, _, err := IssueApprovalFor(ctx, q, approverID, 0, action, "", now)
+	return tok, err
+}
+
+// IssueApprovalFor như IssueApproval, kèm người xin duyệt (requesterID, 0 = không rõ) và lý do; trả cả hạn dùng.
+func IssueApprovalFor(ctx context.Context, q interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}, approverID, requesterID int64, action, reason string, now time.Time) (string, time.Time, error) {
 	var raw [24]byte
 	if _, err := rand.Read(raw[:]); err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
 	tok := base64.RawURLEncoding.EncodeToString(raw[:])
+	exp := now.Add(ApprovalTTL)
+	var req *int64
+	if requesterID > 0 {
+		req = &requesterID
+	}
+	var rs *string
+	if reason != "" {
+		rs = &reason
+	}
 	_, err := q.Exec(ctx,
-		`INSERT INTO approval_tokens (token_hash, action, approver_id, expires_at) VALUES ($1,$2,$3,$4)`,
-		hashToken(tok), action, approverID, now.Add(ApprovalTTL))
-	return tok, err
+		`INSERT INTO approval_tokens (token_hash, action, approver_id, expires_at, requested_by, reason) VALUES ($1,$2,$3,$4,$5,$6)`,
+		hashToken(tok), action, approverID, exp, req, rs)
+	return tok, exp, err
 }
 
 // consumeApproval đánh dấu đã dùng token (nguyên tử, trong TX của đơn: rollback đơn thì token còn dùng được).

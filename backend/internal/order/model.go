@@ -27,6 +27,8 @@ type PosOrderInput struct {
 	VoucherCode    string   `json:"voucher_code"`
 	PointsRedeem   int64    `json:"points_redeem"`
 	Note           string   `json:"note"`
+	// OrderRef: mã đơn đã cấp ở POST /pos/vietqr (BR-08); server dùng làm orders.code.
+	OrderRef string `json:"order_ref"`
 }
 
 // BatchOut là lô đã xuất cho 1 dòng.

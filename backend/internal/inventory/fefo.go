@@ -9,11 +9,20 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// InsufficientStockError: không đủ tồn bán được (đã bỏ lô hết hạn/bị khóa) cho một sản phẩm.
+// StockShortage là một sản phẩm thiếu hàng (đơn vị gốc).
+type StockShortage struct {
+	ProductID int64
+	Requested int64
+	Available int64
+}
+
+// InsufficientStockError: không đủ tồn bán được (đã bỏ lô hết hạn/bị khóa) cho một hay nhiều sản phẩm.
 type InsufficientStockError struct {
 	ProductID int64
 	Requested int64 // đơn vị gốc
 	Available int64 // đơn vị gốc, chỉ tính lô còn hạn và không bị khóa
+	// All liệt kê MỌI sản phẩm thiếu (phần tử đầu trùng ProductID/Requested/Available ở trên).
+	All []StockShortage
 }
 
 func (e *InsufficientStockError) Error() string {
@@ -102,20 +111,28 @@ func DeductFEFO(ctx context.Context, tx pgx.Tx, today time.Time, reqs []FEFORequ
 		return nil, err
 	}
 
-	touched := map[int64]*fefoBatch{}
-	var touchedOrder []int64
+	// Kiểm đủ hàng cho MỌI sản phẩm trước khi cấp phát, để báo đủ các dòng thiếu một lần.
+	var short []StockShortage
 	for _, pid := range pids {
-		list := batches[pid]
 		var avail, need int64
-		for _, b := range list {
+		for _, b := range batches[pid] {
 			avail += b.remain
 		}
 		for _, i := range byProduct[pid] {
 			need += reqs[i].BaseQty
 		}
 		if need > avail {
-			return nil, &InsufficientStockError{ProductID: pid, Requested: need, Available: avail}
+			short = append(short, StockShortage{ProductID: pid, Requested: need, Available: avail})
 		}
+	}
+	if len(short) > 0 {
+		return nil, &InsufficientStockError{ProductID: short[0].ProductID, Requested: short[0].Requested, Available: short[0].Available, All: short}
+	}
+
+	touched := map[int64]*fefoBatch{}
+	var touchedOrder []int64
+	for _, pid := range pids {
+		list := batches[pid]
 		for _, i := range byProduct[pid] {
 			left := reqs[i].BaseQty
 			for _, b := range list {

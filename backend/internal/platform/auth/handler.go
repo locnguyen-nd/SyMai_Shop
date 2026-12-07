@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -145,6 +146,7 @@ func (h *Handler) VerifyPIN(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Pin    string `json:"pin"`
 		Action string `json:"action"`
+		Reason string `json:"reason"`
 	}
 	if err := httpx.DecodeJSON(w, r, &in); err != nil {
 		return err
@@ -152,11 +154,11 @@ func (h *Handler) VerifyPIN(w http.ResponseWriter, r *http.Request) error {
 	if h.Issue == nil {
 		return httpx.Internal()
 	}
-	tok, err := h.Svc.VerifyOwnerPIN(r.Context(), p.UserID, in.Pin, in.Action, h.Issue)
+	res, err := h.Svc.VerifyOwnerPIN(r.Context(), p.UserID, in.Pin, in.Action, in.Reason, h.Issue)
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"approval_token": tok})
+	httpx.WriteJSON(w, http.StatusOK, res)
 	return nil
 }
 
@@ -252,27 +254,68 @@ func (h *Handler) Home(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// ListSettings: GET /settings (OWNER).
+// ListSettings: GET /settings (OWNER). Secret trả ***.
 func (h *Handler) ListSettings(w http.ResponseWriter, r *http.Request) error {
-	httpx.WriteJSON(w, http.StatusOK, h.Svc.ListSettings(r.Context()))
+	out, err := h.Svc.AllSettings(r.Context())
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 
-// PutSetting: PUT /settings/{key} (OWNER), body {"value": n}.
+// PatchSettings: PATCH /settings (OWNER), body là object các khóa cần đổi.
+func (h *Handler) PatchSettings(w http.ResponseWriter, r *http.Request) error {
+	p, _ := FromContext(r.Context())
+	var in map[string]json.RawMessage
+	if err := httpx.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	out, err := h.Svc.PatchSettings(r.Context(), p.UserID, in, clientIP(r))
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// GetSetting: GET /settings/{key} (OWNER).
+func (h *Handler) GetSetting(w http.ResponseWriter, r *http.Request) error {
+	out, err := h.Svc.GetSetting(r.Context(), chi.URLParam(r, "key"))
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// PutSetting: PUT /settings/{key} (OWNER), body {"value": ...}.
 func (h *Handler) PutSetting(w http.ResponseWriter, r *http.Request) error {
 	p, _ := FromContext(r.Context())
 	var in struct {
-		Value *int64 `json:"value"`
+		Value json.RawMessage `json:"value"`
 	}
 	if err := httpx.DecodeJSON(w, r, &in); err != nil {
 		return err
 	}
-	if in.Value == nil {
-		return httpx.Validation(httpx.FieldError{Field: "value", Message: "required integer"})
+	if len(in.Value) == 0 {
+		return httpx.Validation(httpx.FieldError{Field: "value", Message: "required"})
 	}
-	if err := h.Svc.UpdateSetting(r.Context(), p.UserID, chi.URLParam(r, "key"), *in.Value, clientIP(r)); err != nil {
+	out, err := h.Svc.PutSetting(r.Context(), p.UserID, chi.URLParam(r, "key"), in.Value, clientIP(r))
+	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, h.Svc.ListSettings(r.Context()))
+	httpx.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// PublicSettings: GET /settings/public (không cần đăng nhập, cache 60s).
+func (h *Handler) PublicSettings(w http.ResponseWriter, r *http.Request) error {
+	out, err := h.Svc.PublicSettings(r.Context())
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "public, max-age=60")
+	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }

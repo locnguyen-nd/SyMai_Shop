@@ -327,7 +327,7 @@ func TestAC5_StaffForbiddenMatrix(t *testing.T) {
 		}
 	}
 	// OWNER sửa settings: hợp lệ + audit; ngoài khoảng/khóa lạ bị từ chối
-	if c, m := e.call(e.ownT, "PUT", "/settings/staff_max_discount_pct", `{"value":10}`); c != 200 || m["staff_max_discount_pct"] != float64(10) {
+	if c, m := e.call(e.ownT, "PUT", "/settings/staff_max_discount_pct", `{"value":10}`); c != 200 || m["value"] != float64(10) {
 		t.Fatalf("owner put: %d %v", c, m)
 	}
 	if c, _ := e.call(e.ownT, "PUT", "/settings/staff_max_discount_pct", `{"value":101}`); c != 422 {

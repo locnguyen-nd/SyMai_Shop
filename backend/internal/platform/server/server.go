@@ -20,7 +20,9 @@ import (
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
 	"github.com/symaishop/symaishop/internal/platform/idempotency"
+	"github.com/symaishop/symaishop/internal/report"
 	"github.com/symaishop/symaishop/internal/shift"
+	"github.com/symaishop/symaishop/internal/supplier"
 )
 
 // Deps là phụ thuộc của router.
@@ -55,8 +57,8 @@ func New(d Deps) *chi.Mux {
 	})
 
 	ah := &auth.Handler{Svc: d.Auth, CookieSecure: d.CookieSecure,
-		Issue: func(ctx context.Context, approverID int64, action string, now time.Time) (string, error) {
-			return order.IssueApproval(ctx, d.Pool, approverID, action, now)
+		Issue: func(ctx context.Context, approverID, requesterID int64, action, reason string, now time.Time) (string, time.Time, error) {
+			return order.IssueApprovalFor(ctx, d.Pool, approverID, requesterID, action, reason, now)
 		}}
 	authn := auth.Authenticate(d.Tokens)
 	ownerOnly := auth.RequireRole(auth.RoleOwner)
@@ -76,14 +78,26 @@ func New(d Deps) *chi.Mux {
 				p.With(ownerOnly).Delete("/devices/{id}", httpx.Handle(ah.RevokeDevice))
 			})
 		})
+		v1.Get("/settings/public", httpx.Handle(ah.PublicSettings))
 		v1.Group(func(g chi.Router) {
 			g.Use(authn)
 			g.Put("/users/{id}/pin", httpx.Handle(ah.SetUserPIN))
 			g.Get("/me/preferences", httpx.Handle(ah.GetPreferences))
 			g.Patch("/me/preferences", httpx.Handle(ah.PatchPreferences))
 			g.Get("/me/home", httpx.Handle(ah.Home))
-			g.With(ownerOnly).Get("/settings", httpx.Handle(ah.ListSettings))
-			g.With(ownerOnly).Put("/settings/{key}", httpx.Handle(ah.PutSetting))
+			g.Put("/users/{id}/password", httpx.Handle(ah.SetUserPassword))
+			g.Group(func(o chi.Router) {
+				o.Use(ownerOnly)
+				o.Get("/settings", httpx.Handle(ah.ListSettings))
+				o.Patch("/settings", httpx.Handle(ah.PatchSettings))
+				o.Get("/settings/{key}", httpx.Handle(ah.GetSetting))
+				o.Put("/settings/{key}", httpx.Handle(ah.PutSetting))
+				o.Get("/users", httpx.Handle(ah.ListUsers))
+				o.Post("/users", httpx.Handle(ah.CreateUser))
+				o.Get("/users/{id}", httpx.Handle(ah.GetUser))
+				o.Patch("/users/{id}", httpx.Handle(ah.PatchUser))
+				o.Post("/users/{id}/pin/unlock", httpx.Handle(ah.UnlockUserPIN))
+			})
 		})
 		catalog.Mount(v1, d.Pool, d.Tokens, catalog.R2FromEnv(os.Getenv))
 		catalog.MountLookup(v1, d.Pool, d.Tokens, catalog.R2FromEnv(os.Getenv))
@@ -92,6 +106,8 @@ func New(d Deps) *chi.Mux {
 		customer.Mount(v1, customer.NewService(d.Pool), d.Tokens, d.Idempotency)
 		order.Mount(v1, order.NewService(d.Pool), d.Tokens, d.Idempotency)
 		shift.Mount(v1, shift.NewService(d.Pool), d.Tokens, d.Idempotency)
+		report.Mount(v1, report.NewService(d.Pool), d.Tokens)
+		supplier.Mount(v1, supplier.NewService(d.Pool), d.Tokens)
 	})
 	return r
 }

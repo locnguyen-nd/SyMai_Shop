@@ -103,6 +103,23 @@ func applyToOrder(ctx context.Context, tx pgx.Tx, btID int64, provider, txnID st
 		note = *noteP
 	}
 
+	// POS: thu ngân đã ghi nhận CK (cùng số tiền) trước khi tiền về -> gắn giao dịch vào dòng đó, không cộng lần hai.
+	var linked int64
+	err = tx.QueryRow(ctx, `
+		UPDATE payments SET bank_txn_id=$2, bank_payload=$3
+		 WHERE id = (SELECT p.id FROM payments p JOIN orders o ON o.id = p.order_id
+		              WHERE p.order_id=$1 AND o.channel='POS' AND p.method='BANK_TRANSFER' AND p.bank_txn_id IS NULL AND p.amount=$4
+		              ORDER BY p.id LIMIT 1 FOR UPDATE)
+		RETURNING id`, orderID, provider+":"+txnID, raw, amount).Scan(&linked)
+	if err == nil {
+		if _, err := tx.Exec(ctx, `UPDATE bank_transactions SET matched_order_id=$2, payment_id=$3 WHERE id=$1`, btID, orderID, linked); err != nil {
+			return 0, false, err
+		}
+		return linked, true, nil
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, err
+	}
+
 	newPaid := paid + amount
 	payStatus := "PARTIAL"
 	if newPaid >= total {

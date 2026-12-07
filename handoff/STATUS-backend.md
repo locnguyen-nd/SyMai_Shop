@@ -1,4 +1,4 @@
-# STATUS backend (cập nhật 2026-12-07, kết thúc lô 1)
+# STATUS backend (cập nhật 2026-12-07, kết thúc lô 2 phần ưu tiên)
 
 Thread mới cần đọc: file này, `AGENTS.md`, `README-RUN.md`, phiếu `handoff/TASK-B-*.md` (mục Code notes/Review), `docs/08-plan/plan-3-weeks.md`, `docs/04-api/openapi.yaml` (0.5.1).
 
@@ -13,12 +13,21 @@ Thread mới cần đọc: file này, `AGENTS.md`, `README-RUN.md`, phiếu `han
 - Script Git Bash: `./scripts/dev.sh {db|migrate|seed|serve|health|test|down|all}` (API cổng 8080). Từ PowerShell dùng lệnh docker trực tiếp (Git Bash làm hỏng `-w /src`, dùng `MSYS_NO_PATHCONV=1`).
 - Test: `docker run --rm -v "D:/SyMaiShop/backend:/src" -v gomod:/go/pkg/mod -w /src -e TEST_DATABASE_URL="postgres://symai:symai_dev@host.docker.internal:54329/symaishop?sslmode=disable" golang:1.23-alpine go test -count=1 -timeout 60m -cover ./...` (`testutil.NewDB` nhân bản từ DB mẫu đã migrate, tên `tmpl_<hash migration>`).
 - Cổng 8080 trên máy đang bị chiếm; thread giao diện dùng backend ở :8081. Dependency pin để chạy Go 1.23 (chi 5.2.1, pgx 5.7.2, goose 3.24.1, jwt 5.2.2, x/crypto 0.35.0): không nâng bản đòi Go ≥ 1.24.
-- Migration đã có: 0001 (v0.2), 0002 (v0.3), 0130 approval_tokens, 0140–0141 roles/PIN/devices/settings, 0150 shift, 0160 below-cost, 0170 product_stats. Số kế tiếp: 0180+.
+- Migration đã có: 0001 (v0.2), 0002 (v0.3), 0130 approval_tokens, 0140–0141 roles/PIN/devices/settings, 0150 shift, 0160 below-cost, 0170 product_stats.  0180 order_refs, 0190 approval reason/requested_by + RETURN_OVER_WINDOW. Số kế tiếp: 0200+.
 - Tài khoản dev: user `owner` đã seed trên DB dev (mật khẩu không lưu; đặt lại bằng SQL bcrypt cost 12 hoặc xóa user rồi `SEED_OWNER_PASSWORD=... ./scripts/dev.sh seed`).
 
 ## DONE (code + test + review APPROVED), toàn repo `go test ./...` PASS ngày 07/12
 B-01 nền tảng/auth/idempotency · B-02 catalog · B-03 /pos/lookup · B-04 kho · B-05 POS checkout FEFO · B-06 khách + công nợ · B-08 VietQR + webhook SePay · B-18 OWNER/STAFF + PIN + thiết bị · B-19 chốt ca · B-20 chặn dưới giá vốn · B-24 lịch sử khách + xếp hạng bán chạy.
 Coverage: catalog 83.6, customer 86.2, inventory 85.1, order 89.5, payment/bank 84.2, shift 77.5, platform/auth 73.4, platform/server 97.9.
+
+## LÔ 2 (07/12) – đã xong, test PASS (order, auth, bank; toàn repo lô 1 PASS trước đó)
+- `GET /orders` (lọc channel/status/from/to/q, cursor = id), `GET /orders/{id}` (kèm lô); `GET /reports/sales` (OWNER; day/channel/method/product, điền ngày trống); `GET/POST /suppliers`.
+- `GET/PATCH /settings`, `GET/PUT /settings/{key}` (value JSON, secret che `***`, khóa lạ PATCH 400 / PUT 404, audit), `GET /settings/public`. Thêm khóa shop_hours, shop_zalo_url, shop_messenger_url (spec Settings chưa liệt kê: plan cần bổ sung).
+- `/users` GET/POST, GET/PATCH `/{id}` (OWNER cuối cùng: 409 LAST_OWNER; khóa/đổi vai trò thu hồi phiên), PUT `/{id}/password`, POST `/{id}/pin/unlock`. GET /users trả MẢNG theo openapi (mock FE đang trả {items}). Thiết bị PIN không gắn theo user nên không thu hồi theo user.
+- `/auth/verify-pin`: nhận `reason` (bắt buộc với BELOW_COST/RETURN_OVER_WINDOW), trả approval_token, action, expires_at, approver; lưu reason/requested_by, audit approval.issue.
+- VietQR: `POST /pos/vietqr` bỏ trống ref → cấp mã từ daily_counters (bảng order_refs, TTL 30 phút); cùng ref + amount mới → QR mới; ref lạ/của người khác/hết hạn → 409; amount tối thiểu 1000. Checkout nhận `order_ref` (dùng làm orders.code, chỉ dùng 1 lần, 409 nếu sai; lỗi checkout thì ref chưa tiêu) và tự khớp CK đã về trước (cùng tiền) vào dòng BANK_TRANSFER. Webhook đến sau khi POS đã ghi dòng CK cùng tiền thì gắn vào dòng đó, không cộng đôi.
+- PRICE_CHANGED / INSUFFICIENT_STOCK: `meta.lines[]` (line_index, unit_id, reason, requested_qty, available_qty theo đơn vị bán, client_price/server_price); giữ khóa cũ product_id/unit_id/price. APPROVAL_REQUIRED vẫn dùng meta.actions + meta.lines (spec ghi meta.action: plan thống nhất).
+- CHƯA LÀM (đã có phiếu): B-07 trả hàng, B-09/10 Store+state machine, B-17 in, B-23, B-25, B-27..29, I-02 outbox, S-01 nhãn (chờ spec v0.6), M-02. Mỗi phiếu là việc lớn: giao sang lô 3.
 
 ## Lỗi/rủi ro đã biết
 - p95 chưa đo trên máy sạch: /pos/lookup (mục tiêu 50ms; dev 346ms trước khi tối ưu CTE), /pos/orders (150ms; dev 261–532ms lúc quá tải), /customers/lookup (50ms). Đo trên VPS 1 vCPU với `BENCH_STRICT=1` trước go-live.
@@ -29,12 +38,17 @@ Coverage: catalog 83.6, customer 86.2, inventory 85.1, order 89.5, payment/bank 
 - Spec openapi chưa đồng bộ code (chuyển agent plan): brands/categories, `/inventory/adjustments/{id}/complete`, `/bank-transactions*`, `/cash-entries` vs `/cash/entries`, `PATCH /customers/{id}`, mã lỗi INTERNAL_ERROR/METHOD_NOT_ALLOWED/SERVICE_UNAVAILABLE/LOCKED, AMOUNT_EXCEEDS_DEBT là 409, `/auth/refresh` schema, `next_before_id` ở debt, history rút gọn, CustomerQuick thiếu total_spent/order_count.
 - File tạm `D:\tmp_b19.txt` ở gốc ổ D: xóa tay.
 
-## Việc kế tiếp (theo thứ tự ưu tiên)
-1. **Thread giao diện đang chờ:** `GET /orders`, `GET /reports/sales` (đang 404); `GET/PATCH /settings` + `/settings/public`, `/users` (GET/POST, GET/PATCH /{id}, PUT password, POST pin/unlock; không hạ/khóa OWNER cuối cùng), mã LOCKED 423 cho /auth/pin.
-2. VietQR trước khi có đơn: mã tham chiếu cấp trước (đề xuất sinh order code từ daily_counters khi POS gọi /pos/vietqr, đơn tạo sau nhận cùng mã qua `order_code`); webhook khớp theo mã. Ghi quyết định vào file này.
-3. PRICE_CHANGED/INSUFFICIENT_STOCK: meta trả mảng mọi dòng lỗi (hiện 1 dòng). Xác nhận /pos/lookup sau khi FE build lại backend (file hiện không có byte lỗi 0x01).
-4. B-07 trả hàng/hủy đơn hoàn đúng lô (return_window_days từ settings).
-5. B-17 in hóa đơn ESC/POS + print_jobs + `/print/*`, `/agent/print/*`, `/orders/{id}/receipt` (spec v0.4; enum printer_kind NETWORK_AGENT, BLUETOOTH_WEB, BLUETOOTH_RAWBT, BROWSER).
-6. B-09/B-10 Store API + state machine đơn web; I-02 outbox dispatcher (Zalo Bot/Web Push/SSE): đường găng cho đơn online.
-7. B-14 loyalty, B-15 kiểm kho mobile, B-16 công nợ NCC, B-11 báo cáo lãi theo lô; `/migrate/kiotviet/*` + migration_runs; GET /reports/stock-value; marketing PUT/DELETE `/admin/*`, flash-sales; TASK-S-01 sau spec v0.6.
-8. Chưa có phiếu cho: B-07, B-09, B-10, B-14..B-17, I-02, /settings, /users, orders list. Viết phiếu `handoff/TASK-*.md` (theo mẫu TASK-B-0x) trước khi giao code.
+## Việc kế tiếp (thứ tự ưu tiên, POS trước; cập nhật 2026-12-07 bởi plan, spec 0.6.2)
+Mọi phiếu ở `handoff/TASK-*.md`; số migration kế tiếp đã gán sẵn để các luồng không đụng nhau.
+1. **TASK-B-28** hợp đồng API 0.6.1/0.6.2 (0181: approval_tokens BELOW_COST/RETURN_OVER_WINDOW + order_refs, VietQR ref, PUT /settings/{key}, meta.lines, LOCKED) — chặn thread giao diện. 1,5d
+2. **TASK-B-29** API giao diện đang chờ: GET /orders, /orders/lookup, /reports/sales, /settings, /settings/public, /users*. 2d
+3. **TASK-B-07** trả hàng theo hóa đơn (0182_order_returns.sql). 1,5d
+4. **TASK-B-17** in hóa đơn ESC/POS + print_jobs + Print Agent (0200_printing.sql). 2,5d
+5. **TASK-B-09** Store API + đặt hàng web. 1,5d → **TASK-B-10** state machine + hết hạn giữ chỗ 1d → **TASK-I-02** outbox + Zalo Bot/Web Push/SSE (0190_notifications.sql) 1,5d: đường găng đơn online.
+6. **TASK-S-01** nhãn sản phẩm (0180_product_labels.sql), sau B-09 vì cùng chạm payload catalog; S-02/S-03 là phía giao diện.
+7. **TASK-B-25** sổ quỹ (0210_cashbook.sql) · **TASK-B-27** đặt hàng NCC (0220_purchase_orders.sql). 1,5d + 1,5d
+8. **TASK-M-02** importer KiotViet (0230_migration_runs.sql): bắt đầu muộn nhất 21/12 để kịp import thử lần 2; không import dữ liệu thật khi chưa có xác nhận. Sau đó **TASK-B-23** OCR phiếu NCC (0240, flag ocr_receipt, cần PoC TASK-P-02 trước khi bật).
+9. Chưa có phiếu (viết khi tới lượt): B-14 loyalty, B-15 kiểm kho mobile, B-16 công nợ NCC, B-11 báo cáo lãi theo lô + stock-value, B-12 marketing API (+ PUT/DELETE admin, flash-sales), B-13 voucher/flash sale, B-21 tạo SP nhanh, B-22 gợi ý nhập, B-26 nhóm size, I-01 PoC Zalo Bot.
+Lưu ý spec mới (0.6.2): thêm bảng `order_returns`/`order_return_items`/`orders.returned_amount` (mục 19), `push_subscriptions`/`messenger_threads` (mục 18), thông báo + webhook `/webhooks/zalo-bot`, `/push/*`, `/notifications/*`, `/admin/outbox*`.
+
+- 2026-12-07 (plan) spec 0.6.3: (1) Không thu phí ship (BR-25): shipping_fee luôn 0, bỏ FREESHIP/free_shipping/shipping_fee trong transition, storefront hiện "Miễn phí giao hàng" (backend: B-09 AC7 migration 0183 CHECK shipping_fee=0). (2) Thông tin shop thật seed vào settings (shop_name/owner/address/phone/facebook_name; backend B-29 AC7 migration 0184); hóa đơn/footer đọc từ settings, không hard-code; thêm Settings.shop_owner_name/shop_facebook_name/shop_facebook_url. (3) OCR: đồng ý gửi ảnh ra AI ngoài, model rẻ/miễn phí, provider đổi được (ocr_provider gemini|anthropic|openai_compat, ocr_model, ocr_base_url); mặc định PoC gemini-2.5-flash-lite bậc miễn phí; phiếu handoff/TASK-B-23.md, tài liệu docs/06-integrations/ocr.md; flag ocr_receipt mặc định tắt.

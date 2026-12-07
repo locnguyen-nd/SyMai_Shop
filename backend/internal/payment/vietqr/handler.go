@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/symaishop/symaishop/internal/orderref"
+	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
 )
 
@@ -18,6 +22,12 @@ const (
 	KeyBIN         = "bank.bin"
 	KeyAccountNo   = "bank.account_no"
 	KeyAccountName = "bank.account_name"
+)
+
+// MinAmount là số tiền QR tối thiểu (openapi /pos/vietqr); maxAmount chặn giá trị phi lý.
+const (
+	MinAmount = 1000
+	maxAmount = 100_000_000_000
 )
 
 // CodeBankNotConfigured là mã lỗi khi thiếu cấu hình ngân hàng.
@@ -66,13 +76,15 @@ type request struct {
 
 // Response theo schema VietQR trong openapi.
 type Response struct {
-	Payload     string `json:"payload"`
-	ImageURL    string `json:"image_url"`
-	BankBIN     string `json:"bank_bin"`
-	AccountNo   string `json:"account_no"`
-	AccountName string `json:"account_name"`
-	Amount      int64  `json:"amount"`
-	Content     string `json:"content"`
+	Ref         string    `json:"ref"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	Payload     string    `json:"payload"`
+	ImageURL    string    `json:"image_url"`
+	BankBIN     string    `json:"bank_bin"`
+	AccountNo   string    `json:"account_no"`
+	AccountName string    `json:"account_name"`
+	Amount      int64     `json:"amount"`
+	Content     string    `json:"content"`
 }
 
 // Generate xử lý POST /pos/vietqr.
@@ -81,18 +93,33 @@ func (h *Handler) Generate(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.DecodeJSON(w, r, &in); err != nil {
 		return err
 	}
-	var errs []httpx.FieldError
-	if in.Amount <= 0 {
-		errs = append(errs, httpx.FieldError{Field: "amount", Message: "must be > 0"})
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		return httpx.Unauthorized("authentication required")
 	}
-	if err := ValidatePurpose(in.Ref); err != nil {
-		errs = append(errs, httpx.FieldError{Field: "ref", Message: err.Error()})
+	var errs []httpx.FieldError
+	if in.Amount < MinAmount || in.Amount > maxAmount {
+		errs = append(errs, httpx.FieldError{Field: "amount", Message: fmt.Sprintf("must be between %d and %d", MinAmount, int64(maxAmount))})
+	}
+	if in.Ref != "" {
+		if err := ValidatePurpose(in.Ref); err != nil {
+			errs = append(errs, httpx.FieldError{Field: "ref", Message: err.Error()})
+		}
 	}
 	if len(errs) > 0 {
 		return httpx.Validation(errs...)
 	}
 	b, err := LoadBank(r.Context(), h.Pool)
 	if err != nil {
+		return err
+	}
+	now := time.Now()
+	var exp time.Time
+	if in.Ref == "" { // cấp mã đơn mới (BR-08)
+		if in.Ref, exp, err = orderref.Issue(r.Context(), h.Pool, p.UserID, in.Amount, now); err != nil {
+			return err
+		}
+	} else if exp, err = orderref.Reprice(r.Context(), h.Pool, p.UserID, in.Ref, in.Amount, now); err != nil {
 		return err
 	}
 	payload, err := Build(Params{BankBIN: b.BIN, AccountNo: b.AccountNo, Amount: in.Amount, Purpose: in.Ref})
@@ -106,7 +133,7 @@ func (h *Handler) Generate(w http.ResponseWriter, r *http.Request) error {
 	img := "https://img.vietqr.io/image/" + b.BIN + "-" + b.AccountNo + "-compact2.png?amount=" +
 		strconv.FormatInt(in.Amount, 10) + "&addInfo=" + url.QueryEscape(in.Ref)
 	httpx.WriteJSON(w, http.StatusOK, Response{
-		Payload: payload, ImageURL: img, BankBIN: b.BIN, AccountNo: b.AccountNo, AccountName: b.AccountName,
+		Ref: in.Ref, ExpiresAt: exp.UTC(), Payload: payload, ImageURL: img, BankBIN: b.BIN, AccountNo: b.AccountNo, AccountName: b.AccountName,
 		Amount: in.Amount, Content: in.Ref,
 	})
 	return nil

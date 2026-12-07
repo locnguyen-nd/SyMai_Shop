@@ -1,12 +1,14 @@
 -- =====================================================================
 -- Sỹ Mai Shop — PostgreSQL 16 schema
--- Spec version: v0.2 (2026-12-06) — agent: plan
+-- Spec version: v0.6.8 (2026-12-07) — agent: plan
 -- Quy ước: tiền = BIGINT (VND), số lượng tồn = INT theo ĐƠN VỊ GỐC,
 --          thời gian = timestamptz (UTC), ngày HSD = date.
 -- Changelog:
 --   v0.1  Khởi tạo.
 --   v0.2  Thêm phân hệ Marketing & nội dung (mục 9): banners, promotions, vouchers, posts, pages;
 --         orders/order_items thêm cột voucher/promotion.
+--   v0.3  Mục 10–13: thành viên & tích điểm, kiểm kê mobile theo lô, công nợ NCC, view lãi gộp theo lô.
+--         Chỉ THÊM bảng/cột/view, không đổi bảng cũ → đặt ở migration 0002+.
 -- =====================================================================
 
 CREATE EXTENSION IF NOT EXISTS unaccent;
@@ -21,7 +23,7 @@ $$ SELECT lower(public.unaccent('public.unaccent'::regdictionary, $1)) $$;
 -- ---------------------------------------------------------------------
 -- 1. Người dùng & phân quyền
 -- ---------------------------------------------------------------------
-CREATE TYPE user_role AS ENUM ('OWNER','MANAGER','CASHIER','WAREHOUSE');
+CREATE TYPE user_role AS ENUM ('OWNER','STAFF');   -- v0.5 (O-16): chỉ 2 vai trò; duyệt vượt quyền bằng PIN của OWNER
 
 CREATE TABLE users (
     id              BIGSERIAL PRIMARY KEY,
@@ -29,7 +31,10 @@ CREATE TABLE users (
     full_name       TEXT   NOT NULL,
     phone           TEXT,
     password_hash   TEXT   NOT NULL,
-    pin_hash        TEXT,                          -- PIN duyệt nhanh (giảm giá, vượt hạn mức nợ)
+    pin_hash        TEXT,                          -- PIN 4–6 số: đăng nhập nhanh trên thiết bị tin cậy (O-09) + duyệt vượt quyền (OWNER)
+    pin_failed_count SMALLINT NOT NULL DEFAULT 0,
+    pin_locked_until TIMESTAMPTZ,                  -- sai 5 lần → khóa 15 phút
+    default_screen  TEXT NOT NULL DEFAULT 'HOME' CHECK (default_screen IN ('HOME','POS','RECEIVE','STOCKTAKE','WEB_ORDERS','DASHBOARD')),  -- O-05
     role            user_role NOT NULL,
     max_discount_pct SMALLINT NOT NULL DEFAULT 0 CHECK (max_discount_pct BETWEEN 0 AND 100),
     is_active       BOOLEAN NOT NULL DEFAULT TRUE,
@@ -310,7 +315,7 @@ CREATE TABLE orders (
     shipping_address TEXT,
     subtotal        BIGINT NOT NULL,                -- Σ line_total
     discount_amount BIGINT NOT NULL DEFAULT 0,
-    shipping_fee    BIGINT NOT NULL DEFAULT 0,
+    shipping_fee    BIGINT NOT NULL DEFAULT 0 CHECK (shipping_fee = 0),  -- v0.6.3: shop không thu phí ship (BR-25)
     total           BIGINT NOT NULL,                -- subtotal - discount + shipping
     paid_amount     BIGINT NOT NULL DEFAULT 0,
     cogs_amount     BIGINT NOT NULL DEFAULT 0,      -- giá vốn thực tế (BR-04), set khi xuất kho
@@ -459,7 +464,7 @@ CREATE TYPE outbox_status AS ENUM ('PENDING','PROCESSING','SENT','DEAD');
 CREATE TABLE outbox_events (
     id              BIGSERIAL PRIMARY KEY,
     event_type      TEXT NOT NULL,                  -- order.created, payment.received, stock.low …
-    channel         TEXT NOT NULL,                  -- messenger | zalo_oa | zns | sse
+    channel         TEXT NOT NULL,                  -- zalo_bot | webpush | sse | messenger | zalo_oa | zns
     payload         JSONB NOT NULL,
     status          outbox_status NOT NULL DEFAULT 'PENDING',
     attempts        SMALLINT NOT NULL DEFAULT 0,
@@ -482,6 +487,20 @@ CREATE TABLE audit_logs (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX ix_audit_entity ON audit_logs(entity_type, entity_id);
+
+-- Chạy migrate KiotViet qua API (/migrate/kiotviet/*)
+CREATE TABLE migration_runs (
+  id           BIGSERIAL PRIMARY KEY,
+  step         TEXT NOT NULL CHECK (step IN ('validate','dry_run','import')),
+  status       TEXT NOT NULL DEFAULT 'QUEUED' CHECK (status IN ('QUEUED','RUNNING','SUCCEEDED','FAILED')),
+  error_count  INT NOT NULL DEFAULT 0,
+  report       JSONB,                                -- lỗi theo dòng + bảng đối soát
+  started_by   BIGINT REFERENCES users(id),
+  started_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at  TIMESTAMPTZ
+);
+-- Chỉ một import thành công được phép
+CREATE UNIQUE INDEX uq_migration_import_once ON migration_runs((true)) WHERE step = 'import' AND status = 'SUCCEEDED';
 
 -- Bảng staging cho migrate KiotViet (xem docs/07-migration)
 CREATE SCHEMA IF NOT EXISTS kv_staging;
@@ -562,7 +581,7 @@ CREATE TABLE promotion_items (
 );
 CREATE INDEX ix_promo_items_unit ON promotion_items(unit_id);
 
-CREATE TYPE discount_kind AS ENUM ('PERCENT','AMOUNT','FREESHIP');
+CREATE TYPE discount_kind AS ENUM ('PERCENT','AMOUNT','FREESHIP');   -- FREESHIP không dùng từ v0.6.3 (BR-25), giữ giá trị enum để không phải đổi kiểu
 
 CREATE TABLE vouchers (
     id              BIGSERIAL PRIMARY KEY,
@@ -655,4 +674,594 @@ CREATE TABLE pages (                                -- trang tĩnh: gioi-thieu, 
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- ---------------------------------------------------------------------
+-- 10. Thành viên & tích điểm theo SĐT — v0.3
+-- ---------------------------------------------------------------------
+CREATE TABLE member_tiers (
+    id              SMALLSERIAL PRIMARY KEY,
+    code            TEXT NOT NULL UNIQUE,           -- MEMBER, SILVER, GOLD, DIAMOND
+    name            TEXT NOT NULL,                  -- Thành viên, Bạc, Vàng, Kim cương
+    min_spend_12m   BIGINT NOT NULL DEFAULT 0,      -- ngưỡng chi tiêu 12 tháng
+    earn_multiplier NUMERIC(3,2) NOT NULL DEFAULT 1.00 CHECK (earn_multiplier >= 1),
+    sort_order      SMALLINT NOT NULL DEFAULT 0
+);
+
+ALTER TABLE customers
+    ADD COLUMN tier_id SMALLINT REFERENCES member_tiers(id),
+    ADD COLUMN spend_12m BIGINT NOT NULL DEFAULT 0,     -- tính lại hằng đêm + khi đơn COMPLETED
+    ADD COLUMN points_balance INT NOT NULL DEFAULT 0;   -- cache = SUM(loyalty_ledger), cập nhật cùng TX
+
+CREATE TYPE loyalty_entry_type AS ENUM ('OPENING','EARN','REDEEM','REVERSE','EXPIRE','ADJUST');
+
+CREATE TABLE loyalty_ledger (
+    id              BIGSERIAL PRIMARY KEY,
+    customer_id     BIGINT NOT NULL REFERENCES customers(id),
+    type            loyalty_entry_type NOT NULL,
+    points          INT NOT NULL CHECK (points <> 0),   -- + cộng / − trừ
+    order_id        BIGINT REFERENCES orders(id),
+    expires_at      DATE,                               -- với EARN/OPENING (I-06)
+    note            TEXT,
+    created_by      BIGINT REFERENCES users(id),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_loyalty_customer ON loyalty_ledger(customer_id, created_at);
+CREATE UNIQUE INDEX ux_loyalty_earn_once ON loyalty_ledger(order_id) WHERE type = 'EARN';   -- idempotent tích điểm
+
+ALTER TABLE orders
+    ADD COLUMN points_redeemed INT NOT NULL DEFAULT 0 CHECK (points_redeemed >= 0),
+    ADD COLUMN points_discount BIGINT NOT NULL DEFAULT 0,
+    ADD COLUMN points_earned INT NOT NULL DEFAULT 0;
+
+-- ---------------------------------------------------------------------
+-- 11. Kiểm kê bằng điện thoại theo lô — v0.3
+-- ---------------------------------------------------------------------
+CREATE TYPE stocktake_status AS ENUM ('COUNTING','REVIEW','APPLIED','CANCELLED');
+
+CREATE TABLE stocktakes (
+    id              BIGSERIAL PRIMARY KEY,
+    code            TEXT NOT NULL UNIQUE,           -- KK2612060001
+    name            TEXT NOT NULL,                  -- "Kiểm sữa bột kệ A"
+    scope           JSONB NOT NULL DEFAULT '{}',    -- {"category_ids":[1],"brand_ids":[],"all":false}
+    status          stocktake_status NOT NULL DEFAULT 'COUNTING',
+    uncounted_rule  TEXT NOT NULL DEFAULT 'KEEP' CHECK (uncounted_rule IN ('KEEP','ZERO')),
+    snapshot_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    adjustment_id   BIGINT REFERENCES stock_adjustments(id),   -- sinh khi APPLIED
+    created_by      BIGINT NOT NULL REFERENCES users(id),
+    approved_by     BIGINT REFERENCES users(id),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    applied_at      TIMESTAMPTZ
+);
+
+-- Snapshot tồn từng lô trong phạm vi lúc bắt đầu
+CREATE TABLE stocktake_snapshot (
+    stocktake_id    BIGINT NOT NULL REFERENCES stocktakes(id) ON DELETE CASCADE,
+    batch_id        BIGINT NOT NULL REFERENCES stock_batches(id),
+    product_id      BIGINT NOT NULL REFERENCES products(id),
+    qty_snapshot    INT NOT NULL,
+    PRIMARY KEY (stocktake_id, batch_id)
+);
+
+-- Kết quả đếm, cộng dồn theo (phiên, SP, lô, HSD); batch_id NULL = lô mới phát hiện
+CREATE TABLE stocktake_counts (
+    id              BIGSERIAL PRIMARY KEY,
+    stocktake_id    BIGINT NOT NULL REFERENCES stocktakes(id) ON DELETE CASCADE,
+    product_id      BIGINT NOT NULL REFERENCES products(id),
+    batch_id        BIGINT REFERENCES stock_batches(id),
+    batch_code      TEXT NOT NULL,
+    expiry_date     DATE,
+    counted_qty     INT NOT NULL DEFAULT 0 CHECK (counted_qty >= 0),   -- đơn vị gốc
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE NULLS NOT DISTINCT (stocktake_id, product_id, batch_code, expiry_date)
+);
+
+-- Nhật ký từng lần quét (hoàn tác, truy vết ai đếm)
+CREATE TABLE stocktake_scans (
+    id              BIGSERIAL PRIMARY KEY,
+    count_id        BIGINT NOT NULL REFERENCES stocktake_counts(id) ON DELETE CASCADE,
+    unit_id         BIGINT NOT NULL REFERENCES product_units(id),
+    qty             INT NOT NULL,                   -- theo unit_id, âm = hoàn tác
+    base_qty        INT NOT NULL,
+    device_id       TEXT,
+    scanned_by      BIGINT NOT NULL REFERENCES users(id),
+    client_scan_id  UUID NOT NULL UNIQUE,           -- idempotent khi mạng chập chờn
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Bảng lệch theo lô (BR-16): dự kiến = snapshot + biến động sau snapshot
+CREATE VIEW v_stocktake_variance AS
+SELECT st.id AS stocktake_id, b.product_id, b.id AS batch_id, b.batch_code, b.expiry_date, b.unit_cost,
+       ss.qty_snapshot,
+       COALESCE((SELECT SUM(m.qty_delta) FROM stock_movements m
+                 WHERE m.batch_id = b.id AND m.created_at > st.snapshot_at), 0) AS moved_since,
+       ss.qty_snapshot + COALESCE((SELECT SUM(m.qty_delta) FROM stock_movements m
+                 WHERE m.batch_id = b.id AND m.created_at > st.snapshot_at), 0) AS expected_qty,
+       c.counted_qty
+FROM stocktakes st
+JOIN stocktake_snapshot ss ON ss.stocktake_id = st.id
+JOIN stock_batches b ON b.id = ss.batch_id
+LEFT JOIN stocktake_counts c ON c.stocktake_id = st.id AND c.batch_id = b.id;
+
+-- ---------------------------------------------------------------------
+-- 12. Công nợ nhà cung cấp — v0.3
+-- ---------------------------------------------------------------------
+CREATE TYPE supplier_entry_type AS ENUM ('OPENING','RECEIPT','PAYMENT','RETURN','ADJUST');
+
+CREATE TABLE supplier_payments (
+    id              BIGSERIAL PRIMARY KEY,
+    code            TEXT NOT NULL UNIQUE,           -- PC2612060001
+    supplier_id     BIGINT NOT NULL REFERENCES suppliers(id),
+    method          payment_method NOT NULL CHECK (method <> 'DEBT'),
+    amount          BIGINT NOT NULL CHECK (amount > 0),
+    receipt_ids     BIGINT[] NOT NULL DEFAULT '{}', -- phiếu nhập được trả (tham khảo)
+    note            TEXT,
+    created_by      BIGINT NOT NULL REFERENCES users(id),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE supplier_returns (                     -- trả hàng NCC theo lô (K-03)
+    id              BIGSERIAL PRIMARY KEY,
+    code            TEXT NOT NULL UNIQUE,
+    supplier_id     BIGINT NOT NULL REFERENCES suppliers(id),
+    status          doc_status NOT NULL DEFAULT 'DRAFT',
+    total_amount    BIGINT NOT NULL DEFAULT 0,
+    reason          TEXT,
+    created_by      BIGINT NOT NULL REFERENCES users(id),
+    completed_at    TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE supplier_return_items (
+    id              BIGSERIAL PRIMARY KEY,
+    return_id       BIGINT NOT NULL REFERENCES supplier_returns(id) ON DELETE CASCADE,
+    batch_id        BIGINT NOT NULL REFERENCES stock_batches(id),
+    base_qty        INT NOT NULL CHECK (base_qty > 0),
+    unit_cost       BIGINT NOT NULL
+);
+
+CREATE TABLE supplier_debt_ledger (                 -- dương = shop nợ NCC thêm, âm = đã trả/giảm
+    id              BIGSERIAL PRIMARY KEY,
+    supplier_id     BIGINT NOT NULL REFERENCES suppliers(id),
+    type            supplier_entry_type NOT NULL,
+    amount          BIGINT NOT NULL CHECK (amount <> 0),
+    receipt_id      BIGINT REFERENCES goods_receipts(id),
+    payment_id      BIGINT REFERENCES supplier_payments(id),
+    return_id       BIGINT REFERENCES supplier_returns(id),
+    note            TEXT,
+    created_by      BIGINT REFERENCES users(id),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_supplier_debt ON supplier_debt_ledger(supplier_id, created_at);
+
+CREATE VIEW v_supplier_debt AS
+SELECT supplier_id, SUM(amount) AS balance,
+       SUM(amount) FILTER (WHERE type = 'RECEIPT' AND created_at < now() - interval '60 days') AS receipts_over_60d
+FROM supplier_debt_ledger GROUP BY supplier_id;
+
+ALTER TYPE movement_type ADD VALUE IF NOT EXISTS 'SUPPLIER_RETURN';
+
+-- ---------------------------------------------------------------------
+-- 13. Lãi gộp theo lô — v0.3 (L-01)
+-- ---------------------------------------------------------------------
+CREATE VIEW v_batch_profit AS
+SELECT o.completed_at::date AS day, o.channel, b.id AS batch_id, b.batch_code, b.expiry_date,
+       p.id AS product_id, p.name AS product_name, p.brand_id, b.supplier_id, oi.promotion_id,
+       (oib.base_qty - oib.returned_qty) AS qty_sold_base,
+       -- doanh thu dòng phân bổ theo tỉ lệ base_qty của lô trong dòng
+       ROUND(oi.line_total::numeric * (oib.base_qty - oib.returned_qty) / NULLIF(oi.qty * oi.factor, 0))::bigint AS revenue,
+       ((oib.base_qty - oib.returned_qty) * oib.unit_cost) AS cogs
+FROM order_item_batches oib
+JOIN order_items oi ON oi.id = oib.order_item_id
+JOIN orders o ON o.id = oi.order_id AND o.status = 'COMPLETED'
+JOIN stock_batches b ON b.id = oib.batch_id
+JOIN products p ON p.id = oi.product_id;
+
+-- ---------------------------------------------------------------------
+-- 14. In ấn từ điện thoại — v0.4 (N-01..N-08)
+-- Hàng đợi in: điện thoại/POS tạo print_job, Print Agent trong LAN cửa hàng
+-- (hoặc máy in cloud) kéo job qua HTTPS ra ngoài và gửi RAW TCP :9100.
+-- ---------------------------------------------------------------------
+CREATE TYPE printer_kind AS ENUM ('NETWORK_AGENT','BLUETOOTH_WEB','BLUETOOTH_RAWBT','BROWSER');  -- WEB = BLE qua Web Bluetooth; RAWBT = Classic SPP qua app RawBT
+CREATE TYPE print_doc_type AS ENUM ('RECEIPT','PACKING_SLIP','SHELF_LABEL','DAILY_REPORT');
+CREATE TYPE print_job_status AS ENUM ('QUEUED','CLAIMED','PRINTED','FAILED','CANCELLED');
+
+CREATE TABLE print_agents (                          -- máy chạy Print Agent (PC quầy, Raspberry, mini-PC)
+  id           serial PRIMARY KEY,
+  name         text NOT NULL,
+  token_hash   text NOT NULL UNIQUE,                 -- chỉ lưu hash (UNIQUE: tra agent theo token), token hiển thị 1 lần khi tạo
+  last_seen_at timestamptz,
+  is_active    boolean NOT NULL DEFAULT true,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE printers (
+  id             serial PRIMARY KEY,
+  name           text NOT NULL,                      -- "Máy in quầy", "Máy in kho"
+  kind           printer_kind NOT NULL,
+  paper_mm       smallint NOT NULL DEFAULT 80 CHECK (paper_mm IN (58,80)),
+  host           inet,                               -- NETWORK_AGENT: IP máy in trong LAN
+  port           int  NOT NULL DEFAULT 9100,
+  agent_id       int REFERENCES print_agents(id),    -- NETWORK_AGENT: agent nào gửi
+  ble_name       text,                               -- BLUETOOTH_*: tên gợi nhớ (ghép cặp lưu ở trình duyệt từng máy)
+  auto_print     print_doc_type[] NOT NULL DEFAULT '{}',  -- vd {PACKING_SLIP}: tự in khi đơn web CONFIRMED
+  is_default     boolean NOT NULL DEFAULT false,
+  is_active      boolean NOT NULL DEFAULT true,
+  CHECK (kind <> 'NETWORK_AGENT' OR (host IS NOT NULL AND agent_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX uq_printers_default ON printers((true)) WHERE is_default AND is_active;
+
+CREATE TABLE print_jobs (
+  id          bigserial PRIMARY KEY,
+  printer_id  int NOT NULL REFERENCES printers(id),
+  doc_type    print_doc_type NOT NULL,
+  ref_type    text,                                  -- 'order' | 'product' | 'report'
+  ref_id      bigint,
+  payload     bytea NOT NULL,                        -- ESC/POS đã render (raster) -> in lại giống hệt
+  status      print_job_status NOT NULL DEFAULT 'QUEUED',
+  attempts    int NOT NULL DEFAULT 0,
+  error       text,
+  idem_key    uuid UNIQUE,                           -- bấm đúp không in 2 lần
+  created_by  int REFERENCES users(id),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  claimed_at  timestamptz,
+  printed_at  timestamptz,
+  available_at timestamptz NOT NULL DEFAULT now()    -- v0.6.7: chưa tới giờ này thì /agent/print/claim không lấy (backoff khi in lỗi)
+);
+CREATE INDEX idx_print_jobs_queue ON print_jobs(printer_id, id) WHERE status IN ('QUEUED','CLAIMED');
+
+-- ---------------------------------------------------------------------
+-- 15. v0.5 — các chức năng chủ shop chốt thêm (O-01..O-16)
+-- ---------------------------------------------------------------------
+
+-- O-09: thiết bị tin cậy cho đăng nhập PIN (OWNER đăng ký 1 lần bằng mật khẩu)
+CREATE TABLE user_devices (
+  id           BIGSERIAL PRIMARY KEY,
+  name         TEXT NOT NULL,                        -- "iPhone Lan", "Máy quầy"
+  token_hash   TEXT NOT NULL UNIQUE,
+  registered_by BIGINT NOT NULL REFERENCES users(id),
+  last_used_at TIMESTAMPTZ,
+  is_active    BOOLEAN NOT NULL DEFAULT true,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- O-01: đối soát két cuối ca
+ALTER TABLE shifts
+  ADD COLUMN cash_count      JSONB,                  -- {"500000":2,"200000":3,...} (tùy chọn)
+  ADD COLUMN variance_reason TEXT,
+  ADD COLUMN variance        BIGINT GENERATED ALWAYS AS (closing_cash - expected_cash) STORED;
+  -- expected_cash = opening_cash + tiền mặt thu trong ca − hoàn tiền mặt − chi tiền mặt (cash_entries.shift_id)
+
+-- O-04: duyệt giảm giá lớn / bán dưới giá vốn
+ALTER TABLE orders      ADD COLUMN approved_by BIGINT REFERENCES users(id), ADD COLUMN approval_reason TEXT;
+ALTER TABLE order_items ADD COLUMN sold_below_cost BOOLEAN NOT NULL DEFAULT false;
+
+-- O-14: hàng cùng loại nhiều size (mã cha)
+CREATE TABLE product_groups (
+  id            BIGSERIAL PRIMARY KEY,
+  name          TEXT NOT NULL,                       -- "Bỉm Bobby Fresh"
+  slug          TEXT NOT NULL UNIQUE,
+  brand_id      INT REFERENCES brands(id),
+  category_id   INT REFERENCES categories(id),
+  description   TEXT,
+  images        JSONB NOT NULL DEFAULT '[]',
+  attribute_keys TEXT[] NOT NULL DEFAULT '{size}',   -- chiều biến thể: size, vị, màu…
+  is_web_visible BOOLEAN NOT NULL DEFAULT true,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- O-06/O-08/O-14: nguồn tạo SP, cờ cần bổ sung, nhóm biến thể
+ALTER TABLE products
+  ADD COLUMN created_via     TEXT NOT NULL DEFAULT 'ADMIN' CHECK (created_via IN ('ADMIN','QUICK_SCAN','OCR','IMPORT')),
+  ADD COLUMN needs_review    BOOLEAN NOT NULL DEFAULT false,   -- tạo nhanh khi quét mã lạ: thiếu hãng/nhóm/giá vốn
+  ADD COLUMN group_id        BIGINT REFERENCES product_groups(id),
+  ADD COLUMN variant_values  JSONB NOT NULL DEFAULT '{}';      -- {"size":"L"}
+CREATE UNIQUE INDEX uq_products_variant ON products(group_id, variant_values) WHERE group_id IS NOT NULL;
+CREATE INDEX ix_products_needs_review ON products(id) WHERE needs_review;
+
+-- O-11: thống kê bán chạy để xếp hạng tìm kiếm POS và gợi ý nhập (làm mới mỗi 15 phút + sau khi hoàn tất đơn)
+CREATE TABLE product_stats (
+  product_id   BIGINT PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+  qty_30d      INT NOT NULL DEFAULT 0,               -- đơn vị gốc
+  orders_30d   INT NOT NULL DEFAULT 0,
+  last_sold_at TIMESTAMPTZ,
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- O-07: gợi ý lô/HSD/giá nhập theo lần nhập gần nhất (theo SP + NCC)
+CREATE VIEW v_last_receipt_item AS
+SELECT DISTINCT ON (gri.product_id, gr.supplier_id)
+       gri.product_id, gr.supplier_id, gri.unit_id, gri.qty, gri.unit_cost, gri.batch_code, gri.expiry_date,
+       (gri.expiry_date - gr.completed_at::date) AS shelf_days,        -- hạn dùng còn lại lúc nhập → gợi ý HSD
+       gr.completed_at
+FROM goods_receipt_items gri
+JOIN goods_receipts gr ON gr.id = gri.receipt_id AND gr.status = 'COMPLETED'
+ORDER BY gri.product_id, gr.supplier_id, gr.completed_at DESC;
+
+-- O-08: chụp phiếu NCC → OCR → phiếu nhập NHÁP (không bao giờ tự COMPLETED)
+CREATE TYPE scan_status AS ENUM ('PENDING','PROCESSING','DONE','FAILED');
+CREATE TABLE receipt_scans (
+  id           BIGSERIAL PRIMARY KEY,
+  image_keys   TEXT[] NOT NULL,                      -- ảnh trên R2
+  supplier_id  BIGINT REFERENCES suppliers(id),      -- đoán từ ảnh hoặc chọn tay
+  status       scan_status NOT NULL DEFAULT 'PENDING',
+  provider     TEXT,                                 -- cấu hình trong settings
+  model        TEXT,
+  raw_result   JSONB,
+  error        TEXT,
+  receipt_id   BIGINT REFERENCES goods_receipts(id), -- phiếu nháp được tạo
+  created_by   BIGINT NOT NULL REFERENCES users(id),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE receipt_scan_lines (
+  id           BIGSERIAL PRIMARY KEY,
+  scan_id      BIGINT NOT NULL REFERENCES receipt_scans(id) ON DELETE CASCADE,
+  line_no      INT NOT NULL,
+  raw_name     TEXT NOT NULL,
+  qty          NUMERIC(12,2), unit_text TEXT, unit_cost BIGINT, batch_code TEXT, expiry_date DATE,
+  product_id   BIGINT REFERENCES products(id),       -- khớp theo mã vạch/tên (pg_trgm)
+  unit_id      BIGINT REFERENCES product_units(id),
+  match_score  REAL,
+  status       TEXT NOT NULL DEFAULT 'UNMATCHED' CHECK (status IN ('MATCHED','UNMATCHED','CONFIRMED','SKIPPED')),
+  UNIQUE (scan_id, line_no)
+);
+
+-- O-13: sổ quỹ thu chi ngoài bán hàng + chi định kỳ tự sinh
+CREATE TYPE cash_direction AS ENUM ('IN','OUT');
+CREATE TYPE cash_account   AS ENUM ('CASH','BANK');
+CREATE TABLE cash_categories (
+  id         SERIAL PRIMARY KEY,
+  name       TEXT NOT NULL UNIQUE,
+  direction  cash_direction NOT NULL,
+  kind       TEXT NOT NULL CHECK (kind IN ('RECURRING','VARIABLE')),   -- định kỳ | biến động
+  is_opex    BOOLEAN NOT NULL DEFAULT true,          -- false: rút vốn/chuyển quỹ, không tính vào lãi thực
+  is_active  BOOLEAN NOT NULL DEFAULT true
+);
+CREATE TABLE recurring_expenses (
+  id            SERIAL PRIMARY KEY,
+  category_id   INT NOT NULL REFERENCES cash_categories(id),
+  name          TEXT NOT NULL,                       -- "Tiền thuê mặt bằng"
+  amount        BIGINT NOT NULL CHECK (amount > 0),  -- mức dự kiến
+  account       cash_account NOT NULL DEFAULT 'BANK',
+  frequency     TEXT NOT NULL CHECK (frequency IN ('MONTHLY','WEEKLY')),
+  day_of_month  SMALLINT CHECK (day_of_month BETWEEN 1 AND 28),
+  weekday       SMALLINT CHECK (weekday BETWEEN 0 AND 6),
+  auto_post     BOOLEAN NOT NULL DEFAULT false,      -- true: ghi luôn; false: tạo bản chờ xác nhận số tiền thật (điện, nước)
+  next_run_date DATE NOT NULL,
+  is_active     BOOLEAN NOT NULL DEFAULT true
+);
+CREATE TABLE cash_entries (
+  id            BIGSERIAL PRIMARY KEY,
+  entry_date    DATE NOT NULL DEFAULT CURRENT_DATE,
+  direction     cash_direction NOT NULL,
+  category_id   INT NOT NULL REFERENCES cash_categories(id),
+  amount        BIGINT NOT NULL CHECK (amount > 0),
+  account       cash_account NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'POSTED' CHECK (status IN ('POSTED','PENDING','CANCELLED')),  -- PENDING = chi định kỳ chờ xác nhận
+  note          TEXT,
+  recurring_id  INT REFERENCES recurring_expenses(id),
+  shift_id      BIGINT REFERENCES shifts(id),        -- chi tiền mặt trong ca → trừ khỏi expected_cash
+  attachment_key TEXT,
+  created_by    BIGINT REFERENCES users(id),
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (recurring_id, entry_date)                  -- job sinh định kỳ idempotent
+);
+CREATE INDEX ix_cash_entries_date ON cash_entries(entry_date) WHERE status = 'POSTED';
+
+CREATE VIEW v_cashbook AS
+  SELECT p.created_at AS at, (CASE p.method WHEN 'CASH' THEN 'CASH' ELSE 'BANK' END)::cash_account AS account,
+         (CASE WHEN p.amount >= 0 THEN 'IN' ELSE 'OUT' END)::cash_direction AS direction, abs(p.amount) AS amount,
+         (CASE WHEN p.order_id IS NULL THEN 'DEBT_PAYMENT' ELSE 'SALE' END) AS source, p.id AS ref_id
+  FROM payments p WHERE p.method <> 'DEBT'
+  UNION ALL
+  SELECT sp.created_at, (CASE sp.method WHEN 'CASH' THEN 'CASH' ELSE 'BANK' END)::cash_account, 'OUT', sp.amount, 'SUPPLIER_PAYMENT', sp.id
+  FROM supplier_payments sp
+  UNION ALL
+  SELECT ce.entry_date::timestamptz, ce.account, ce.direction, ce.amount, 'CASH_ENTRY', ce.id
+  FROM cash_entries ce WHERE ce.status = 'POSTED';
+
+-- Lãi thực = lãi gộp theo lô + thu khác − chi phí (trả NCC KHÔNG tính: giá vốn đã nằm trong lãi gộp)
+CREATE VIEW v_net_profit_month AS
+WITH g AS (
+  SELECT date_trunc('month', day)::date AS month, SUM(revenue - cogs) AS gross_profit
+  FROM v_batch_profit GROUP BY 1
+), c AS (
+  SELECT date_trunc('month', ce.entry_date)::date AS month,
+         SUM(ce.amount) FILTER (WHERE ce.direction = 'OUT' AND cat.is_opex) AS opex,
+         SUM(ce.amount) FILTER (WHERE ce.direction = 'IN'  AND cat.is_opex) AS other_income
+  FROM cash_entries ce JOIN cash_categories cat ON cat.id = ce.category_id
+  WHERE ce.status = 'POSTED' GROUP BY 1
+)
+SELECT COALESCE(g.month, c.month) AS month,
+       COALESCE(g.gross_profit,0) AS gross_profit, COALESCE(c.other_income,0) AS other_income, COALESCE(c.opex,0) AS opex,
+       COALESCE(g.gross_profit,0) + COALESCE(c.other_income,0) - COALESCE(c.opex,0) AS net_profit
+FROM g FULL JOIN c ON c.month = g.month;
+
+-- O-15: đặt hàng NCC từ danh sách sắp hết; hàng về → phiếu nhập
+CREATE TYPE po_status AS ENUM ('DRAFT','SENT','PARTIAL','RECEIVED','CANCELLED');
+CREATE TABLE purchase_orders (
+  id            BIGSERIAL PRIMARY KEY,
+  code          TEXT NOT NULL UNIQUE,                -- DH2612060001
+  supplier_id   BIGINT NOT NULL REFERENCES suppliers(id),
+  status        po_status NOT NULL DEFAULT 'DRAFT',
+  expected_date DATE,
+  note          TEXT,
+  sent_at       TIMESTAMPTZ,
+  created_by    BIGINT NOT NULL REFERENCES users(id),
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE purchase_order_items (
+  id            BIGSERIAL PRIMARY KEY,
+  po_id         BIGINT NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+  product_id    BIGINT NOT NULL REFERENCES products(id),
+  unit_id       BIGINT NOT NULL REFERENCES product_units(id),
+  qty           INT NOT NULL CHECK (qty > 0),
+  base_qty      INT NOT NULL CHECK (base_qty > 0),
+  est_unit_cost BIGINT,                              -- gợi ý từ lần nhập trước
+  received_base_qty INT NOT NULL DEFAULT 0 CHECK (received_base_qty >= 0)
+);
+ALTER TABLE goods_receipts      ADD COLUMN po_id BIGINT REFERENCES purchase_orders(id), ADD COLUMN scan_id BIGINT REFERENCES receipt_scans(id);
+ALTER TABLE goods_receipt_items ADD COLUMN po_item_id BIGINT REFERENCES purchase_order_items(id);
+CREATE INDEX ix_po_open ON purchase_orders(supplier_id) WHERE status IN ('SENT','PARTIAL');
+
+-- ---------------------------------------------------------------------
+-- 16. Nhãn sản phẩm có icon, CRUD ở admin — v0.6 (docs/05-ui/storefront-review.md 7.1–7.2)
+-- Migration: backend/migrations/0192_product_labels.sql (đổi từ 0180 do trùng 0180_order_refs)
+-- Icon chọn từ thư viện cố định, màu chọn từ bảng token (validate ở app).
+-- Chỉ OWNER tạo/sửa/xóa; STAFF gán nhãn MANUAL. Tối đa 20 nhãn bật, 6 nhãn/SP (validate ở app).
+-- ---------------------------------------------------------------------
+CREATE TYPE label_kind AS ENUM ('MANUAL','AUTO_FAR_EXPIRY');
+
+CREATE TABLE product_labels (
+    id           SERIAL PRIMARY KEY,
+    code         TEXT NOT NULL UNIQUE CHECK (code ~ '^[a-z0-9_]{2,40}$'),  -- far_expiry, gift, case_saving...
+    name         TEXT NOT NULL CHECK (char_length(name) BETWEEN 2 AND 30), -- "Date xa"
+    description  TEXT CHECK (char_length(description) <= 140),            -- tooltip/trang SP
+    icon_key     TEXT NOT NULL,                                           -- khóa trong thư viện icon (validate ở app)
+    color_key    TEXT NOT NULL DEFAULT 'brand',                           -- mint|brand|amber|rose|sky|violet|slate
+    kind         label_kind NOT NULL DEFAULT 'MANUAL',
+    auto_config  JSONB NOT NULL DEFAULT '{}',                             -- {"min_months":12} cho AUTO_FAR_EXPIRY
+    sort_order   INT NOT NULL DEFAULT 100,
+    is_system    BOOLEAN NOT NULL DEFAULT FALSE,
+    is_active    BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE product_label_links (
+    product_id   BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    label_id     INT    NOT NULL REFERENCES product_labels(id) ON DELETE CASCADE,
+    source       TEXT   NOT NULL DEFAULT 'MANUAL' CHECK (source IN ('MANUAL','AUTO')),
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (product_id, label_id)
+);
+CREATE INDEX ix_pll_label ON product_label_links(label_id);
+
+-- Seed 3 nhãn hệ thống (không xóa được, chỉ tắt/đổi tên/đổi icon)
+INSERT INTO product_labels(code, name, description, icon_key, color_key, kind, auto_config, sort_order, is_system) VALUES
+  ('far_expiry','Date xa','Hạn dùng còn từ 12 tháng trở lên','calendar-check','mint','AUTO_FAR_EXPIRY','{"min_months":12}',10,true),
+  ('gift','Tặng quà','Có quà tặng kèm khi mua','gift','brand','MANUAL','{}',20,true),
+  ('case_saving','Giá thùng tiết kiệm','Mua thùng rẻ hơn mua lẻ','package','amber','MANUAL','{}',30,true);
+-- Migration backfill (không nằm trong schema này): products.tags FAR_EXPIRY → link source AUTO; GIFT/CASE_SAVING → MANUAL;
+-- sau đó gỡ 3 giá trị khỏi products.tags (tags giữ cho phân loại cat:*). Mọi thay đổi nhãn ghi audit_logs.
+-- Job nền mỗi 15 phút + khi nhập hàng/bán hết lô tính lại link AUTO theo HSD lô FEFO gần nhất ≥ min_months.
+
+-- ---------------------------------------------------------------------
+-- 17. v0.6.1 — mã tham chiếu VietQR trước khi có đơn, token duyệt (BELOW_COST…)
+-- ---------------------------------------------------------------------
+-- /pos/vietqr cấp mã đơn theo BR-08 (daily_counters scope 'order') trước khi tạo đơn; checkout gửi order_ref.
+CREATE TABLE order_refs (
+    code          TEXT PRIMARY KEY,                    -- SM2612060012 (sẽ thành orders.code)
+    issued_by     BIGINT NOT NULL REFERENCES users(id),
+    amount        BIGINT NOT NULL,                     -- số tiền của QR gần nhất
+    issued_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at    TIMESTAMPTZ NOT NULL,                -- +30 phút
+    used_order_id BIGINT REFERENCES orders(id)         -- đặt khi checkout dùng ref (UNIQUE bên dưới)
+);
+CREATE UNIQUE INDEX uq_order_refs_used ON order_refs(used_order_id) WHERE used_order_id IS NOT NULL;
+CREATE INDEX ix_order_refs_expires ON order_refs(expires_at) WHERE used_order_id IS NULL;
+
+-- Token duyệt dùng 1 lần (đã có ở backend 0130_approval_tokens.sql; v0.6.1 thêm BELOW_COST, RETURN_OVER_WINDOW, reason, requested_by)
+CREATE TABLE approval_tokens (
+    token_hash   TEXT PRIMARY KEY,                     -- sha256(token)
+    action       TEXT NOT NULL CHECK (action IN ('DISCOUNT_OVER_LIMIT','DEBT_OVER_LIMIT','CANCEL_PAID_ORDER','BELOW_COST','RETURN_OVER_WINDOW')),
+    approver_id  BIGINT NOT NULL REFERENCES users(id), -- OWNER đã nhập PIN
+    requested_by BIGINT REFERENCES users(id),          -- người xin duyệt (STAFF)
+    reason       TEXT,                                 -- bắt buộc với BELOW_COST, RETURN_OVER_WINDOW (validate ở app)
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at   TIMESTAMPTZ NOT NULL,                 -- +2 phút
+    used_at      TIMESTAMPTZ
+);
+CREATE INDEX ix_approval_tokens_expires ON approval_tokens(expires_at);
+
+-- ---------------------------------------------------------------------
+-- 18. v0.6.2 — thông báo: Web Push, Messenger (ADR-10; trước đây chỉ ghi trong integrations.md)
+-- ---------------------------------------------------------------------
+CREATE TABLE push_subscriptions (
+    id           BIGSERIAL PRIMARY KEY,
+    user_id      BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    endpoint     TEXT NOT NULL UNIQUE,
+    p256dh       TEXT NOT NULL,
+    auth         TEXT NOT NULL,
+    user_agent   TEXT,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_ok_at   TIMESTAMPTZ,
+    failed_count SMALLINT NOT NULL DEFAULT 0            -- 404/410 từ push service → xóa ngay
+);
+CREATE INDEX ix_push_user ON push_subscriptions(user_id);
+
+CREATE TABLE messenger_threads (                        -- cửa sổ 24h để gửi tin tự động (best-effort)
+    psid                 TEXT PRIMARY KEY,
+    customer_id          BIGINT REFERENCES customers(id),
+    last_user_message_at TIMESTAMPTZ NOT NULL,
+    last_ref             TEXT                           -- order_SM… | product_<slug>
+);
+-- Zalo Bot chat_id người nhận: settings key notify.zalo_bot_recipients (mảng {user_id, chat_id}); mã ghép cặp: settings tạm hoặc bảng cache app.
+
+-- ---------------------------------------------------------------------
+-- 19. v0.6.2 — chứng từ trả hàng theo hóa đơn (O-03, B-07). Trước đây chỉ có order_item_batches.returned_qty.
+-- ---------------------------------------------------------------------
+CREATE TABLE order_returns (
+    id             BIGSERIAL PRIMARY KEY,
+    code           TEXT NOT NULL UNIQUE,                -- TH2612060001 (daily_counters scope 'return')
+    order_id       BIGINT NOT NULL REFERENCES orders(id),
+    refund_method  payment_method NOT NULL,             -- CASH | BANK_TRANSFER | DEBT (giảm nợ)
+    refund_amount  BIGINT NOT NULL CHECK (refund_amount >= 0),
+    points_reversed INT NOT NULL DEFAULT 0,             -- điểm đã thu hồi (BR-14)
+    reason         TEXT,
+    approved_by    BIGINT REFERENCES users(id),         -- khi quá hạn đổi trả (RETURN_OVER_WINDOW)
+    created_by     BIGINT NOT NULL REFERENCES users(id),
+    shift_id       BIGINT REFERENCES shifts(id),        -- hoàn tiền mặt trừ vào két của ca
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_order_returns_order ON order_returns(order_id);
+CREATE TABLE order_return_items (
+    return_id      BIGINT NOT NULL REFERENCES order_returns(id) ON DELETE CASCADE,
+    order_item_id  BIGINT NOT NULL REFERENCES order_items(id),
+    qty            INT NOT NULL CHECK (qty > 0),        -- theo đơn vị bán của dòng
+    base_qty       INT NOT NULL CHECK (base_qty > 0),
+    refund_amount  BIGINT NOT NULL CHECK (refund_amount >= 0),  -- v0.6.7 (BR-26): tỉ lệ (line_total - order_discount_share), làm tròn xuống; lần trả cuối của dòng nhận phần dư
+    order_discount_share BIGINT NOT NULL DEFAULT 0 CHECK (order_discount_share >= 0),  -- phần giảm giá cấp đơn phân bổ cho phần dòng trả lần này (chỉ để đối chiếu)
+    PRIMARY KEY (return_id, order_item_id)
+);
+ALTER TABLE orders ADD COLUMN returned_amount BIGINT NOT NULL DEFAULT 0;   -- Σ refund_amount; RETURNED khi trả hết mọi dòng
+
+-- ---------------------------------------------------------------------
+-- 20. v0.6.5 — sự kiện funnel storefront ẩn danh (P0-9). Không PII, giữ 90 ngày.
+-- ---------------------------------------------------------------------
+CREATE TABLE store_events (
+    id          BIGSERIAL PRIMARY KEY,
+    name        TEXT NOT NULL CHECK (name IN ('view_item','add_to_cart','begin_checkout','purchase')),
+    session_id  TEXT NOT NULL,                       -- ngẫu nhiên phía client, không gắn khách
+    slug        TEXT,
+    unit_id     BIGINT,
+    value       BIGINT,
+    order_code  TEXT,                                -- purchase
+    utm         JSONB NOT NULL DEFAULT '{}',
+    occurred_at TIMESTAMPTZ NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_store_events_time ON store_events(occurred_at, name);
+-- Job hằng đêm xóa bản ghi cũ hơn 90 ngày.
+
 INSERT INTO warehouses(code, name) VALUES ('MAIN', 'Sỹ Mai Shop');
+INSERT INTO member_tiers(code, name, min_spend_12m, earn_multiplier, sort_order) VALUES
+  ('MEMBER','Thành viên',0,1.00,0), ('SILVER','Bạc',5000000,1.00,1), ('GOLD','Vàng',15000000,1.20,2), ('DIAMOND','Kim cương',40000000,1.50,3);  -- ngưỡng tạm, chờ chủ shop chốt
+INSERT INTO cash_categories(name, direction, kind, is_opex) VALUES
+  ('Tiền thuê mặt bằng','OUT','RECURRING',true), ('Tiền điện','OUT','RECURRING',true), ('Tiền nước','OUT','RECURRING',true),
+  ('Internet/điện thoại','OUT','RECURRING',true), ('Lương nhân viên','OUT','RECURRING',true),
+  ('Phí ship/vận chuyển','OUT','VARIABLE',true), ('Marketing/quảng cáo','OUT','VARIABLE',true), ('Bao bì/văn phòng phẩm','OUT','VARIABLE',true),
+  ('Sửa chữa/bảo trì','OUT','VARIABLE',true), ('Chi khác','OUT','VARIABLE',true),
+  ('Thu khác','IN','VARIABLE',true), ('Chủ shop rút tiền/bổ sung vốn','OUT','VARIABLE',false);
+-- Thông tin shop thật (chủ shop cung cấp 07/12/2026) — hiển thị trên hóa đơn, footer storefront, trang giới thiệu
+INSERT INTO settings(key, value) VALUES
+  ('shop_name',          '"Sỹ Mai Shop"'),
+  ('shop_owner_name',    '"Nguyễn Thị Mai"'),
+  ('shop_address',       '"Thị Tứ Thọ Thành - Yên Thành - Nghệ An"'),
+  ('shop_phone',         '"0965789728"'),
+  ('shop_facebook_name', '"Nguyễn Mai"'),
+  ('shop_facebook_url',  '"https://www.facebook.com/share/18cKb1k1kH/"'),
+  ('shop_hours',         '""'),      -- chủ shop điền; rỗng = không hiển thị
+  ('shop_zalo_url',      '""'),      -- chủ shop điền (link Zalo/OA)
+  ('shop_messenger_url', '""'),      -- chủ shop điền (m.me/<page>); rỗng → nút Messenger dùng shop_facebook_url
+  ('ocr_provider',       '"gemini"'),
+  ('ocr_model',          '"gemini-2.5-flash-lite"'),
+  ('ocr_daily_limit',    '30')
+ON CONFLICT (key) DO NOTHING;

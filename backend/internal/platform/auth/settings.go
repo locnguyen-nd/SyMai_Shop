@@ -78,6 +78,8 @@ var settingDefs = map[string]settingDef{
 	"daily_report_time":            {kind: kindString, re: reHHMM},
 	"notify_zalo_bot_token":        {kind: kindString, secret: true},
 	"ocr_provider":                 {kind: kindString},
+	"ocr_model":                    {kind: kindString},
+	"ocr_base_url":                 {kind: kindString},
 	"ocr_api_key":                  {kind: kindString, secret: true},
 	KeyFeatureFlags:                {kind: kindFlags},
 }

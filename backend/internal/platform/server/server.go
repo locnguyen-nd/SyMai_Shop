@@ -26,6 +26,7 @@ import (
 	"github.com/symaishop/symaishop/internal/platform/idempotency"
 	"github.com/symaishop/symaishop/internal/printing"
 	"github.com/symaishop/symaishop/internal/purchasing"
+	"github.com/symaishop/symaishop/internal/receiptscan"
 	"github.com/symaishop/symaishop/internal/report"
 	"github.com/symaishop/symaishop/internal/shift"
 	"github.com/symaishop/symaishop/internal/store"
@@ -130,6 +131,7 @@ func New(d Deps) *chi.Mux {
 		supplier.Mount(v1, supplier.NewService(d.Pool), d.Tokens)
 		cash.Mount(v1, cash.NewService(d.Pool), d.Tokens, d.Idempotency)
 		purchasing.Mount(v1, purchasing.NewService(d.Pool), d.Tokens)
+		receiptscan.Mount(v1, receiptscan.NewService(d.Pool, receiptscan.R2Fetcher{Cfg: catalog.R2FromEnv(os.Getenv)}), d.Tokens, d.Idempotency)
 		label.Mount(v1, label.NewService(d.Pool), d.Tokens)
 		printing.Mount(v1, printing.NewService(d.Pool), d.Tokens)
 		store.Mount(v1, d.Store, d.Idempotency)

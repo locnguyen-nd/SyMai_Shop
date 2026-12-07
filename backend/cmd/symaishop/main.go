@@ -29,6 +29,7 @@ import (
 	"github.com/symaishop/symaishop/internal/platform/logger"
 	"github.com/symaishop/symaishop/internal/platform/server"
 	"github.com/symaishop/symaishop/internal/printing"
+	"github.com/symaishop/symaishop/internal/receiptscan"
 	"github.com/symaishop/symaishop/internal/store"
 	"github.com/symaishop/symaishop/internal/worker"
 )
@@ -204,6 +205,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 
 	// S-01: nhãn AUTO "Date xa" tính lại mỗi 15 phút
 	go label.NewService(pool).RunAuto(ctx, 15*time.Minute, func(err error) { log.Warn("auto labels failed", "err", err) })
+
+	// B-23: worker đọc phiếu NCC bằng AI (chỉ làm việc khi cờ ocr_receipt bật và có scan PENDING)
+	go receiptscan.NewService(pool, receiptscan.R2Fetcher{Cfg: catalog.R2FromEnv(os.Getenv)}).Run(ctx)
 
 	go outbox.New(pool, log, notifySvc.Notifiers()...).Run(ctx) // I-02: dispatcher outbox
 

@@ -84,7 +84,7 @@ describe('PaymentModal — Idempotency-Key', () => {
         keys.push(request.headers.get('Idempotency-Key'))
         if (keys.length === 1)
           return HttpResponse.json(
-            { type: 'x', title: 'Không đủ tồn kho', status: 409, code: 'INSUFFICIENT_STOCK', meta: { shortages: [{ unit_id: 101, requested: 1, available: 0 }] } },
+            { type: 'x', title: 'Không đủ tồn kho', status: 409, code: 'INSUFFICIENT_STOCK', meta: { product_id: 1, requested: 1, available: 0 } },
             { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
           )
         return HttpResponse.json(order, { status: 201 })

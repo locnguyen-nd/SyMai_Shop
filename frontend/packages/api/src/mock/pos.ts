@@ -147,15 +147,15 @@ export const posHandlers = [
     // 2. Tồn kho (gộp theo sản phẩm vì nhiều ĐVT cùng trừ 1 kho gốc)
     const needByProduct = new Map<number, number>()
     for (const r of rows) needByProduct.set(r.p.id!, (needByProduct.get(r.p.id!) ?? 0) + r.qty * (r.u.factor ?? 1))
-    const shortages: { unit_id: number; product_name: string; requested: number; available: number }[] = []
+    const shortages: { product_id: number; unit_id: number; product_name: string; requested: number; available: number }[] = []
     for (const [pid, need] of needByProduct) {
       const plan = fefoPlan(pid, need)
       if (!plan.ok) {
         const r = rows.find((x) => x.p.id === pid)!
-        shortages.push({ unit_id: r.u.id!, product_name: r.p.name!, requested: need, available: plan.available })
+        shortages.push({ product_id: pid, unit_id: r.u.id!, product_name: r.p.name!, requested: need, available: plan.available })
       }
     }
-    if (shortages.length) return problem(409, 'INSUFFICIENT_STOCK', 'Không đủ tồn kho', { meta: { shortages } })
+    if (shortages.length) return problem(409, 'INSUFFICIENT_STOCK', 'Không đủ tồn kho', { meta: { product_id: shortages[0].product_id, requested: shortages[0].requested, available: shortages[0].available } })
 
     // 3. Tiền
     const subtotal = rows.reduce((s, r) => s + (r.u.price ?? 0) * r.qty, 0)
@@ -167,7 +167,7 @@ export const posHandlers = [
     const overOrder = orderDiscount * 100 > max * (subtotal - lineDiscount)
     const approved = !!body.approval_token?.startsWith(MOCK_PIN_TOKEN_PREFIX)
     if ((overLine || overOrder) && !approved) {
-      return problem(403, 'APPROVAL_REQUIRED', 'Giảm giá vượt hạn mức, cần quản lý duyệt', { meta: { action: 'DISCOUNT_OVER_LIMIT' } })
+      return problem(403, 'APPROVAL_REQUIRED', 'Giảm giá vượt hạn mức, cần quản lý duyệt', { meta: { actions: ['DISCOUNT_OVER_LIMIT'] } })
     }
     const paid = body.payments.reduce((s, p) => s + p.amount, 0)
     if (paid !== total) return problem(422, 'VALIDATION_ERROR', `Tổng thanh toán (${paid}) khác tổng đơn (${total})`)
@@ -177,7 +177,7 @@ export const posHandlers = [
       if (!customer?.phone) return problem(422, 'VALIDATION_ERROR', 'Ghi nợ chỉ dành cho khách có số điện thoại')
       const over = (customer.debt_balance ?? 0) + debt > (customer.debt_limit ?? 0)
       if (over && !approved && a.user.role === 'STAFF') {
-        return problem(403, 'APPROVAL_REQUIRED', 'Vượt hạn mức nợ, cần quản lý duyệt', { meta: { action: 'DEBT_OVER_LIMIT' } })
+        return problem(403, 'APPROVAL_REQUIRED', 'Vượt hạn mức nợ, cần quản lý duyệt', { meta: { actions: ['DEBT_OVER_LIMIT'] } })
       }
     }
 

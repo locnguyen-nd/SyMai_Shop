@@ -38,7 +38,7 @@ export default defineConfig(({ mode }) => ({
     port: 5173,
     proxy: {
       // Cùng origin với cookie refresh_token (Path=/v1/auth, SameSite=Strict).
-      '/v1': { target: 'http://localhost:8080', changeOrigin: true },
+      '/v1': { target: process.env.VITE_API_PROXY ?? 'http://localhost:8080', changeOrigin: true },
     },
   },
   preview: { port: 4173 },

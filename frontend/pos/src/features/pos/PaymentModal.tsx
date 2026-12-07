@@ -13,7 +13,7 @@ import { buildReceiptData } from '../../components/receipt/receiptData'
 import type { PaperSize } from '../../components/receipt/config'
 import type { CartCustomer, CartLine } from './cartStore'
 import { Modal } from './Modal'
-import { PinDialog, type ApprovalAction } from './PinDialog'
+import { APPROVAL_REASON, PinDialog, type ApprovalAction } from './PinDialog'
 import {
   buildPayments, canUseDebt, cashChange, debtNeedsApproval, discountNeedsApproval, parseMoney, suggestCash,
   type PaymentPlan, type Totals,
@@ -96,7 +96,10 @@ function PayForm({
   // Idempotency-Key: mới mỗi lần mở modal; giữ nguyên khi lỗi mạng/timeout; đổi sau lỗi nghiệp vụ (đơn chắc chắn chưa tạo).
   const keyRef = useRef(newIdempotencyKey())
   const [qrContent] = useState(() => 'SM' + newIdempotencyKey().replace(/-/g, '').slice(0, 10).toUpperCase())
-  const approvalRef = useRef<{ token: string; at: number } | null>(null)
+  // Mỗi action duyệt (DISCOUNT_OVER_LIMIT / DEBT_OVER_LIMIT / BELOW_COST) cần 1 token riêng, dùng 1 lần, TTL 2 phút.
+  const approvalRef = useRef<Map<string, { token: string; at: number }>>(new Map())
+  const pendingActions = useRef<ApprovalAction[]>([])
+  const freshTokens = () => [...approvalRef.current.values()].filter((a) => Date.now() - a.at < 100_000).map((a) => a.token)
   const [sentCash, setSentCash] = useState<number | null>(null)
 
   const plan: PaymentPlan = useMemo(() => {
@@ -171,18 +174,19 @@ function PayForm({
     [order, user, customer, sentCash],
   )
 
-  async function send(token?: string) {
+  async function send(tokens: string[] = freshTokens()) {
     if (!check.ok) return
     setPhase('submitting')
     onBusy(true)
     setError(null)
     setSentCash(plan.cash > 0 ? (plan.cashReceived ?? plan.cash) : null)
-    const body: Schemas['PosOrderInput'] = {
+    const body: Schemas['PosOrderInput'] & { approval_tokens?: string[] } = {
       customer_id: customer?.id ?? null,
       items: lines.map((l) => ({ unit_id: l.unit_id, qty: l.qty, unit_price: l.price, discount_amount: Math.min(l.discount, l.price * l.qty) })),
       order_discount: totals.orderDiscount,
       payments: check.payments,
-      ...(token ? { approval_token: token } : {}),
+      ...(tokens.length === 1 ? { approval_token: tokens[0] } : {}),
+      ...(tokens.length > 1 ? { approval_tokens: tokens } : {}),
       ...(session.note.trim() ? { note: session.note.trim() } : {}),
     }
     try {
@@ -215,17 +219,26 @@ function PayForm({
         return
       }
       keyRef.current = newIdempotencyKey()
-      approvalRef.current = null
       if (err.code === 'APPROVAL_REQUIRED' || err.code === 'DEBT_LIMIT_EXCEEDED') {
-        const metaAction = (err.problem?.meta as { action?: string } | undefined)?.action
-        setPin(metaAction === 'DEBT_OVER_LIMIT' || (err.code === 'DEBT_LIMIT_EXCEEDED') ? 'DEBT_OVER_LIMIT' : 'DISCOUNT_OVER_LIMIT')
+        // Backend: meta.actions = các action còn thiếu token (một đơn có thể cần nhiều action).
+        const meta = err.problem?.meta as { actions?: string[]; action?: string } | undefined
+        const wanted = (meta?.actions ?? [meta?.action ?? (err.code === 'DEBT_LIMIT_EXCEEDED' ? 'DEBT_OVER_LIMIT' : 'DISCOUNT_OVER_LIMIT')]).filter(
+          (a): a is ApprovalAction => a in APPROVAL_REASON,
+        )
+        for (const a of wanted) approvalRef.current.delete(a)
+        pendingActions.current = wanted.slice(1)
+        if (wanted.length) setPin(wanted[0])
+        else setError({ kind: 'other', message: err.message || 'Cần quản lý duyệt' })
       } else if (err.code === 'INSUFFICIENT_STOCK') {
-        const shortages = ((err.problem?.meta as { shortages?: { unit_id: number; product_name?: string; requested: number; available: number }[] } | undefined)?.shortages) ?? []
+        // Backend: meta = { product_id, requested, available } theo đơn vị cơ sở, chỉ sản phẩm thiếu đầu tiên.
+        const m = err.problem?.meta as { product_id?: number; requested?: number; available?: number } | undefined
+        const line = lines.find((l) => l.product_id === m?.product_id)
         setError({
           kind: 'stock',
-          items: shortages.length
-            ? shortages.map((s) => `${lines.find((l) => l.unit_id === s.unit_id)?.product_name ?? s.product_name ?? `SP #${s.unit_id}`}: cần ${s.requested}, chỉ còn ${s.available}`)
-            : [err.message],
+          items:
+            m?.requested !== undefined && m.available !== undefined
+              ? [`${line?.product_name ?? `SP #${m.product_id}`}: cần ${m.requested}, chỉ còn ${m.available} (đơn vị cơ sở)`]
+              : [err.message],
         })
       } else if (err.code === 'PRICE_CHANGED') {
         onPriceChanged()
@@ -237,12 +250,20 @@ function PayForm({
 
   function submit() {
     if (phase !== 'edit' || !check.ok || debtBlocked || needsTransferConfirm) return
-    const fresh = approvalRef.current && Date.now() - approvalRef.current.at < 100_000 ? approvalRef.current.token : undefined
-    if (!fresh && (discountOver || debtOver)) {
-      setPin(discountOver ? 'DISCOUNT_OVER_LIMIT' : 'DEBT_OVER_LIMIT')
+    const need: ApprovalAction[] = []
+    if (discountOver && !hasApproval('DISCOUNT_OVER_LIMIT')) need.push('DISCOUNT_OVER_LIMIT')
+    if (debtOver && !hasApproval('DEBT_OVER_LIMIT')) need.push('DEBT_OVER_LIMIT')
+    if (need.length) {
+      pendingActions.current = need.slice(1)
+      setPin(need[0])
       return
     }
-    void send(fresh)
+    void send(freshTokens())
+  }
+
+  function hasApproval(a: string) {
+    const x = approvalRef.current.get(a)
+    return !!x && Date.now() - x.at < 100_000
   }
 
   function fill(field: 'cash' | 'transfer' | 'debt') {
@@ -255,12 +276,12 @@ function PayForm({
 
   // Gọi submit sau khi state transferReceived đã cập nhật: BANK không cần chờ vì check.ok không phụ thuộc nó.
   function submitAfterConfirm() {
-    const fresh = approvalRef.current && Date.now() - approvalRef.current.at < 100_000 ? approvalRef.current.token : undefined
-    if (!fresh && discountOver) {
+    if (discountOver && !hasApproval('DISCOUNT_OVER_LIMIT')) {
+      pendingActions.current = []
       setPin('DISCOUNT_OVER_LIMIT')
       return
     }
-    void send(fresh)
+    void send(freshTokens())
   }
 
   // ---------- Đã xong ----------
@@ -463,9 +484,14 @@ function PayForm({
         action={pin}
         onCancel={() => setPin(null)}
         onApproved={(token) => {
-          approvalRef.current = { token, at: Date.now() }
+          if (pin) approvalRef.current.set(pin, { token, at: Date.now() })
+          const next = pendingActions.current.shift()
+          if (next) {
+            setPin(next)
+            return
+          }
           setPin(null)
-          void send(token)
+          void send(freshTokens())
         }}
       />
     </>

@@ -180,6 +180,27 @@ func (s *Service) fillChildren(ctx context.Context, orders []*Order, withBatches
 			itemOf[o.Items[i].ID] = &o.Items[i]
 		}
 	}
+	rr, err := s.pool.Query(ctx,
+		`SELECT ri.order_item_id, SUM(ri.qty)::bigint
+		   FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id
+		  WHERE i.order_id = ANY($1) GROUP BY ri.order_item_id`, ids)
+	if err != nil {
+		return err
+	}
+	for rr.Next() {
+		var itemID, q int64
+		if err := rr.Scan(&itemID, &q); err != nil {
+			rr.Close()
+			return err
+		}
+		if it := itemOf[itemID]; it != nil {
+			it.ReturnedQty = q
+		}
+	}
+	rr.Close()
+	if err := rr.Err(); err != nil {
+		return err
+	}
 	if withBatches {
 		br, err := s.pool.Query(ctx,
 			`SELECT oib.order_item_id, b.batch_code, b.expiry_date, oib.base_qty
@@ -295,5 +316,68 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, o)
+	return nil
+}
+
+// LookupOrders tìm hóa đơn để đổi trả (O-03): q = mã đơn (chứa), phone = SĐT khách (chứa), date = ngày tạo (giờ VN).
+// Cần ít nhất một tiêu chí; tối đa 20 đơn mới nhất.
+func (s *Service) LookupOrders(ctx context.Context, q, phone string, date *time.Time) ([]*Order, error) {
+	var (
+		where []string
+		args  []any
+	)
+	add := func(cond string, v any) {
+		args = append(args, v)
+		where = append(where, strings.ReplaceAll(cond, "?", "$"+strconv.Itoa(len(args))))
+	}
+	if q = strings.TrimSpace(q); q != "" {
+		add("(o.code ILIKE ? ESCAPE '\\' OR o.customer_phone LIKE ? ESCAPE '\\')", "%"+likeEscape(q)+"%")
+	}
+	if phone = strings.TrimSpace(phone); phone != "" {
+		add("o.customer_phone LIKE ? ESCAPE '\\'", "%"+likeEscape(phone)+"%")
+	}
+	if date != nil {
+		args = append(args, *date, date.AddDate(0, 0, 1))
+		n := len(args)
+		where = append(where, "o.created_at >= $"+strconv.Itoa(n-1)+" AND o.created_at < $"+strconv.Itoa(n))
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+orderCols+` FROM orders o WHERE `+strings.Join(where, " AND ")+` ORDER BY o.id DESC LIMIT 20`, args...)
+	if err != nil {
+		return nil, err
+	}
+	out := []*Order{}
+	for rows.Next() {
+		o, err := scanOrder(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.fillChildren(ctx, out, false); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Lookup: GET /orders/lookup.
+func (h *Handler) Lookup(w http.ResponseWriter, r *http.Request) error {
+	qs := r.URL.Query()
+	var date *time.Time
+	if err := parseDate("date", qs.Get("date"), &date); err != nil {
+		return err
+	}
+	if strings.TrimSpace(qs.Get("q")) == "" && strings.TrimSpace(qs.Get("phone")) == "" && date == nil {
+		return fieldErr("q", "q, phone or date is required")
+	}
+	out, err := h.Svc.LookupOrders(r.Context(), qs.Get("q"), qs.Get("phone"), date)
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }

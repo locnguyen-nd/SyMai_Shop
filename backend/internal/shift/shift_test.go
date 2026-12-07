@@ -17,11 +17,10 @@ import (
 )
 
 type env struct {
-	t     *testing.T
-	app   *testutil.App
-	tok   map[string]string
-	uid   map[string]int64
-	owner string
+	t   *testing.T
+	app *testutil.App
+	tok map[string]string
+	uid map[string]int64
 }
 
 func newEnv(t *testing.T) *env {

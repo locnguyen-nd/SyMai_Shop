@@ -24,12 +24,11 @@ import (
 )
 
 type env struct {
-	t    *testing.T
-	app  *testutil.App
-	svc  *store.Service
-	r    chi.Router
-	seq  int
-	cfgf func(*store.Config)
+	t   *testing.T
+	app *testutil.App
+	svc *store.Service
+	r   chi.Router
+	seq int
 }
 
 func newEnv(t *testing.T, mod ...func(*store.Config)) *env {
@@ -606,7 +605,7 @@ func TestEvents(t *testing.T) {
 	// > 20 sự kiện: chỉ lấy 20
 	var evs []string
 	for i := 0; i < 25; i++ {
-		evs = append(evs, fmt.Sprintf(`{"name":"add_to_cart","session_id":"bulk"}`))
+		evs = append(evs, `{"name":"add_to_cart","session_id":"bulk"}`)
 	}
 	_ = post("application/json", `{"events":[`+strings.Join(evs, ",")+`]}`, "", "1.1.1.5")
 	e.svc.Flush()

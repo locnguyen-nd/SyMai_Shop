@@ -47,6 +47,7 @@ type ItemOut struct {
 	UnitPrice      int64      `json:"unit_price"`
 	DiscountAmount int64      `json:"discount_amount"`
 	LineTotal      int64      `json:"line_total"`
+	ReturnedQty    int64      `json:"returned_qty"`
 	Batches        []BatchOut `json:"batches"`
 }
 

@@ -18,6 +18,7 @@ import (
 
 	"github.com/symaishop/symaishop/internal/cash"
 	"github.com/symaishop/symaishop/internal/catalog"
+	"github.com/symaishop/symaishop/internal/label"
 	"github.com/symaishop/symaishop/internal/notify"
 	"github.com/symaishop/symaishop/internal/order"
 	"github.com/symaishop/symaishop/internal/outbox"
@@ -200,6 +201,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	// B-25: chi định kỳ sinh phiếu lúc 06:00 (và sinh bù khi khởi động)
 	go cash.NewService(pool).RunDaily(ctx, time.Now, func(err error) { log.Warn("recurring expenses failed", "err", err) },
 		func(n int) { log.Info("recurring expenses posted", "entries", n) })
+
+	// S-01: nhãn AUTO "Date xa" tính lại mỗi 15 phút
+	go label.NewService(pool).RunAuto(ctx, 15*time.Minute, func(err error) { log.Warn("auto labels failed", "err", err) })
 
 	go outbox.New(pool, log, notifySvc.Notifiers()...).Run(ctx) // I-02: dispatcher outbox
 

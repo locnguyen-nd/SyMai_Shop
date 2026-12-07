@@ -17,6 +17,7 @@ import (
 	"github.com/symaishop/symaishop/internal/catalog"
 	"github.com/symaishop/symaishop/internal/customer"
 	"github.com/symaishop/symaishop/internal/inventory"
+	"github.com/symaishop/symaishop/internal/label"
 	"github.com/symaishop/symaishop/internal/notify"
 	"github.com/symaishop/symaishop/internal/order"
 	"github.com/symaishop/symaishop/internal/payment/bank"
@@ -129,6 +130,7 @@ func New(d Deps) *chi.Mux {
 		supplier.Mount(v1, supplier.NewService(d.Pool), d.Tokens)
 		cash.Mount(v1, cash.NewService(d.Pool), d.Tokens, d.Idempotency)
 		purchasing.Mount(v1, purchasing.NewService(d.Pool), d.Tokens)
+		label.Mount(v1, label.NewService(d.Pool), d.Tokens)
 		printing.Mount(v1, printing.NewService(d.Pool), d.Tokens)
 		store.Mount(v1, d.Store, d.Idempotency)
 		notify.Mount(v1, d.Notify, d.Tokens)

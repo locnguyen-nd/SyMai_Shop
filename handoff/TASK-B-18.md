@@ -1,5 +1,5 @@
 # TASK-B-18: Roles OWNER/STAFF + PIN + thiết bị tin cậy
-Status: IN_TEST | Owner: code | Sprint: W2 | Spec version: v0.5
+Status: IN_REVIEW | Owner: code | Sprint: W2 | Spec version: v0.5
 
 ## Mục tiêu
 Theo business-requirements.md: O-05, O-09, O-16, O-17 và bảng quyền ở mục 2; docs/03-database/schema.sql (tìm bảng thiết bị tin cậy/pin/ settings mới của v0.5) và openapi.yaml (/auth/pin, /auth/devices, /auth/verify-pin, /me/preferences, /me/home). Chỉ đọc các phần đó.
@@ -37,6 +37,10 @@ Kết quả: PASS. platform/auth coverage 73.4% (package không thuộc nhóm b�
 Map AC -> test: AC1 `TestAC1_MigrationMapsRoles` (b18_test.go; map role, enum, chạy lại); AC2 `TestAC2_AC3_PinLoginAndLock` (không/sai device_token 403, staff-list, PIN OWNER không login qua /auth/pin, thu hồi thiết bị 403); AC3 cùng test (pin_max_attempts hạ còn 3 -> lần 3 trả 423 LOCKED, PIN đúng khi đang khóa vẫn 423, khóa ~15 phút, hết khóa vào được, pin_hash bcrypt); AC4 `TestAC4_VerifyPin` (approval_token chỉ từ PIN OWNER, hash trong DB, STAFF PIN 403, khóa người gọi sau 5 lần); AC5 `TestAC5_StaffForbiddenMatrix` (403 theo nhóm, settings audit); AC6 các package catalog/customer/inventory/order/bank xanh; AC7 `TestAC7_HomeAndPreferences`.
 Test bổ sung (còn thiếu): `backend/internal/order/b18_discount_test.go` `TestB18_StaffMaxDiscountFromSettings` - users.max_discount_pct=0 dùng settings.staff_max_discount_pct: 5% qua, 6% 403 APPROVAL_REQUIRED (kho không đổi); nâng setting=10 -> 6% qua, 11% 403; hạn mức riêng >0 ưu tiên hơn setting. PASS.
 Ghi nhận: bí danh RoleManager/RoleCashier/RoleWarehouse trong auth/jwt.go còn tồn tại (code notes "TẠM"), cần xóa sau B-03 (review lưu ý). Không bug.
+### Vòng 2 (sau review)
+Lệnh: docker run ... golang:1.23-alpine go test -count=1 -timeout 60m -cover ./... (toàn repo, Postgres 16 thật, 2026-12-07). Kết quả: PASS toàn bộ. Coverage: catalog 83.6%, customer 86.2%, inventory 85.1%, order 89.5%, payment/bank 84.2%, shift 77.5%, platform/auth 73.4%, platform/server 97.9%.
+- Major unit_cost lộ: `TestB20_BelowCostAndApprovals` kiểm 403 của STAFF không có khóa `unit_cost` và không chứa giá trị vốn (2 chỗ: dòng lon và đơn vị Thùng); `TestB20_RejectionLeavesNoTrace` PASS.
+- Không viết được test 'OWNER thấy unit_cost trong 403': OWNER bypass cả giảm giá lẫn dưới vốn nên không bao giờ nhận 403 này; nhánh `p.Role == RoleOwner` ở order/service.go:510-513 là code chết (minor, đề xuất xóa).
 ## Review
 Kết luận: CHANGES_REQUESTED (1 major). Điểm đạt: PIN bcrypt cost 12, không log PIN; device_token 256-bit chỉ lưu sha256, trả 1 lần, thu hồi có hiệu lực; /auth/pin chỉ STAFF; verify-pin chỉ so với PIN OWNER, đếm/khóa trên người gọi, khóa trong TX FOR UPDATE; STAFF tự đổi PIN cần mật khẩu, không đặt PIN người khác; migration 0140 chỉ chạy khi còn nhãn cũ (chạy lại an toàn), 0141 ON CONFLICT; settings chỉ OWNER, có khoảng hợp lệ, audit_logs cùng TX.
 - [major] backend/internal/order/service.go:505-516 (meta["lines"] = below, struct belowCostLine service.go:105-110 có `unit_cost`): lỗi 403 APPROVAL_REQUIRED của đơn bán dưới vốn trả giá vốn lô (unit_cost) cho chính STAFF gọi API. Vi phạm AC5 "ẩn unit_cost với STAFF ở mọi endpoint". Đề xuất: bỏ trường unit_cost khỏi meta (chỉ trả item_index/unit_id/unit_price) hoặc chỉ đưa khi Principal.Role==OWNER; thêm test STAFF không thấy unit_cost trong body 403. (Các endpoint khác đã kiểm: inventory batches/alerts dùng canSeeCost; receipt/adjustment chỉ echo giá do chính người gọi nhập; adjustment complete chỉ OWNER.)
@@ -49,3 +53,4 @@ Lưu ý (minor, không chặn): bí danh RoleManager/RoleCashier/RoleWarehouse t
 - 2026-12-06 test → IN_REVIEW
 - 2026-12-06 review → CHANGES_REQUESTED (unit_cost lộ trong 403 below-cost)
 - 2026-12-06 code → IN_TEST (review fix: ẩn unit_cost với STAFF)
+- 2026-12-07 test → IN_REVIEW

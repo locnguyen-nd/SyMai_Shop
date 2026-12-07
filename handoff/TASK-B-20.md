@@ -1,5 +1,5 @@
 # TASK-B-20: Chặn bán dưới giá vốn + duyệt giảm giá lớn
-Status: IN_TEST | Owner: test | Sprint: W2 | Spec version: v0.5
+Status: IN_REVIEW | Owner: test | Sprint: W2 | Spec version: v0.5
 
 ## Mục tiêu
 Trong checkout POS (backend/internal/order): BR-18 (business-requirements.md) và O-04, O-17. Đã có sẵn từ B-05/B-18: approval_tokens (order/approval.go), auth.verify-pin cấp token cho PIN OWNER, settings staff_max_discount_pct. Chỉ đọc BR-18, O-04, schema cột sold_below_cost nếu có, và code order.
@@ -26,7 +26,12 @@ Integration Postgres thật AC1–AC6, gồm bất biến tồn kho nguyên vẹ
 - AC4: test `b18_discount_test.go` đã có từ B-18; bổ sung kiểm meta action + audit trong `b20_test.go`.
 - Test: `order/b20_test.go` (TestB20_BelowCostAndApprovals, 1 DB, 6 subtest cho AC1–AC5).
 ## Test report
+Lệnh/kết quả/coverage: Lệnh: docker run ... golang:1.23-alpine go test -count=1 -timeout 60m -cover ./... (toàn repo, Postgres 16 thật, 2026-12-07). Kết quả: PASS toàn bộ. Coverage: catalog 83.6%, customer 86.2%, inventory 85.1%, order 89.5%, payment/bank 84.2%, shift 77.5%, platform/auth 73.4%, platform/server 97.9%.
+Map AC -> test (order/b20_test.go `TestB20_BelowCostAndApprovals`): AC1+AC2 `AC1_AC2_staff_blocked_then_owner_token` (403 meta, DB không đổi, token sai action, token đúng, sold_below_cost, audit, token 1 lần); AC1 `AC1_net_price_orderdiscount_unit_factor_and_multibatch` (giảm cấp đơn, Thùng x factor, nhiều lô); AC3 `AC3_owner_no_token_but_flagged_and_audited`, `AC3_gift_line_not_blocked`; AC4 `AC4_staff_setting_discount_meta_action` + b18_discount_test.go; AC5 `AC5_two_approvals_array_tokens`; AC6 cả package order xanh.
+Test bổ sung: `order/b20_invariant_test.go` `TestB20_RejectionLeavesNoTrace` (đơn 2 dòng, dòng 1 đã qua FEFO, dòng 2 dưới vốn; 3 lần gửi cùng Idempotency-Key bị 403, số dòng orders/items/batches/payments/movements/audit/outbox, tổng tồn lô, product_stock, token đã dùng đều không đổi; gửi lại cùng key kèm token đúng -> 201, kho trừ đúng 1 lần). PASS.
+Ghi nhận: 403 cho OWNER chứa unit_cost là code chết (service.go:510-513). Không bug.
 ## Review
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
 - 2026-12-06 code → IN_TEST (gofmt/vet sạch; go test ./internal/order/... ok 304s; ./internal/platform/auth/... ok)
+- 2026-12-07 test → IN_REVIEW

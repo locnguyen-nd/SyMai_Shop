@@ -34,3 +34,9 @@ Quy ước: tối đa 2 agent Sonnet 5.5; mock MSW bám `docs/04-api/openapi.yam
 3. F-14b in BLE/RawBT sau flag; share PDF/ảnh.
 4. Storefront nối API thật (`PUBLIC_API_URL`, Turnstile, R2), sửa `astro check`.
 5. `pnpm -r build/lint/test`, e2e 3 viewport 1 lần, review gộp (authz, PIN, idempotency), rồi thử thiết bị thật.
+
+- 2026-12-07 (plan) QUYẾT ĐỊNH spec openapi 0.6.1 (schema.sql mục 17):
+  1. VietQR ref: `POST /pos/vietqr` bỏ trống `ref` → server cấp mã đơn BR-08 (bảng `order_refs`, hết hạn 30', trả `ref`+`expires_at`); đổi số tiền = gọi lại cùng ref; `POST /pos/orders` gửi `order_ref` → orders.code; ref sai/đã dùng/hết hạn/không phải của mình → 409 CONFLICT; CK về trước khi có đơn được tự khớp lúc checkout.
+  2. `PUT/GET /settings/{key}` nhận `{value: <JSON bất kỳ>}` (chuỗi, số, boolean, object) kiểm kiểu theo khóa; khóa ngân hàng dạng dotted: `bank.bin`, `bank.account_no`, `bank.account_name`; khóa lạ → 404, sai kiểu → 422.
+  3. `/auth/verify-pin` action thêm `BELOW_COST`, `RETURN_OVER_WINDOW` (kèm `reason` bắt buộc cho hai action này); trả `expires_at`, `approver`; token gắn đúng action; checkout nhận `approval_tokens[]` (mảng, `approval_token` đơn deprecated). Bảng `approval_tokens` cần migration mới thêm: action BELOW_COST/RETURN_OVER_WINDOW, cột `requested_by`, `reason` (0130 hiện chưa có).
+  4. PRICE_CHANGED / INSUFFICIENT_STOCK / OUT_OF_STOCK / APPROVAL_REQUIRED(BELOW_COST): `meta.lines[]` = ProblemLine của MỌI dòng lỗi {line_index, unit_id, reason, requested_qty, available_qty, client_price, server_price, below_cost}; không bao giờ trả giá vốn; `meta.shortages` bỏ (deprecated 1 phiên bản).

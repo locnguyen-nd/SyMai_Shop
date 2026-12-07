@@ -1,5 +1,5 @@
 # TASK-B-03: Tìm kiếm không dấu /pos/lookup
-Status: IN_TEST | Owner: code | Sprint: W1 | Spec version: v0.5
+Status: IN_REVIEW | Owner: code | Sprint: W1 | Spec version: v0.5
 
 ## Mục tiêu
 GET /pos/lookup?barcode= hoặc ?q= theo openapi (SellableUnit). Thuật toán: docs/03-database/database-design.md mục 3.2 (token regex subsequence từ đầu từ, ORDER theo khớp nguyên cụm rồi similarity). Quét barcode: PK lookup bảng barcodes. Trả available_base_qty = qty_on_hand − qty_reserved, nearest_expiry (lô FEFO đầu tiên còn hạn), image_url. Xếp hạng theo bán chạy (B-24) KHÔNG làm ở đây; để hàm sắp xếp dễ mở rộng.
@@ -32,6 +32,10 @@ Lệnh: docker run --rm -v "D:/SyMaiShop/backend:/src" -v gomod:/go/pkg/mod -w /
 Kết quả: PASS. catalog coverage 83.6%.
 Map AC -> test (backend/internal/catalog/lookup_test.go): AC1 `TestLookup/AC1 mej 0` (chỉ Meiji số 0, kèm available_base_qty=7, nearest_expiry bỏ lô hết hạn/khóa); AC2 `AC2 barcode unit` (Thùng: unit_id/giá/factor, mã lạ 404 NOT_FOUND); AC3 `AC3 special chars and limit` (10 chuỗi đặc biệt/SQLi không 500, thiếu tham số 422, giới hạn 20); AC4 `AC4 inactive and unsellable hidden` (cả q và barcode); AC5 `TestLookupP95` (5k SKU, chỉ ghi nhận, assert khi BENCH_STRICT=1; code notes ghi ≈346ms trên docker dev, cần đo lại trên VPS - rủi ro mở); AC6 `AC6 auth` (OWNER/STAFF 200, không token 401).
 Không thêm test; không bug.
+### Vòng 2 (sau review)
+Lệnh: docker run ... golang:1.23-alpine go test -count=1 -timeout 60m -cover ./... (toàn repo, Postgres 16 thật, 2026-12-07). Kết quả: PASS toàn bộ. Coverage: catalog 83.6%, customer 86.2%, inventory 85.1%, order 89.5%, payment/bank 84.2%, shift 77.5%, platform/auth 73.4%, platform/server 97.9%.
+- Major q dài: `TestB03LongQuery` + `TestB03LongQueryFast` (catalog/b03_extra_test.go): q 5000 ký tự / 1250 token / ký tự regex, mỗi loại 5 lần, luôn 200 và < 1s. PASS.
+- Major hiệu năng (AC5): CTE ứng viên đã tách; p95 vẫn chưa đo được trên VPS (BENCH_STRICT=1) - còn mở, reviewer cân nhắc.
 ## Review
 Kết luận: CHANGES_REQUESTED (1 major). An toàn SQL đạt: `q` truyền qua tham số $1, token chỉ gồm [a-z0-9] sau f_unaccent nên không injection, barcode tham số hóa PK lookup; AC1-AC4, AC6 có test.
 - [major] backend/internal/catalog/lookup.go:64-67,107-116: `q` không giới hạn độ dài/số token. Mỗi ký tự sinh một `\w*` nên chuỗi dài (vài nghìn ký tự, tới giới hạn URL) tạo regex rất lớn: tốn CPU trên VPS 1 vCPU, có thể lỗi "regular expression too complex" -> 500 (AC3 yêu cầu không 500), là vector DoS cho mọi user đăng nhập. Đề xuất: cắt q còn <= 40 ký tự chuẩn hóa và <= 5 token (ở Go trước khi gọi SQL), thêm test chuỗi 5000 ký tự trả 200 hoặc 422 và dưới 1 giây; đặt statement_timeout cho truy vấn này.
@@ -43,3 +47,4 @@ Kết luận: CHANGES_REQUESTED (1 major). An toàn SQL đạt: `q` truyền qua
 - 2026-12-06 test → IN_REVIEW
 - 2026-12-06 review → CHANGES_REQUESTED (q không giới hạn, p95/LATERAL)
 - 2026-12-06 code → IN_TEST (review fixes: giới hạn q, CTE ứng viên)
+- 2026-12-07 test → IN_REVIEW

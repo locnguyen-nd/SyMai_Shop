@@ -199,3 +199,25 @@ func TestB24CustomerLookupHistory(t *testing.T) {
 		}
 	})
 }
+
+// B-24 AC5: lịch sử/tóm tắt không lộ giá vốn dưới mọi role.
+func TestB24NoCostLeak(t *testing.T) {
+	e := newEnv(t)
+	a := e.mk("Khách C", "0905555555", 0)
+	p := e.prod("NC1", "SP NC")
+	oid := e.order(a, "C1", "COMPLETED", map[seedProd]int{p: 2})
+	if _, err := e.app.Pool.Exec(context.Background(), `UPDATE orders SET cogs_amount=987654 WHERE id=$1`, oid); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []auth.Role{auth.RoleOwner, auth.RoleStaff} {
+		for _, path := range []string{fmt.Sprintf("/customers/%d/history", a), "/customers/lookup?phone=0905555555"} {
+			_, m := e.do(r, "GET", path, "", "")
+			s := fmt.Sprint(m)
+			for _, k := range []string{"cogs", "unit_cost", "cost", "987654"} {
+				if strings.Contains(s, k) {
+					t.Fatalf("%s %s leaks %q: %s", r, path, k, s)
+				}
+			}
+		}
+	}
+}

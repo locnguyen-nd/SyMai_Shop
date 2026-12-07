@@ -27,11 +27,29 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(jsdom@31.0.1)(msw@3.0.9(@types/node@26.6.11)(typescript@5.9.3)(vite@8.4.1(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)))(vite@8.4.1(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
 
+  packages/ui:
+    devDependencies:
+      '@types/react':
+        specifier: ^18.3.32
+        version: 18.3.32
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.11)(jsdom@31.0.1)(msw@3.0.9(@types/node@26.6.11)(typescript@5.9.3)(vite@8.4.1(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)))(vite@8.4.1(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
+
   pos:
     dependencies:
       '@symai/api':
         specifier: workspace:*
         version: link:../packages/api
+      '@symai/ui':
+        specifier: workspace:*
+        version: link:../packages/ui
       '@tanstack/react-query':
         specifier: ^5.108.5
         version: 5.108.5(@types/react@18.3.32)(react@18.3.1)

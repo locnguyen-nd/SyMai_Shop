@@ -91,6 +91,7 @@ test('F-03b: đổi trả đơn quá hạn cần PIN chủ shop, hoàn về đú
   await page.getByRole('button', { name: 'Xác nhận trả hàng' }).click()
   const pin = page.getByRole('dialog', { name: 'Cần PIN chủ shop' })
   await pin.getByLabel('PIN chủ shop').fill('1234')
+  await pin.getByLabel(/Lý do duyệt/).fill('Khách quen')
   await pin.getByRole('button', { name: 'Duyệt' }).click()
   await expect(page.getByRole('heading', { name: 'Đã trả hàng' })).toBeVisible()
   await expect(page.getByText(/hoàn về lô/)).toBeVisible()

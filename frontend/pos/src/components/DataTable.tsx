@@ -34,6 +34,14 @@ export interface DataTableProps<T> {
   error?: unknown
   onRetry?: () => void
   empty?: ReactNode
+  /** Chọn nhiều dòng (hộp kiểm ở cột đầu / góc thẻ). */
+  selection?: {
+    selected: ReadonlySet<Key>
+    onToggle: (row: T) => void
+    onToggleAll: () => void
+    /** Tên đọc màn hình cho hộp kiểm của dòng. */
+    rowLabel: (row: T) => string
+  }
   /** Ép dạng hiển thị (test/story); mặc định tự theo viewport. */
   mode?: 'auto' | 'table' | 'cards'
 }
@@ -56,13 +64,18 @@ export function DataTable<T>(props: DataTableProps<T>) {
   return asTable ? <TableView {...props} rows={rows} /> : <CardList {...props} rows={rows} />
 }
 
-function TableView<T>({ rows, columns, rowKey, label, actions, onRowClick }: DataTableProps<T> & { rows: T[] }) {
+function TableView<T>({ rows, columns, rowKey, label, actions, onRowClick, selection }: DataTableProps<T> & { rows: T[] }) {
   const cols = columns.filter((c) => !c.tableHidden)
   return (
     <div className="-mx-4 overflow-x-auto md:mx-0" data-testid="datatable-table">
       <table className="w-full min-w-[640px] border-collapse text-[15px]" aria-label={label}>
         <thead>
           <tr className="border-b border-line bg-surface/60 text-sm text-muted">
+            {selection && (
+              <th scope="col" className="w-16 px-1 py-1">
+                <input type="checkbox" aria-label="Chọn tất cả" className="size-11 accent-brand-700" checked={rows.every((r) => selection.selected.has(rowKey(r)))} onChange={selection.onToggleAll} />
+              </th>
+            )}
             {cols.map((c) => (
               <th key={c.key} scope="col" className={cx('px-3 py-2.5 font-medium', ALIGN[c.align ?? 'left'], c.className)}>
                 {c.header}
@@ -78,6 +91,11 @@ function TableView<T>({ rows, columns, rowKey, label, actions, onRowClick }: Dat
               onClick={onRowClick ? () => onRowClick(row) : undefined}
               className={cx('border-b border-line-soft last:border-0', onRowClick && 'cursor-pointer hover:bg-brand-50/60')}
             >
+              {selection && (
+                <td className="w-16 px-1 py-1" onClick={(e) => e.stopPropagation()}>
+                  <input type="checkbox" aria-label={selection.rowLabel(row)} className="size-11 accent-brand-700" checked={selection.selected.has(rowKey(row))} onChange={() => selection.onToggle(row)} />
+                </td>
+              )}
               {cols.map((c) => (
                 <td key={c.key} className={cx('px-3 py-2.5 align-middle', ALIGN[c.align ?? 'left'], c.className)}>
                   {c.cell(row)}
@@ -96,7 +114,7 @@ function TableView<T>({ rows, columns, rowKey, label, actions, onRowClick }: Dat
   )
 }
 
-function CardList<T>({ rows, columns, rowKey, label, actions, onRowClick }: DataTableProps<T> & { rows: T[] }) {
+function CardList<T>({ rows, columns, rowKey, label, actions, onRowClick, selection }: DataTableProps<T> & { rows: T[] }) {
   const title = columns.filter((c) => c.card === 'title')
   const subtitle = columns.filter((c) => c.card === 'subtitle')
   const aside = columns.filter((c) => c.card === 'aside')
@@ -132,7 +150,12 @@ function CardList<T>({ rows, columns, rowKey, label, actions, onRowClick }: Data
           </>
         )
         return (
-          <li key={rowKey(row)} className="rounded-card border border-line bg-white">
+          <li key={rowKey(row)} className={cx('relative rounded-card border border-line bg-white', selection && "pr-11")}>
+            {selection && (
+              <label className="absolute right-0 top-0 z-10 grid size-11 place-items-center">
+                <input type="checkbox" aria-label={selection.rowLabel(row)} className="size-11 accent-brand-700" checked={selection.selected.has(rowKey(row))} onChange={() => selection.onToggle(row)} />
+              </label>
+            )}
             {onRowClick ? (
               <button type="button" onClick={() => onRowClick(row)} className="block min-h-11 w-full p-3 text-left">
                 {body}

@@ -3,6 +3,8 @@ import { fold, products } from './data'
 
 type S = components['schemas']
 type Unit = NonNullable<S['StoreProduct']['units']>[number]
+/** openapi 0.6.1 chưa khai báo labels/flash trong StoreProduct (Spec issue, xem TASK-S-03) → mở rộng tại chỗ. */
+export type StoreProductX = S['StoreProduct'] & { labels?: S['LabelPublic'][]; flash?: S['FlashInfo'] }
 
 /**
  * Dữ liệu Storefront mock, thuần (không phụ thuộc msw) để Astro SSG đọc thẳng khi build không cần backend.
@@ -19,6 +21,20 @@ export const SALE_PCT: Record<string, number> = {
   'sua-nuoc-meiji-180ml|Hộp': 10,
   'sua-nuoc-meiji-180ml|Lốc': 5,
 }
+/** Flash sale đang chạy (khớp promotions() ở store-content): slug → suất đã bán/giới hạn. */
+export const FLASH_ENDS_AT = Date.now() + 2 * 3600_000 + 14 * 60_000 + 37_000
+export const FLASH: Record<string, { sold: number; limit: number }> = {
+  'sua-aptamil-profutura-1-800g': { sold: 14, limit: 20 },
+  'sua-nuoc-meiji-180ml': { sold: 8, limit: 20 },
+}
+
+/** Nhãn mock (đúng hình dạng LabelPublic, theo sort_order). */
+export const LABELS: Record<string, S['LabelPublic']> = {
+  far_expiry: { code: 'far_expiry', name: 'Date xa', description: 'Hạn sử dụng còn dài (từ 12 tháng).', icon_key: 'calendar-check', color_key: 'mint' },
+  gift: { code: 'gift', name: 'Tặng quà', description: 'Có quà tặng kèm khi mua.', icon_key: 'gift', color_key: 'brand' },
+  case_saving: { code: 'case_saving', name: 'Giá thùng tiết kiệm', description: 'Mua thùng rẻ hơn mua lẻ.', icon_key: 'package', color_key: 'amber' },
+  flash: { code: 'flash', name: 'Flash sale', description: 'Đang trong khung giờ flash sale, số suất có hạn.', icon_key: 'zap', color_key: 'rose' },
+}
 export const saleKey = (slug: string, unitName: string) => `${slug}|${unitName}`
 
 export const slugify = (s: string) => fold(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -27,7 +43,7 @@ export const slugify = (s: string) => fold(s).replace(/[^a-z0-9]+/g, '-').replac
 export const unitIndex = new Map<number, { productId: number; factor: number; price: number; name: string }>()
 export const stock = new Map<number, number>()
 
-function toStore(p: S['Product']): S['StoreProduct'] {
+function toStore(p: S['Product']): StoreProductX {
   const sold = SOLD_OUT.has(p.id!) || (p.stock?.on_hand ?? 0) <= 0
   const baseUnit = p.units?.find((u) => u.is_base) ?? p.units?.[0]
   stock.set(p.id!, SOLD_OUT.has(p.id!) ? 0 : (p.stock?.on_hand ?? 0))
@@ -48,8 +64,18 @@ function toStore(p: S['Product']): S['StoreProduct'] {
   })
   const tags = [...(p.tags ?? []), `cat:${CAT_SLUG[p.category?.id ?? 0] ?? 'khac'}`]
   const image = IMG[p.category?.id ?? 0] ?? '/img/box.svg'
+  const slug = slugify(p.name!)
+  const fl = FLASH[slug]
+  const flash: S['FlashInfo'] = fl && fl.sold < fl.limit ? { ends_at: new Date(FLASH_ENDS_AT).toISOString(), sold_qty: fl.sold, qty_limit: fl.limit, server_now: new Date().toISOString() } : null
+  const t = p.tags ?? []
+  const labels = [
+    t.includes('FAR_EXPIRY') && LABELS.far_expiry,
+    t.includes('GIFT') && LABELS.gift,
+    t.includes('CASE_SAVING') && LABELS.case_saving,
+    flash && LABELS.flash,
+  ].filter((x): x is S['LabelPublic'] => !!x)
   return {
-    slug: slugify(p.name!),
+    slug,
     name: p.name!,
     brand: p.brand?.name ?? '',
     size_label: p.size_label ?? null,
@@ -60,10 +86,12 @@ function toStore(p: S['Product']): S['StoreProduct'] {
     description: `${p.name} chính hãng, nhập khẩu, date mới. Bảo quản nơi khô ráo, thoáng mát. Liên hệ shop để được tư vấn theo độ tuổi của bé.`,
     units,
     far_expiry_label: (p.tags ?? []).includes('FAR_EXPIRY') ? 'Date xa T12/2027' : null,
+    labels,
+    flash,
   }
 }
 
-export const storeProducts = (): S['StoreProduct'][] => products.filter((p) => p.is_web_visible && p.is_active).map(toStore)
+export const storeProducts = (): StoreProductX[] => products.filter((p) => p.is_web_visible && p.is_active).map(toStore)
 export const minPrice = (p: S['StoreProduct']) => Math.min(...(p.units ?? []).map((u) => u.price ?? 0))
 
 /** Tương đương GET /store/catalog (lọc phía server mock). */

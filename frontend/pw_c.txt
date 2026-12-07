@@ -1,0 +1,142 @@
+
+Running 15 tests using 3 workers
+
+  ok  2 [phone] › e2e\labels.spec.ts:61:3 › Nhãn sản phẩm (S-02) › AC4: STAFF chỉ đọc (32.2s)
+  ok  3 [phone] › e2e\labels.spec.ts:6:3 › Nhãn sản phẩm (S-02) › AC1/AC2/AC3: OWNER xem 3 nhãn hệ thống, đổi thứ tự, thêm nhãn có xem trước, xóa có cảnh báo (38.4s)
+  ok  4 [phone] › e2e\labels.spec.ts:71:3 › Nhãn sản phẩm (S-02) › AC5: form sản phẩm chọn nhãn bằng chip; nhãn tự động khóa (12.1s)
+  ok  5 [phone] › e2e\labels.spec.ts:83:3 › Nhãn sản phẩm (S-02) › AC6: gán hàng loạt và lọc theo nhãn (9.5s)
+  x   1 [phone] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" (1.0m)
+  ok  7 [tablet] › e2e\labels.spec.ts:6:3 › Nhãn sản phẩm (S-02) › AC1/AC2/AC3: OWNER xem 3 nhãn hệ thống, đổi thứ tự, thêm nhãn có xem trước, xóa có cảnh báo (15.7s)
+  ok  8 [tablet] › e2e\labels.spec.ts:71:3 › Nhãn sản phẩm (S-02) › AC5: form sản phẩm chọn nhãn bằng chip; nhãn tự động khóa (11.5s)
+  ok  9 [tablet] › e2e\labels.spec.ts:61:3 › Nhãn sản phẩm (S-02) › AC4: STAFF chỉ đọc (9.8s)
+  ok 10 [tablet] › e2e\labels.spec.ts:83:3 › Nhãn sản phẩm (S-02) › AC6: gán hàng loạt và lọc theo nhãn (7.9s)
+  ok 11 [desktop] › e2e\labels.spec.ts:6:3 › Nhãn sản phẩm (S-02) › AC1/AC2/AC3: OWNER xem 3 nhãn hệ thống, đổi thứ tự, thêm nhãn có xem trước, xóa có cảnh báo (14.7s)
+  ok 13 [desktop] › e2e\labels.spec.ts:61:3 › Nhãn sản phẩm (S-02) › AC4: STAFF chỉ đọc (6.9s)
+  x   6 [tablet] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" (1.0m)
+  ok 14 [desktop] › e2e\labels.spec.ts:71:3 › Nhãn sản phẩm (S-02) › AC5: form sản phẩm chọn nhãn bằng chip; nhãn tự động khóa (8.7s)
+  ok 15 [desktop] › e2e\labels.spec.ts:83:3 › Nhãn sản phẩm (S-02) › AC6: gán hàng loạt và lọc theo nhãn (8.8s)
+  x  12 [desktop] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" (1.0m)
+
+
+  1) [phone] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" 
+
+    Test timeout of 60000ms exceeded.
+
+    Error: locator.selectOption: Test timeout of 60000ms exceeded.
+    Call log:
+      - waiting for getByLabel('Nhãn', { exact: true }).last()
+        - locator resolved to <select id=":rb:" aria-invalid="false" class="w-full min-h-11 rounded-[10px] border border-line bg-white px-3 text-base text-ink placeholder:text-muted/70 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100 aria-[invalid=true]:border-red-600 pr-8">…</select>
+      - attempting select option action
+        2 × waiting for element to be visible and enabled
+          - did not find some options
+        - retrying select option action
+        - waiting 20ms
+        2 × waiting for element to be visible and enabled
+          - did not find some options
+        - retrying select option action
+          - waiting 100ms
+        37 × waiting for element to be visible and enabled
+           - did not find some options
+         - retrying select option action
+           - waiting 500ms
+        - waiting for element to be visible and enabled
+
+
+      50 |     await page.goto('/products')
+      51 |     await page.getByLabel('Chọn Sữa Meiji số 0 800g').check()
+    > 52 |     await page.getByLabel('Nhãn', { exact: true }).last().selectOption({ label: 'Hàng mới' })
+         |                                                           ^
+      53 |     await page.getByRole('button', { name: 'Gán nhãn' }).click()
+      54 |     await expect(page.getByText(/Đã gán cho 1 sản phẩm/)).toBeVisible()
+      55 |     await page.goto('/labels')
+        at D:\SyMaiShop\frontend\pos\e2e\labels.spec.ts:52:59
+
+    Error Context: test-results\labels-Nhãn-sản-phẩm-S-02--9f1e9-cảnh-báo-mặc-định-Tắt-nhãn--phone\error-context.md
+
+  2) [tablet] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" 
+
+    Test timeout of 60000ms exceeded.
+
+    Error: locator.selectOption: Test timeout of 60000ms exceeded.
+    Browser logs:
+
+    <launching> C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=C:\Users\nsd\AppData\Local\Temp\playwright_chromiumdev_profile-c9rdsN --remote-debugging-pipe --no-startup-window
+    <launched> pid=22784
+    [pid=22784][err] [22784:31124:1207/152050.772:ERROR:chrome\browser\task_manager\providers\fallback_task_provider.cc:126] Every renderer should have at least one task provided by a primary task provider. If a "Renderer" fallback task is shown, it is a bug. If you have repro steps, please file a new bug and tag it as a dependency of crbug.com/40528867.
+    [pid=22784] <gracefully close start>
+    Call log:
+      - waiting for getByLabel('Nhãn', { exact: true }).last()
+        - locator resolved to <select id=":rb:" aria-invalid="false" class="w-full min-h-11 rounded-[10px] border border-line bg-white px-3 text-base text-ink placeholder:text-muted/70 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100 aria-[invalid=true]:border-red-600 pr-8">…</select>
+      - attempting select option action
+        2 × waiting for element to be visible and enabled
+          - did not find some options
+        - retrying select option action
+        - waiting 20ms
+        2 × waiting for element to be visible and enabled
+          - did not find some options
+        - retrying select option action
+          - waiting 100ms
+        74 × waiting for element to be visible and enabled
+           - did not find some options
+         - retrying select option action
+           - waiting 500ms
+        - waiting for element to be visible and enabled
+
+
+      50 |     await page.goto('/products')
+      51 |     await page.getByLabel('Chọn Sữa Meiji số 0 800g').check()
+    > 52 |     await page.getByLabel('Nhãn', { exact: true }).last().selectOption({ label: 'Hàng mới' })
+         |                                                           ^
+      53 |     await page.getByRole('button', { name: 'Gán nhãn' }).click()
+      54 |     await expect(page.getByText(/Đã gán cho 1 sản phẩm/)).toBeVisible()
+      55 |     await page.goto('/labels')
+        at D:\SyMaiShop\frontend\pos\e2e\labels.spec.ts:52:59
+
+    Error Context: test-results\labels-Nhãn-sản-phẩm-S-02--9f1e9-cảnh-báo-mặc-định-Tắt-nhãn--tablet\error-context.md
+
+  3) [desktop] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" 
+
+    Test timeout of 60000ms exceeded.
+
+    Error: locator.selectOption: Test timeout of 60000ms exceeded.
+    Browser logs:
+
+    <launching> C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=C:\Users\nsd\AppData\Local\Temp\playwright_chromiumdev_profile-w1FPYx --remote-debugging-pipe --no-startup-window
+    <launched> pid=18592
+    [pid=18592] <gracefully close start>
+    Call log:
+      - waiting for getByLabel('Nhãn', { exact: true }).last()
+        - locator resolved to <select id=":rb:" aria-invalid="false" class="w-full min-h-11 rounded-[10px] border border-line bg-white px-3 text-base text-ink placeholder:text-muted/70 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100 aria-[invalid=true]:border-red-600 pr-8">…</select>
+      - attempting select option action
+        2 × waiting for element to be visible and enabled
+          - did not find some options
+        - retrying select option action
+        - waiting 20ms
+        2 × waiting for element to be visible and enabled
+          - did not find some options
+        - retrying select option action
+          - waiting 100ms
+        81 × waiting for element to be visible and enabled
+           - did not find some options
+         - retrying select option action
+           - waiting 500ms
+        - waiting for element to be visible and enabled
+
+
+      50 |     await page.goto('/products')
+      51 |     await page.getByLabel('Chọn Sữa Meiji số 0 800g').check()
+    > 52 |     await page.getByLabel('Nhãn', { exact: true }).last().selectOption({ label: 'Hàng mới' })
+         |                                                           ^
+      53 |     await page.getByRole('button', { name: 'Gán nhãn' }).click()
+      54 |     await expect(page.getByText(/Đã gán cho 1 sản phẩm/)).toBeVisible()
+      55 |     await page.goto('/labels')
+        at D:\SyMaiShop\frontend\pos\e2e\labels.spec.ts:52:59
+
+    Error Context: test-results\labels-Nhãn-sản-phẩm-S-02--9f1e9-cảnh-báo-mặc-định-Tắt-nhãn--desktop\error-context.md
+
+  3 failed
+    [phone] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" 
+    [tablet] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" 
+    [desktop] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" 
+  12 passed (2.9m)
+PWDONE

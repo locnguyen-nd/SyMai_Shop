@@ -56,7 +56,7 @@ export function PromotionsTab({ flash }: { flash: boolean }) {
   return (
     <CrudTab<Promo>
       key={flash ? 'flash' : 'promo'}
-      name="promotions" title={flash ? 'Flash sale' : 'Khuyến mãi'} idKey="id" wide addLabel={flash ? 'Thêm flash sale' : 'Thêm khuyến mãi'}
+      name={flash ? 'flash-sales' : 'promotions'} title={flash ? 'Flash sale' : 'Khuyến mãi'} idKey="id" wide addLabel={flash ? 'Thêm flash sale' : 'Thêm khuyến mãi'}
       columns={columns(flash)} blank={blank}
       filter={(r) => (flash ? r.type === 'FLASH_SALE' : r.type !== 'FLASH_SALE')}
       canSave={(v) => !!v.name.trim() && v.items.length > 0 && v.items.every((i) => i.sale_price != null && i.sale_price > 0 && i.sale_price < i.price) && v.ends_at > v.starts_at && (!flash || (v.items[0].qty_limit ?? 0) > 0)}

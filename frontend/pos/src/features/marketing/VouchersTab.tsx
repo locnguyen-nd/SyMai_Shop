@@ -31,7 +31,7 @@ const columns: Column<Voucher>[] = [
 export function VouchersTab() {
   return (
     <CrudTab<Voucher>
-      name="vouchers" title="Voucher" idKey="code" addLabel="Thêm voucher" columns={columns}
+      name="vouchers" title="Voucher" idKey="id" addLabel="Thêm voucher" columns={columns}
       blank={() => ({ code: '', name: '', kind: 'AMOUNT', value: 0, max_discount: null, min_order: 0, remaining: null, ends_at: new Date(Date.now() + 30 * 86_400_000).toISOString() })}
       canSave={(v) => /^[A-Z0-9]{3,20}$/.test(v.code.toUpperCase()) && !!v.name.trim() && (v.kind === 'FREESHIP' || v.value > 0) && (v.kind !== 'PERCENT' || v.value <= 100)}
       form={({ value: v, set, isNew }) => (

@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw'
-import { users } from './data'
+import type { components } from '../schema'
+import { MOCK_PASSWORD, users } from './data'
 import { API, SESSION_KEY, problem, requireAuth, store, tokenFor } from './util'
 
 /**
@@ -8,29 +9,60 @@ import { API, SESSION_KEY, problem, requireAuth, store, tokenFor } from './util'
  */
 const iso = (d = 0) => new Date(Date.now() + d * 86_400_000).toISOString()
 
-const settings = {
-  shop: { name: 'Sỹ Mai Shop', address: '12 Nguyễn Trãi, Q.1, TP.HCM', phone: '0901234567', tax_code: '', receipt_footer: 'Cảm ơn quý khách — đổi trả trong 30 ngày với hóa đơn.' },
-  bank: { bank_bin: '970436', bank_name: 'Vietcombank', account_no: '0011001234567', account_name: 'NGUYEN THI MAI' },
-  notifications: { zalo_enabled: true, messenger_enabled: false, notify_new_web_order: true, notify_low_stock: true, notify_near_expiry: true, owner_zalo_phone: '0901234567' },
-  thresholds: {
-    staff_max_discount_pct: 5,
-    return_days: 30,
-    ocr_daily_limit: 20,
-    cost_variance_pct: 10,
-    pin_max_attempts: 5,
-    pin_lock_minutes: 15,
-  },
-  loyalty: {
-    points_per_vnd: 10000,
-    redeem_value: 100,
-    tiers: [
-      { code: 'MEMBER', name: 'Thành viên', min_spend_12m: 0, earn_multiplier: 1 },
-      { code: 'SILVER', name: 'Bạc', min_spend_12m: 5_000_000, earn_multiplier: 1.2 },
-      { code: 'GOLD', name: 'Vàng', min_spend_12m: 15_000_000, earn_multiplier: 1.5 },
-      { code: 'DIAMOND', name: 'Kim cương', min_spend_12m: 40_000_000, earn_multiplier: 2 },
-    ],
-  },
-  flags: { voucher: true, flash_sale: true, web_redeem: false, print_ble: false, print_rawbt: false },
+type Settings = components['schemas']['Settings']
+const defaults = (): Settings => ({
+  shop_name: 'Sỹ Mai Shop',
+  shop_phone: '0901234567',
+  shop_address: '12 Nguyễn Trãi, Q.1, TP.HCM',
+  'bank.bin': '970436',
+  'bank.account_no': '0011001234567',
+  'bank.account_name': 'NGUYEN THI MAI',
+  staff_max_discount_pct: 5,
+  return_window_days: 30,
+  ocr_daily_limit: 30,
+  receipt_price_variance_pct: 10,
+  pin_max_attempts: 5,
+  pin_lock_minutes: 15,
+  reservation_hours: 24,
+  loyalty_earn_per_vnd: 10000,
+  loyalty_redeem_vnd_per_point: 100,
+  loyalty_redeem_max_pct: 50,
+  daily_report_time: '21:00',
+  notify_zalo_bot_token: '***',
+  ocr_provider: 'gemini',
+  ocr_api_key: '***',
+  feature_flags: { voucher: true, flash_sale: true, web_redeem: false, print_ble: false, print_rawbt: false, ocr_receipt: true },
+})
+const settings: Settings = defaults()
+const SECRETS = ['notify_zalo_bot_token', 'ocr_api_key']
+const NUM_RANGE: Record<string, [number, number]> = {
+  staff_max_discount_pct: [0, 100], return_window_days: [0, 365], ocr_daily_limit: [0, 1000], receipt_price_variance_pct: [0, 100],
+  pin_max_attempts: [3, 20], pin_lock_minutes: [1, 1440], reservation_hours: [1, 720], loyalty_earn_per_vnd: [1, 10_000_000],
+  loyalty_redeem_vnd_per_point: [1, 1_000_000], loyalty_redeem_max_pct: [0, 100],
+}
+const STR_KEYS = ['shop_name', 'shop_phone', 'shop_address', 'bank.bin', 'bank.account_no', 'bank.account_name', 'daily_report_time', 'notify_zalo_bot_token', 'ocr_provider', 'ocr_api_key']
+const FLAG_KEYS = ['voucher', 'flash_sale', 'web_redeem', 'print_ble', 'print_rawbt', 'ocr_receipt']
+
+/** Kiểm kiểu theo khóa (spec 0.6.1: khóa lạ → 404, sai kiểu/ngoài khoảng → 422). Trả null nếu hợp lệ. */
+export function validateSetting(key: string, value: unknown): 'UNKNOWN' | string | null {
+  if (key in NUM_RANGE) {
+    const [lo, hi] = NUM_RANGE[key]
+    return typeof value === 'number' && Number.isInteger(value) && value >= lo && value <= hi ? null : `${key} phải là số nguyên ${lo}–${hi}`
+  }
+  if (STR_KEYS.includes(key)) return typeof value === 'string' ? null : `${key} phải là chuỗi`
+  if (key === 'feature_flags')
+    return value && typeof value === 'object' && Object.entries(value).every(([k, v]) => FLAG_KEYS.includes(k) && typeof v === 'boolean') ? null : 'feature_flags không hợp lệ'
+  return 'UNKNOWN'
+}
+const masked = (): Record<string, unknown> => {
+  const out: Record<string, unknown> = { ...settings }
+  for (const k of SECRETS) if (out[k]) out[k] = '***'
+  return out
+}
+const setOne = (key: string, value: unknown) => {
+  if (key === 'feature_flags') settings.feature_flags = { ...settings.feature_flags, ...(value as object) }
+  else if (SECRETS.includes(key) && value === '***') return
+  else (settings as Record<string, unknown>)[key] = value
 }
 
 interface Printer {
@@ -67,27 +99,124 @@ const locked = (title: string) =>
 
 const validPin = (p: unknown): p is string => typeof p === 'string' && /^[0-9]{4,6}$/.test(p)
 
+const MIGRATE_KINDS = ['products', 'stock', 'customers', 'suppliers', 'loyalty', 'supplier_debt']
+const ROWS: Record<string, number> = { products: 128, stock: 141, customers: 342, suppliers: 3, loyalty: 342, supplier_debt: 3 }
+type Run = components['schemas']['MigrationRun']
+const uploaded = new Set<string>()
+const runs: Run[] = []
+const runPoll = new Map<number, number>()
+let runSeq = 0
+const RECON = [
+  { check: 'Tổng tồn theo SP (đơn vị gốc)', expected: '1284', actual: '1284', ok: true },
+  { check: 'Tổng điểm khách hàng', expected: '48250', actual: '48250', ok: true },
+  { check: 'Công nợ NCC (VND)', expected: '15700000', actual: '15700000', ok: true },
+  { check: 'Công nợ khách (VND)', expected: '1550000', actual: '1550000', ok: true },
+]
+
+const userView = (u: (typeof users)[number]) => {
+  const until = attempts.get(u.id!)?.lockedUntil ?? 0
+  return { ...u, has_pin: pins.has(u.id!), pin_locked_until: until > Date.now() ? new Date(until).toISOString() : null }
+}
+
 export const settingsHandlers = [
   http.get(`${API}/settings`, ({ request }) => {
     const a = requireAuth(request, ['OWNER'])
     if (a.error) return a.error
-    return HttpResponse.json(settings)
+    return HttpResponse.json(masked())
   }),
-  http.put(`${API}/settings`, async ({ request }) => {
+  http.patch(`${API}/settings`, async ({ request }) => {
     const a = requireAuth(request, ['OWNER'])
     if (a.error) return a.error
-    const b = (await request.json()) as Partial<typeof settings>
-    const t = b.thresholds
-    if (t && (t.staff_max_discount_pct < 0 || t.staff_max_discount_pct > 100 || t.return_days < 0 || t.pin_max_attempts < 3))
-      return problem(422, 'VALIDATION_ERROR', 'Ngưỡng không hợp lệ', { errors: [{ field: 'thresholds', message: 'Kiểm tra giảm giá 0–100%, số lần sai PIN ≥ 3' }] })
-    Object.assign(settings, b)
-    return HttpResponse.json(settings)
+    const b = (await request.json()) as Record<string, unknown>
+    const errors: { field: string; message: string }[] = []
+    for (const [k, v] of Object.entries(b)) {
+      const r = validateSetting(k, v)
+      if (r === 'UNKNOWN') return problem(400, 'VALIDATION_ERROR', `Khóa không được phép: ${k}`, { errors: [{ field: k, message: 'Khóa lạ' }] })
+      if (r) errors.push({ field: k, message: r })
+    }
+    if (errors.length) return problem(422, 'VALIDATION_ERROR', 'Giá trị không hợp lệ', { errors })
+    for (const [k, v] of Object.entries(b)) setOne(k, v)
+    return HttpResponse.json(masked())
+  }),
+  http.get(`${API}/settings/public`, () =>
+    HttpResponse.json({ shop_name: settings.shop_name, shop_phone: settings.shop_phone, flags: { voucher: settings.feature_flags?.voucher, flash_sale: settings.feature_flags?.flash_sale, web_redeem: settings.feature_flags?.web_redeem } }),
+  ),
+  http.get(`${API}/settings/:key`, ({ request, params }) => {
+    const a = requireAuth(request, ['OWNER'])
+    if (a.error) return a.error
+    const key = decodeURIComponent(String(params.key))
+    if (validateSetting(key, masked()[key]) === 'UNKNOWN') return problem(404, 'NOT_FOUND', 'Khóa cấu hình không tồn tại')
+    return HttpResponse.json({ value: masked()[key] ?? null, updated_at: iso() })
+  }),
+  http.put(`${API}/settings/:key`, async ({ request, params }) => {
+    const a = requireAuth(request, ['OWNER'])
+    if (a.error) return a.error
+    const key = decodeURIComponent(String(params.key))
+    const { value } = (await request.json()) as { value: unknown }
+    const r = validateSetting(key, value)
+    if (r === 'UNKNOWN') return problem(404, 'NOT_FOUND', 'Khóa cấu hình không tồn tại')
+    if (r) return problem(422, 'VALIDATION_ERROR', r, { errors: [{ field: 'value', message: r }] })
+    setOne(key, value)
+    return HttpResponse.json({ value: masked()[key], updated_at: iso() })
   }),
 
   http.get(`${API}/users`, ({ request }) => {
     const a = requireAuth(request, ['OWNER'])
     if (a.error) return a.error
-    return HttpResponse.json({ items: users.map((u) => ({ ...u, has_pin: pins.has(u.id!), locked: (attempts.get(u.id!)?.lockedUntil ?? 0) > Date.now() })) })
+    return HttpResponse.json(users.map(userView))
+  }),
+  http.post(`${API}/users`, async ({ request }) => {
+    const a = requireAuth(request, ['OWNER'])
+    if (a.error) return a.error
+    const b = (await request.json()) as components['schemas']['UserInput']
+    if (!b.username?.trim() || !b.full_name?.trim() || (b.password ?? '').length < 8)
+      return problem(422, 'VALIDATION_ERROR', 'Thiếu tên đăng nhập, họ tên hoặc mật khẩu (≥ 8 ký tự)', { errors: [{ field: 'username', message: 'Bắt buộc' }] })
+    if (users.some((u) => u.username === b.username!.trim())) return problem(409, 'CONFLICT', 'Tên đăng nhập đã tồn tại')
+    if (b.pin !== undefined && !validPin(b.pin)) return problem(422, 'VALIDATION_ERROR', 'PIN gồm 4–6 chữ số', { errors: [{ field: 'pin', message: 'PIN gồm 4–6 chữ số' }] })
+    const role = b.role ?? 'STAFF'
+    const u: (typeof users)[number] = {
+      id: Math.max(0, ...users.map((x) => x.id ?? 0)) + 1, username: b.username.trim(), full_name: b.full_name.trim(), phone: b.phone ?? null, role,
+      max_discount_pct: b.max_discount_pct ?? (role === 'OWNER' ? 100 : 5), default_screen: (b.default_screen as 'HOME') ?? 'HOME', is_active: true,
+    }
+    users.push(u)
+    if (b.pin) pins.set(u.id!, b.pin)
+    return HttpResponse.json(userView(u), { status: 201 })
+  }),
+  http.get(`${API}/users/:id`, ({ request, params }) => {
+    const a = requireAuth(request, ['OWNER'])
+    if (a.error) return a.error
+    const u = users.find((x) => String(x.id) === params.id)
+    return u ? HttpResponse.json(userView(u)) : problem(404, 'NOT_FOUND', 'Không tìm thấy người dùng')
+  }),
+  http.patch(`${API}/users/:id`, async ({ request, params }) => {
+    const a = requireAuth(request, ['OWNER'])
+    if (a.error) return a.error
+    const u = users.find((x) => String(x.id) === params.id)
+    if (!u) return problem(404, 'NOT_FOUND', 'Không tìm thấy người dùng')
+    const b = (await request.json()) as components['schemas']['UserInput']
+    const owners = users.filter((x) => x.role === 'OWNER' && x.is_active !== false)
+    const losesOwner = u.role === 'OWNER' && owners.length === 1 && (b.role === 'STAFF' || b.is_active === false)
+    if (losesOwner) return problem(409, 'CONFLICT', 'Không được hạ/khóa OWNER cuối cùng')
+    if (b.full_name !== undefined) u.full_name = b.full_name
+    if (b.phone !== undefined) u.phone = b.phone
+    if (b.role) u.role = b.role
+    if (b.max_discount_pct !== undefined) u.max_discount_pct = b.max_discount_pct
+    if (b.default_screen) u.default_screen = b.default_screen as 'HOME'
+    if (b.is_active !== undefined) u.is_active = b.is_active
+    return HttpResponse.json(userView(u))
+  }),
+  http.put(`${API}/users/:id/password`, async ({ request }) => {
+    const a = requireAuth(request)
+    if (a.error) return a.error
+    const b = (await request.json()) as { new_password?: string }
+    if ((b.new_password ?? '').length < 8) return problem(422, 'VALIDATION_ERROR', 'Mật khẩu tối thiểu 8 ký tự', { errors: [{ field: 'new_password', message: 'Tối thiểu 8 ký tự' }] })
+    return new HttpResponse(null, { status: 204 })
+  }),
+  http.post(`${API}/users/:id/pin/unlock`, ({ request, params }) => {
+    const a = requireAuth(request, ['OWNER'])
+    if (a.error) return a.error
+    attempts.delete(Number(params.id))
+    return new HttpResponse(null, { status: 204 })
   }),
   http.put(`${API}/users/:id/pin`, async ({ request, params }) => {
     const a = requireAuth(request)
@@ -96,7 +225,7 @@ export const settingsHandlers = [
     const b = (await request.json()) as { pin?: string; password?: string }
     if (!validPin(b.pin)) return problem(422, 'VALIDATION_ERROR', 'PIN gồm 4–6 chữ số', { errors: [{ field: 'pin', message: 'PIN gồm 4–6 chữ số' }] })
     // OWNER đặt lại cho ai cũng được; người khác chỉ đổi PIN của chính mình (cần mật khẩu).
-    if (a.user.role !== 'OWNER' && (a.user.id !== id || b.password !== 'demo1234')) return problem(403, 'FORBIDDEN', 'Không đủ quyền hoặc sai mật khẩu')
+    if (a.user.role !== 'OWNER' && (a.user.id !== id || b.password !== MOCK_PASSWORD)) return problem(403, 'FORBIDDEN', 'Không đủ quyền hoặc sai mật khẩu')
     pins.set(id, b.pin)
     attempts.delete(id)
     return new HttpResponse(null, { status: 204 })
@@ -140,14 +269,14 @@ export const settingsHandlers = [
       return locked(`Tài khoản bị khóa, thử lại sau ${Math.ceil((st.lockedUntil - now) / 60000)} phút`)
     if (!validPin(b.pin) || pins.get(u.id!) !== b.pin) {
       st.fails += 1
-      if (st.fails >= settings.thresholds.pin_max_attempts) {
+      if (st.fails >= settings.pin_max_attempts!) {
         st.fails = 0
-        st.lockedUntil = now + settings.thresholds.pin_lock_minutes * 60000
+        st.lockedUntil = now + settings.pin_lock_minutes! * 60000
         attempts.set(u.id!, st)
-        return locked(`Sai quá ${settings.thresholds.pin_max_attempts} lần, khóa ${settings.thresholds.pin_lock_minutes} phút`)
+        return locked(`Sai quá ${settings.pin_max_attempts!} lần, khóa ${settings.pin_lock_minutes!} phút`)
       }
       attempts.set(u.id!, st)
-      return problem(401, 'UNAUTHORIZED', `PIN không đúng (còn ${settings.thresholds.pin_max_attempts - st.fails} lần)`)
+      return problem(401, 'UNAUTHORIZED', `PIN không đúng (còn ${settings.pin_max_attempts! - st.fails} lần)`)
     }
     attempts.delete(u.id!)
     store.set(SESSION_KEY, String(u.id))
@@ -183,35 +312,59 @@ export const settingsHandlers = [
     return HttpResponse.json({ id: Date.now(), status: 'QUEUED', kind: 'RECEIPT' }, { status: 202 })
   }),
 
-  // ---------- Migrate KiotViet (mock tiến trình + đối soát) ----------
-  http.post(`${API}/migrate/kiotviet/preview`, async ({ request }) => {
+  // ---------- Migrate KiotViet (spec 0.6.1: uploads → runs validate|dry_run|import → đối soát) ----------
+  http.post(`${API}/migrate/kiotviet/uploads`, async ({ request }) => {
     const a = requireAuth(request, ['OWNER'])
     if (a.error) return a.error
-    const b = (await request.json()) as { filename?: string; size?: number }
-    if (!/\.(xlsx|xls|csv)$/i.test(b.filename ?? '')) return problem(422, 'VALIDATION_ERROR', 'Chỉ nhận .xlsx, .xls hoặc .csv', { errors: [{ field: 'file', message: 'Sai định dạng' }] })
-    return HttpResponse.json({
-      filename: b.filename,
-      rows: { products: 128, customers: 342, suppliers: 3, batches: 141 },
-      errors: [
-        { sheet: 'SanPham', row: 14, field: 'barcode', message: 'Mã vạch trùng với dòng 9' },
-        { sheet: 'SanPham', row: 57, field: 'han_su_dung', message: 'Sản phẩm theo dõi HSD nhưng thiếu ngày' },
-        { sheet: 'KhachHang', row: 201, field: 'dien_thoai', message: 'Số điện thoại không hợp lệ' },
-      ],
-    })
+    const fd = await request.formData()
+    const kind = String(fd.get('kind') ?? '')
+    const file = fd.get('file')
+    if (!MIGRATE_KINDS.includes(kind) || !(file instanceof File)) return problem(422, 'VALIDATION_ERROR', 'Thiếu loại tệp hoặc tệp', { errors: [{ field: 'file', message: 'Bắt buộc' }] })
+    if (!/\.(xlsx|xls|csv)$/i.test(file.name)) return problem(422, 'VALIDATION_ERROR', 'Chỉ nhận .xlsx, .xls hoặc .csv', { errors: [{ field: 'file', message: 'Sai định dạng' }] })
+    uploaded.add(kind)
+    return HttpResponse.json({ kind, filename: file.name, rows: ROWS[kind], warnings: kind === 'products' ? ['Thiếu cột "Mã vạch" ở 2 dòng'] : [] }, { status: 201 })
   }),
-  http.post(`${API}/migrate/kiotviet/run`, async ({ request }) => {
+  http.get(`${API}/migrate/kiotviet/runs`, ({ request }) => {
     const a = requireAuth(request, ['OWNER'])
     if (a.error) return a.error
-    const b = (await request.json()) as { dry_run?: boolean }
-    return HttpResponse.json({
-      dry_run: !!b.dry_run,
-      steps: ['Sản phẩm & đơn vị', 'Khách hàng', 'Nhà cung cấp', 'Lô & tồn kho', 'Công nợ & điểm'],
-      reconcile: [
-        { metric: 'Tổng điểm khách hàng', source: 48_250, imported: 48_250 },
-        { metric: 'Công nợ NCC (VND)', source: 15_700_000, imported: 15_700_000 },
-        { metric: 'Công nợ khách (VND)', source: 1_550_000, imported: 1_550_000 },
-        { metric: 'Tồn kho (đơn vị gốc)', source: 1_284, imported: 1_282 },
-      ],
-    })
+    return HttpResponse.json([...runs].reverse())
+  }),
+  http.post(`${API}/migrate/kiotviet/runs`, async ({ request }) => {
+    const a = requireAuth(request, ['OWNER'])
+    if (a.error) return a.error
+    if (!request.headers.get('Idempotency-Key')) return problem(422, 'VALIDATION_ERROR', 'Thiếu Idempotency-Key')
+    const { step } = (await request.json()) as { step?: Run['step'] }
+    if (step !== 'validate' && step !== 'dry_run' && step !== 'import') return problem(422, 'VALIDATION_ERROR', 'step không hợp lệ')
+    if (uploaded.size === 0) return problem(409, 'CONFLICT', 'Chưa tải tệp nào')
+    const lastDry = [...runs].reverse().find((r) => r.step === 'dry_run')
+    if (step === 'import' && !(lastDry && lastDry.status === 'SUCCEEDED' && (lastDry.reconciliation ?? []).every((c) => c.ok)))
+      return problem(409, 'CONFLICT', 'Lần chạy thử gần nhất chưa đối soát đạt')
+    if (step === 'import' && runs.some((r) => r.step === 'import' && r.status === 'SUCCEEDED')) return problem(409, 'CONFLICT', 'Đã nhập dữ liệu một lần')
+    const run: Run = { id: ++runSeq, step, status: 'QUEUED', started_at: new Date().toISOString(), finished_at: null, error_count: step === 'validate' ? 3 : 0, reconciliation: [] }
+    runs.push(run)
+    runPoll.set(run.id!, 0)
+    return HttpResponse.json(run, { status: 202 })
+  }),
+  http.get(`${API}/migrate/kiotviet/runs/:id`, ({ request, params }) => {
+    const a = requireAuth(request, ['OWNER'])
+    if (a.error) return a.error
+    const run = runs.find((r) => String(r.id) === params.id)
+    if (!run) return problem(404, 'NOT_FOUND', 'Không tìm thấy lần chạy')
+    // QUEUED -> RUNNING -> SUCCEEDED qua mỗi lần poll (mô phỏng tiến trình nền).
+    const n = (runPoll.get(run.id!) ?? 0) + 1
+    runPoll.set(run.id!, n)
+    if (run.status !== 'SUCCEEDED') {
+      run.status = n < 2 ? 'RUNNING' : 'SUCCEEDED'
+      if (run.status === 'SUCCEEDED') {
+        run.finished_at = new Date().toISOString()
+        run.reconciliation = run.step === 'validate' ? [] : RECON.map((c) => ({ ...c }))
+      }
+    }
+    return HttpResponse.json(run)
+  }),
+  http.get(`${API}/migrate/kiotviet/runs/:id/errors.csv`, ({ request }) => {
+    const a = requireAuth(request, ['OWNER'])
+    if (a.error) return a.error
+    return new HttpResponse('sheet,row,field,message\nSanPham,14,barcode,Mã vạch trùng với dòng 9\nSanPham,57,han_su_dung,Thiếu ngày hết hạn\nKhachHang,201,dien_thoai,Số điện thoại không hợp lệ\n', { headers: { 'Content-Type': 'text/csv' } })
   }),
 ]

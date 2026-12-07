@@ -11,6 +11,7 @@ import { customersAdminHandlers } from './customers-admin'
 import { posHandlers } from './pos'
 import { stocktakeHandlers } from './stocktake'
 import { storeHandlers } from './store'
+import { labelIdsForProduct, labelsHandlers } from './labels'
 import { MOCK_PASSWORD, batches, customers, daysLeft, fold, products, users } from './data'
 import { API, SESSION_KEY, hideCost, page, problem, requireAuth, store, tokenFor } from './util'
 
@@ -38,9 +39,18 @@ const coreHandlers = [
     return new HttpResponse(null, { status: 204 })
   }),
   http.post(`${API}/auth/verify-pin`, async ({ request }) => {
-    const body = (await request.json()) as { pin?: string }
+    const body = (await request.json()) as { pin?: string; action?: S['ApprovalAction']; reason?: string }
+    if (!body.action) return problem(422, 'VALIDATION_ERROR', 'Thiếu action', { errors: [{ field: 'action', message: 'Bắt buộc' }] })
+    if ((body.action === 'BELOW_COST' || body.action === 'RETURN_OVER_WINDOW') && !body.reason?.trim())
+      return problem(422, 'VALIDATION_ERROR', 'Cần nhập lý do', { errors: [{ field: 'reason', message: 'Bắt buộc' }] })
     if (body.pin !== '1234') return problem(401, 'UNAUTHORIZED', 'PIN không đúng')
-    return HttpResponse.json({ approval_token: `appr.${Date.now()}` })
+    const owner = users.find((u) => u.role === 'OWNER')
+    return HttpResponse.json({
+      approval_token: `appr.${body.action}.${Date.now()}`,
+      action: body.action,
+      expires_at: new Date(Date.now() + 120_000).toISOString(),
+      approver: { id: owner?.id, full_name: owner?.full_name },
+    })
   }),
 
   // ---------- catalog ----------
@@ -52,11 +62,13 @@ const coreHandlers = [
     const brand = url.searchParams.get('brand_id')
     const cat = url.searchParams.get('category_id')
     const active = url.searchParams.get('is_active')
+    const labelId = url.searchParams.get('label_id') // ngoài spec 0.6.1 (xem Spec issue TASK-S-02)
     let rows = products
     if (q) rows = rows.filter((p) => q.split(/\s+/).every((t) => fold(`${p.name} ${p.sku}`).includes(t)))
     if (brand) rows = rows.filter((p) => String(p.brand?.id) === brand)
     if (cat) rows = rows.filter((p) => String(p.category?.id) === cat)
     if (active) rows = rows.filter((p) => String(p.is_active) === active)
+    if (labelId) rows = rows.filter((p) => labelIdsForProduct(p).includes(Number(labelId)))
     return HttpResponse.json(page(rows, url))
   }),
   http.get(`${API}/products/:id`, ({ request, params }) => {
@@ -144,6 +156,7 @@ const extraHandlers: HttpHandler[] = [
   ...suppliersHandlers,
   ...reportsHandlers,
   ...marketingHandlers,
+  ...labelsHandlers,
   ...settingsHandlers,
   ...ordersHandlers,
   ...customersAdminHandlers,

@@ -8,13 +8,14 @@ import { can } from '../../auth/roles'
 import { Badge, Card, CardHeader, ErrorState, PageHeader, Spinner } from '../../components/Card'
 import { Button } from '../../components/Button'
 import { FormGrid, SelectField, TextField } from '../../components/Field'
+import { LabelPicker } from '../labels/LabelPicker'
 import { BatchesSection, ImagesSection } from './ProductExtras'
 import { UnitsEditor } from './UnitsEditor'
 import { IMAGE_SIZES, resizeToWebp } from './image'
 import { draftToInput, productToDraft } from './mapping'
 import { useCatalogRefs } from './useCatalogRefs'
 import {
-  AGE_OPTIONS, TAG_OPTIONS, emptyProduct, normalizeFieldErrors, validateProduct, type FieldErrors, type ProductDraft,
+  AGE_OPTIONS, emptyProduct, normalizeFieldErrors, validateProduct, type FieldErrors, type ProductDraft,
 } from './units'
 
 type Product = Schemas['Product']
@@ -186,14 +187,6 @@ function ProductForm({ product, notice }: { product?: Product; notice?: string }
                 ))}
               </div>
             </fieldset>
-            <fieldset className="m-0 mt-3 min-w-0 border-0 p-0">
-              <legend className="mb-1 text-sm font-medium text-ink-2">Nhãn nổi bật trên web</legend>
-              <div className="flex flex-wrap gap-x-5">
-                {TAG_OPTIONS.map((o) => (
-                  <Check key={o.value} label={o.label} checked={draft.tags.includes(o.value)} onChange={(v) => set('tags', toggle(draft.tags, o.value, v))} />
-                ))}
-              </div>
-            </fieldset>
           </Card>
 
           <UnitsEditor units={draft.units} baseUnitName={draft.baseUnitName} errors={errors} onChange={(u) => set('units', u)} />
@@ -209,6 +202,7 @@ function ProductForm({ product, notice }: { product?: Product; notice?: string }
           </div>
         </fieldset>
       </form>
+      <div className="mt-4 md:mt-5"><LabelPicker product={product} /></div>
     </>
   )
 }

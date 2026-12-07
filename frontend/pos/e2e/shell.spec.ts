@@ -97,7 +97,7 @@ test.describe('F-13a khung responsive', () => {
     test.skip(viewportOf(info) === 'desktop', 'desktop dùng sidebar')
     await login(page, 'owner')
     const menu = await openMenu(page, viewportOf(info))
-    await menu.getByRole('link', { name: 'Sản phẩm' }).click()
+    await menu.getByRole('link', { name: 'Sản phẩm', exact: true }).click()
     await expect(page).toHaveURL(/\/products$/)
     await expect(page.getByRole('dialog', { name: 'Sỹ Mai Shop' })).toBeHidden()
   })

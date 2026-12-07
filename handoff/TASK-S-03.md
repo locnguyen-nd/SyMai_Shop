@@ -22,6 +22,19 @@ frontend/storefront/src/components/{ProductCard,CatalogView,PromoItems,Countdown
 Unit: hàm pct/savings/làm tròn, giới hạn 3 icon. E2E: AC1–AC6 trên mock mode. Kiểm tra CLS (width/height ảnh) và không tăng bundle >5KB gzip.
 
 ## Code notes (code ghi)
+Làm xong phần code, chưa chạy e2e 3 viewport/Lighthouse/screenshot (chủ lô chạy cuối). Phiếu giữ nguyên `PLANNED` cho tới khi e2e pass.
+- `src/components/ProductCard.tsx`: card A (tem -% khi pct ≥ 5, giá đỏ + giá gạch + chip "Tiết kiệm xK", đơn vị `/ Thùng` khi ≠ đơn vị đầu, dải FLASH + thanh "Đã bán x/y", hết hàng xám + overlay + nút khóa). Nút giỏ: "Thêm vào giỏ" → bộ đếm − n + trong 3s (đọc số từ giỏ) + toast. `onAdd` vẫn ghi đè được. `data-testid="product-link"` nằm ở link tên/giá; link ảnh `tabIndex=-1 aria-hidden` để tab-order là tên → nút giỏ.
+- `src/lib/card.ts` (+ `card.test.ts`, 4 test): `salePct`, `savingsLabel`, `splitLabels` (3 icon + rest), `clockOffset/flashRemainingMs/flashLive/formatClock`.
+- `src/components/LabelIcon.tsx`: bộ icon tạm của storefront (calendar-check, gift, package, zap, star, heart, truck, shield, tag; khóa lạ → tag), icon `role=img` + `aria-label`=tên nhãn + `title`=mô tả. "+N" là nút ≥44px mở danh sách nhãn thừa.
+- Flash: đồng hồ tính theo `server_now`; nếu lệch > 10 phút (payload SSG cũ) thì dùng giờ máy khách. Hết giờ/hết suất → card tự về thường (state cập nhật mỗi giây). Hạn chế: số "Đã bán" chỉ cập nhật khi tải lại dữ liệu (chờ overlay runtime của S-01).
+- Toast: `lib/toast.ts` + `components/Toaster.tsx` (gắn trong `layouts/Base.astro`, `role=status`, chỉ render khi có toast). CatalogView và PromoItems bỏ banner cũ, dùng toast.
+- Trang chủ: thẻ flash dùng `ProductCard` (lọc SP có `flash` từ `fetchCatalog`) → bấm được + có nút mua (U1). Các ProductCard trong .astro dùng `client:visible`.
+- Nút nổi: `FloatingChat.astro` → `ChatFab.tsx` 1 nút "Chat" (mở Zalo/Messenger), đặt trên thanh nav đáy. e2e `storefront.spec.ts` đã sửa: bấm "Chat với shop" trước khi kiểm 2 link.
+- Mock (`packages/api/src/mock/store-data.ts`, `store-content.ts`): `labels[]` (far_expiry/gift/case_saving/flash theo tags + flash) và `flash {ends_at,sold_qty,qty_limit,server_now}` cho Aptamil, Meiji 180ml; hạn flash dùng chung `FLASH_ENDS_AT`.
+- `lib/types.ts`, `lib/data.ts`: `Product.labels`, `Product.flash` + normalize. `package.json` storefront: `test` → `vitest run src` (trước đó vitest nhặt cả file Playwright e2e).
+- Không đổi: trang chi tiết SP vẫn dùng `far_expiry_label`/`tags` (e2e hiện kiểm "Date xa T12/2027", "Giá thùng tiết kiệm"); chuyển sang labels khi S-01/S-02.
+- Spec issue (chuyển plan): `docs/04-api/openapi.yaml` v0.6.1 schema `StoreProduct` KHÔNG có `labels`/`flash` (chỉ `Product` admin có), dù mục 7.3 và 6.4 yêu cầu. Mock đang mở rộng kiểu cục bộ (`StoreProductX`); nên thêm vào `StoreProduct` và `Promotion` payload.
+- Chưa làm: chụp screenshot so mockup, Lighthouse, kiểm bundle ≤ +5KB gzip, e2e AC1–AC6 mới (chỉ giữ e2e cũ).
 ## Test report (test ghi)
 ## Review (review ghi)
 ## Changelog trạng thái

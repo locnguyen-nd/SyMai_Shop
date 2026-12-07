@@ -1,8 +1,21 @@
-﻿# Trạng thái frontend (cập nhật 07/12/2026)
+﻿# Trạng thái frontend (cập nhật 07/12/2026, cuối lô 2)
 
 Quy ước: tối đa 2 agent Sonnet 5.5; mock MSW bám `docs/04-api/openapi.yaml` (0.5.2); vai trò OWNER/STAFF; e2e 3 viewport chạy 1 lần cuối lô; commit chỉ `frontend\`; không sửa `backend/`, `docs/`, `deploy/`. Thread mới đọc file này rồi làm tiếp. Chạy/kiểm: `frontend\README.md`; trang: `frontend\PAGES.md`.
 
-## Đã xong (đã commit)
+## Lô 2 (07/12) — đã xong, chưa test thiết bị thật
+- Types sinh lại từ openapi 0.6.1; mock bám spec cho settings (phẳng + PATCH), users (mảng), migrate/*, stock-value, flash-sales, PUT/DELETE marketing; `admin/http.ts` dùng client có kiểu; gỡ cast ở PaymentModal/PinDialog.
+- Nối API thật (fallback "—" khi 404 qua `lib/apiState.ts`): Sản phẩm, Nhập hàng, Khách, Tổng quan, Đơn hàng, báo cáo, NCC. Chưa chạy lại với backend :8081 sau lô backend 2 (orders, reports/sales, suppliers, settings, users) — việc đầu tiên lô sau.
+- TASK-S-02 (admin Nhãn: CRUD, kéo-thả/↑↓, chọn icon+màu+xem trước, gán hàng loạt, lọc) trên mock; package dùng chung `frontend/packages/ui` (`@symai/ui`: LabelIcon, màu, splitCardLabels). TASK-S-03 (card A, flash, toast, nút Chat gom) trên mock storefront. Code notes đã ghi trong 2 phiếu (vẫn PLANNED — chuyển IN_TEST khi chủ duyệt).
+- Kết quả cuối lô: `pnpm -r build` sạch; lint 0 lỗi (12 warning react-refresh; `astro check` chạy được, 0 lỗi); vitest: pos 141, storefront 12, ui 3 pass; e2e storefront 62 pass; e2e pos 3 viewport chạy lại các spec fail: 121 pass, 3 skipped, chỉ 1 test "mej 0" flaky khi máy tải (pass khi chạy riêng).
+
+## Việc còn lại / spec issue (chuyển plan)
+- `StoreProduct` trong openapi 0.6.1 thiếu `labels[]`/`flash` (mock đang mở rộng kiểu cục bộ `StoreProductX`); `PATCH /admin/labels/{id}` buộc gửi đủ trường; `GET /products` admin chưa có `labels[]`/`label_id` nên lọc nhãn phía client (≤200 SP).
+- Storefront có `LabelIcon.tsx` riêng (9 icon) trùng `@symai/ui` (25 icon) → gộp dùng package chung. Trang chi tiết SP storefront vẫn dùng `far_expiry_label`/`tags`.
+- Chưa: axe, Lighthouse a11y, screenshot so mockup A, đo bundle ≤5KB; số "Đã bán" flash chưa cập nhật runtime (chờ S-01); kéo-thả nhãn không chạy cảm ứng (có ↑↓).
+- Tab Điểm thưởng chỉ còn 3 tham số, bỏ thông tin cuối hóa đơn/MST vì spec 0.6.1 không có.
+- Vẫn còn: F-14b BLE/RawBT, storefront nối API thật (PUBLIC_API_URL, Turnstile, R2), thử điện thoại thật.
+
+## Đã xong (đã commit, lô 1)
 - Toàn bộ trang POS/Admin trên mock: khung + đăng nhập + PIN (F-15), Tổng quan, Sản phẩm, Nhập hàng, POS (quét camera liên tục, thanh toán, in K80/K58), Kiểm kho + quét liên tục, Đơn hàng kanban, Khách/công nợ/điểm, CK chưa gán, Đổi trả, NCC, Báo cáo + lãi theo lô, Marketing CMS, Cài đặt (O-17, máy in F-14a, flags), Migrate. Storefront Astro 29 trang trên mock.
 - POS nối backend thật: `e2e/real-api.spec.ts` 6/6 pass (tiền mặt Lon/Thùng, VietQR, ghi nợ, tìm "mej", mã lạ); FEFO đúng lô hạn gần trước; xử lý APPROVAL_REQUIRED (PIN từng action, gồm BELOW_COST), INSUFFICIENT_STOCK, PRICE_CHANGED. Types đã sinh lại từ openapi 0.5.2.
 - Sản phẩm, Nhập hàng, Khách tải được với API thật.
@@ -40,3 +53,13 @@ Quy ước: tối đa 2 agent Sonnet 5.5; mock MSW bám `docs/04-api/openapi.yam
   2. `PUT/GET /settings/{key}` nhận `{value: <JSON bất kỳ>}` (chuỗi, số, boolean, object) kiểm kiểu theo khóa; khóa ngân hàng dạng dotted: `bank.bin`, `bank.account_no`, `bank.account_name`; khóa lạ → 404, sai kiểu → 422.
   3. `/auth/verify-pin` action thêm `BELOW_COST`, `RETURN_OVER_WINDOW` (kèm `reason` bắt buộc cho hai action này); trả `expires_at`, `approver`; token gắn đúng action; checkout nhận `approval_tokens[]` (mảng, `approval_token` đơn deprecated). Bảng `approval_tokens` cần migration mới thêm: action BELOW_COST/RETURN_OVER_WINDOW, cột `requested_by`, `reason` (0130 hiện chưa có).
   4. PRICE_CHANGED / INSUFFICIENT_STOCK / OUT_OF_STOCK / APPROVAL_REQUIRED(BELOW_COST): `meta.lines[]` = ProblemLine của MỌI dòng lỗi {line_index, unit_id, reason, requested_qty, available_qty, client_price, server_price, below_cost}; không bao giờ trả giá vốn; `meta.shortages` bỏ (deprecated 1 phiên bản).
+
+- 2026-12-07 (plan) spec 0.6.3: (1) Không thu phí ship (BR-25): shipping_fee luôn 0, bỏ FREESHIP/free_shipping/shipping_fee trong transition, storefront hiện "Miễn phí giao hàng" (backend: B-09 AC7 migration 0183 CHECK shipping_fee=0). (2) Thông tin shop thật seed vào settings (shop_name/owner/address/phone/facebook_name; backend B-29 AC7 migration 0184); hóa đơn/footer đọc từ settings, không hard-code; thêm Settings.shop_owner_name/shop_facebook_name/shop_facebook_url. (3) OCR: đồng ý gửi ảnh ra AI ngoài, model rẻ/miễn phí, provider đổi được (ocr_provider gemini|anthropic|openai_compat, ocr_model, ocr_base_url); mặc định PoC gemini-2.5-flash-lite bậc miễn phí; phiếu handoff/TASK-B-23.md, tài liệu docs/06-integrations/ocr.md; flag ocr_receipt mặc định tắt.
+
+- 2026-12-07 (plan) spec 0.6.4: Settings thêm shop_hours, shop_zalo_url, shop_messenger_url (string; rỗng = không hiển thị), có trong /settings/public; seed rỗng trong schema.sql, backend thêm vào migration seed 0184 (TASK-B-29 AC7, ON CONFLICT DO NOTHING). Chủ shop điền giá trị thật trong Cài đặt.
+
+- 2026-12-07 (plan) spec 0.6.5: StoreProduct thêm labels[], flash, nearest_expiry_month, sku, gtin, updated_at (far_expiry_label deprecated); thêm GET /store/availability?slugs= (≤50, CDN 60s), POST /store/events (JSON hoặc text/plain, ≤20 sự kiện, không PII), GET /reports/store-funnel; schema.sql mục 20 store_events. Backend: handoff/TASK-B-30.md (xếp ngay sau B-09).
+
+- 07/12 (plan) openapi 0.6.7: thêm mã lỗi RETURN_QTY_EXCEEDED/ORDER_NOT_RETURNABLE/NO_OPEN_SHIFT, GET /print/agents, OrderReturn.items[].order_discount_share. Chạy lại pnpm gen:api.
+
+- 07/12 (plan) schema/openapi 0.6.6: thêm seed settings.shop_facebook_url (link Facebook shop) và nhắc trong TASK-B-29 AC7.

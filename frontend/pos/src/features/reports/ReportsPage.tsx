@@ -5,6 +5,8 @@ import { Button } from '../../components/Button'
 import { DataTable, type Column } from '../../components/DataTable'
 import { SelectField, TextField } from '../../components/Field'
 import { formatDate, formatVND } from '../../lib/format'
+import { unwrap } from '@symai/api'
+import { api } from '../../lib/api'
 import { call } from '../admin/http'
 import { downloadText, toCsv, toExcelHtml } from '../admin/csv'
 import { Tabs } from '../admin/ui'
@@ -170,13 +172,20 @@ function TopTab({ from, to }: { from: string; to: string }) {
   )
 }
 
+type StockGroup = 'category' | 'brand' | 'supplier' | 'expiry_bucket'
+const STOCK_GROUP: Record<StockGroup, string> = { category: 'Ngành hàng', brand: 'Thương hiệu', supplier: 'Nhà cung cấp', expiry_bucket: 'Nhóm hạn dùng' }
+
 function StockTab() {
-  const q = useQuery({ queryKey: ['reports', 'stock-value'], queryFn: () => call<{ total: number; rows: { category: string; qty: number; value: number }[] }>('GET', '/reports/stock-value') })
-  const rows = q.data?.rows ?? []
+  const [groupBy, setGroupBy] = useState<StockGroup>('category')
+  const q = useQuery({ queryKey: ['reports', 'stock-value', groupBy], queryFn: () => unwrap(api.GET('/reports/stock-value', { params: { query: { group_by: groupBy } } })) })
+  const rows = (q.data?.rows ?? []).map((r) => ({ label: r.label ?? r.key ?? '—', qty: r.qty_base ?? 0, value: r.value ?? 0 }))
   return (
     <Card>
-      <CardHeader title={`Giá trị tồn theo giá vốn lô${q.data ? ` · ${formatVND(q.data.total, true)}` : ''}`} actions={rows.length > 0 && <ExportButtons name="gia-tri-ton" headers={['Nhóm', 'Số lượng (gốc)', 'Giá trị']} rows={rows.map((r) => [r.category, r.qty, r.value])} />} />
-      {q.isLoading ? <p className="text-muted">Đang tải…</p> : <HBars rows={rows.map((r) => ({ label: `${r.category} (${formatVND(r.qty)} sp)`, value: r.value, text: formatVND(r.value, true) }))} />}
+      <CardHeader title={`Giá trị tồn theo giá vốn lô${q.data ? ` · ${formatVND(q.data.total_value ?? 0, true)}` : ''}`} actions={rows.length > 0 && <ExportButtons name="gia-tri-ton" headers={['Nhóm', 'Số lượng (gốc)', 'Giá trị']} rows={rows.map((r) => [r.label, r.qty, r.value])} />} />
+      <div className="mb-3 max-w-xs"><SelectField label="Nhóm theo" value={groupBy} onChange={(e) => setGroupBy(e.target.value as StockGroup)}>
+        {(Object.keys(STOCK_GROUP) as StockGroup[]).map((g) => <option key={g} value={g}>{STOCK_GROUP[g]}</option>)}
+      </SelectField></div>
+      {q.isLoading ? <p className="text-muted">Đang tải…</p> : <HBars rows={rows.map((r) => ({ label: `${r.label} (${formatVND(r.qty)} sp)`, value: r.value, text: formatVND(r.value, true) }))} />}
       <p className="mt-3 text-sm text-muted">Không tính lô bị chặn (hết hạn / hỏng).</p>
     </Card>
   )

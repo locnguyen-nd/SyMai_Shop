@@ -1,0 +1,246 @@
+
+Running 111 tests using 2 workers
+
+  ok   1 [phone] › e2e\admin-b.spec.ts:36:3 › Admin lô B › F-06 báo cáo: lãi gộp theo lô có cảnh báo biên âm, đổi nhóm, xuất CSV (40.0s)
+  ok   2 [phone] › e2e\admin-b.spec.ts:15:3 › Admin lô B › F-12 NCC: danh sách nợ → trả nợ → trả hàng theo lô (40.9s)
+  ok   3 [phone] › e2e\admin-b.spec.ts:53:3 › Admin lô B › F-08/F-10 marketing: voucher, flash sale, bài viết có xem trước an toàn (18.5s)
+  ok   4 [phone] › e2e\admin-b.spec.ts:86:3 › Admin lô B › F-06 cài đặt: ngưỡng, PIN, máy in; migrate KiotViet (27.4s)
+  ok   5 [phone] › e2e\admin-b.spec.ts:125:3 › Admin lô B › F-15: tin cậy thiết bị → chọn tên + PIN → màn chính STAFF 4 nút + màn mặc định (40.1s)
+  ok   6 [phone] › e2e\admin-b.spec.ts:154:3 › Admin lô B › PIN: sai 5 lần → khóa; đăng nhập tên + mật khẩu vẫn dùng được (34.5s)
+  x    7 [phone] › e2e\labels.spec.ts:6:3 › Nhãn sản phẩm (S-02) › AC1/AC2/AC3: OWNER xem 3 nhãn hệ thống, đổi thứ tự, thêm nhãn có xem trước, xóa có cảnh báo (1.0m)
+  x    8 [phone] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" (1.0m)
+  ok   9 [phone] › e2e\labels.spec.ts:61:3 › Nhãn sản phẩm (S-02) › AC4: STAFF chỉ đọc (21.7s)
+  ok  10 [phone] › e2e\labels.spec.ts:71:3 › Nhãn sản phẩm (S-02) › AC5: form sản phẩm chọn nhãn bằng chip; nhãn tự động khóa (17.7s)
+  ok  11 [phone] › e2e\labels.spec.ts:83:3 › Nhãn sản phẩm (S-02) › AC6: gán hàng loạt và lọc theo nhãn (16.9s)
+  ok  12 [phone] › e2e\products.spec.ts:46:3 › F-02 sản phẩm & nhập hàng › tạo SP có Thùng=6 Lon, nhập 2 Thùng → tồn +12 Lon đúng lô; validate thiếu HSD (18.3s)
+  ok  13 [phone] › e2e\products.spec.ts:92:3 › F-02 sản phẩm & nhập hàng › form SP: validate client (thiếu SKU, Thùng factor 1) và mã vạch trùng → lỗi gắn đúng field (409) (15.7s)
+  ok  15 [phone] › e2e\products.spec.ts:137:3 › F-02 sản phẩm & nhập hàng › chọn ảnh → resize WebP + presign + PUT (mock) khi lưu (11.6s)
+  ok  14 [phone] › e2e\products.spec.ts:119:3 › F-02 sản phẩm & nhập hàng › danh sách SP: lọc hãng/còn-hết; thêm SP chỉ OWNER (22.9s)
+  ok  17 [phone] › e2e\products.spec.ts:158:3 › F-02 sản phẩm & nhập hàng › nhân viên xem SP: không thấy giá nhập của lô, không sửa được (10.5s)
+  ok  16 [phone] › e2e\products.spec.ts:150:3 › F-02 sản phẩm & nhập hàng › phân quyền: nhân viên vào Nhập hàng được, không tạo/sửa SP (19.2s)
+  ok  18 [phone] › e2e\products.spec.ts:168:3 › F-02 sản phẩm & nhập hàng › chủ shop xem giá nhập của lô (10.3s)
+  ok  19 [phone] › e2e\products.spec.ts:175:3 › F-02 sản phẩm & nhập hàng › Tổng quan: KPI 2 cột điện thoại / 4 cột desktop; lãi gộp chỉ OWNER (22.4s)
+  ok  20 [phone] › e2e\products.spec.ts:195:3 › F-02 sản phẩm & nhập hàng › M-04: vùng chạm ≥ 44px, chữ ≥ 14px trên form SP và phiếu nhập (23.1s)
+  ok  21 [phone] › e2e\shell.spec.ts:5:3 › F-01 đăng nhập & phân quyền › chưa đăng nhập → chuyển về /login, giữ trang đích (11.6s)
+  ok  22 [phone] › e2e\shell.spec.ts:10:3 › F-01 đăng nhập & phân quyền › sai mật khẩu → báo lỗi, không vào app (10.0s)
+  ok  23 [phone] › e2e\shell.spec.ts:19:3 › F-01 đăng nhập & phân quyền › đăng nhập xong quay lại trang đích (next) (14.2s)
+  ok  25 [phone] › e2e\shell.spec.ts:36:3 › F-01 đăng nhập & phân quyền › nhân viên thấy Nhập hàng + Kiểm kho; không thấy Nhà cung cấp (11.4s)
+  ok  24 [phone] › e2e\shell.spec.ts:25:3 › F-01 đăng nhập & phân quyền › nhân viên vào thẳng POS; không thấy Cài đặt/Báo cáo; vào URL cấm → 403 (23.7s)
+  ok  27 [phone] › e2e\shell.spec.ts:59:3 › F-01 đăng nhập & phân quyền › tải lại trang vẫn giữ phiên (refresh), đăng xuất thì về /login (17.5s)
+  ok  26 [phone] › e2e\shell.spec.ts:44:3 › F-01 đăng nhập & phân quyền › chủ shop thấy Cài đặt + Migrate; nhân viên thì không (22.4s)
+  ok  29 [phone] › e2e\shell.spec.ts:96:3 › F-13a khung responsive › drawer: mở, điều hướng, tự đóng (12.6s)
+  ok  28 [phone] › e2e\shell.spec.ts:72:3 › F-13a khung responsive › điều hướng đúng mẫu theo viewport (14.0s)
+  ok  31 [phone] › e2e\shell.spec.ts:119:3 › F-13a khung responsive › tìm không dấu "mej 0" ra Meiji số 0 (9.6s)
+  ok  30 [phone] › e2e\shell.spec.ts:105:3 › F-13a khung responsive › DataTable: thẻ dưới md, bảng từ md (13.1s)
+  ok  32 [phone] › e2e\shell.spec.ts:126:3 › F-13a khung responsive › Tổng quan: tab cận date lọc đúng nhóm (10.4s)
+  ok  33 [phone] › e2e\shell.spec.ts:136:3 › F-13a khung responsive › M-04: vùng chạm ≥ 44px, chữ ≥ 14px trên điều hướng, nút, ô nhập (15.7s)
+  ok  34 [phone] › e2e\stocktake.spec.ts:34:3 › F-11 kiểm kho › tạo phiên → quét → cộng dồn → hoàn tác → xem lệch → gửi duyệt → OWNER duyệt → tồn đổi (17.5s)
+  ok  35 [phone] › e2e\stocktake.spec.ts:102:3 › F-11 kiểm kho › scan trùng client_scan_id không cộng 2 lần; hai máy đếm song song không mất lượt (19.9s)
+  ok  36 [phone] › e2e\stocktake.spec.ts:133:3 › F-11 kiểm kho › nhân viên gửi duyệt nhưng không thấy nút Duyệt; bảng lệch ẩn giá trị (14.9s)
+  ok  37 [phone] › e2e\stocktake.spec.ts:143:3 › F-11 kiểm kho › phiên đã gửi duyệt khóa đếm; nhân viên không thấy giá trị lệch/nút duyệt (12.1s)
+  ok  38 [tablet] › e2e\admin-b.spec.ts:15:3 › Admin lô B › F-12 NCC: danh sách nợ → trả nợ → trả hàng theo lô (14.9s)
+  ok  39 [tablet] › e2e\admin-b.spec.ts:53:3 › Admin lô B › F-08/F-10 marketing: voucher, flash sale, bài viết có xem trước an toàn (11.6s)
+  ok  41 [tablet] › e2e\admin-b.spec.ts:36:3 › Admin lô B › F-06 báo cáo: lãi gộp theo lô có cảnh báo biên âm, đổi nhóm, xuất CSV (15.5s)
+  ok  40 [tablet] › e2e\admin-b.spec.ts:86:3 › Admin lô B › F-06 cài đặt: ngưỡng, PIN, máy in; migrate KiotViet (25.4s)
+  ok  42 [tablet] › e2e\admin-b.spec.ts:125:3 › Admin lô B › F-15: tin cậy thiết bị → chọn tên + PIN → màn chính STAFF 4 nút + màn mặc định (34.8s)
+  ok  43 [tablet] › e2e\admin-b.spec.ts:154:3 › Admin lô B › PIN: sai 5 lần → khóa; đăng nhập tên + mật khẩu vẫn dùng được (34.1s)
+  x   44 [tablet] › e2e\labels.spec.ts:6:3 › Nhãn sản phẩm (S-02) › AC1/AC2/AC3: OWNER xem 3 nhãn hệ thống, đổi thứ tự, thêm nhãn có xem trước, xóa có cảnh báo (1.0m)
+  x   45 [tablet] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" (1.0m)
+  ok  46 [tablet] › e2e\labels.spec.ts:61:3 › Nhãn sản phẩm (S-02) › AC4: STAFF chỉ đọc (16.8s)
+  ok  47 [tablet] › e2e\labels.spec.ts:71:3 › Nhãn sản phẩm (S-02) › AC5: form sản phẩm chọn nhãn bằng chip; nhãn tự động khóa (17.9s)
+  ok  48 [tablet] › e2e\labels.spec.ts:83:3 › Nhãn sản phẩm (S-02) › AC6: gán hàng loạt và lọc theo nhãn (11.7s)
+  ok  49 [tablet] › e2e\products.spec.ts:46:3 › F-02 sản phẩm & nhập hàng › tạo SP có Thùng=6 Lon, nhập 2 Thùng → tồn +12 Lon đúng lô; validate thiếu HSD (16.5s)
+  ok  50 [tablet] › e2e\products.spec.ts:92:3 › F-02 sản phẩm & nhập hàng › form SP: validate client (thiếu SKU, Thùng factor 1) và mã vạch trùng → lỗi gắn đúng field (409) (12.6s)
+  ok  52 [tablet] › e2e\products.spec.ts:137:3 › F-02 sản phẩm & nhập hàng › chọn ảnh → resize WebP + presign + PUT (mock) khi lưu (13.8s)
+  ok  51 [tablet] › e2e\products.spec.ts:119:3 › F-02 sản phẩm & nhập hàng › danh sách SP: lọc hãng/còn-hết; thêm SP chỉ OWNER (21.1s)
+  ok  54 [tablet] › e2e\products.spec.ts:158:3 › F-02 sản phẩm & nhập hàng › nhân viên xem SP: không thấy giá nhập của lô, không sửa được (11.4s)
+  ok  53 [tablet] › e2e\products.spec.ts:150:3 › F-02 sản phẩm & nhập hàng › phân quyền: nhân viên vào Nhập hàng được, không tạo/sửa SP (16.7s)
+  ok  55 [tablet] › e2e\products.spec.ts:168:3 › F-02 sản phẩm & nhập hàng › chủ shop xem giá nhập của lô (10.4s)
+  ok  56 [tablet] › e2e\products.spec.ts:175:3 › F-02 sản phẩm & nhập hàng › Tổng quan: KPI 2 cột điện thoại / 4 cột desktop; lãi gộp chỉ OWNER (22.4s)
+  ok  58 [tablet] › e2e\shell.spec.ts:5:3 › F-01 đăng nhập & phân quyền › chưa đăng nhập → chuyển về /login, giữ trang đích (7.4s)
+  ok  57 [tablet] › e2e\products.spec.ts:195:3 › F-02 sản phẩm & nhập hàng › M-04: vùng chạm ≥ 44px, chữ ≥ 14px trên form SP và phiếu nhập (23.4s)
+  ok  59 [tablet] › e2e\shell.spec.ts:10:3 › F-01 đăng nhập & phân quyền › sai mật khẩu → báo lỗi, không vào app (8.5s)
+  ok  60 [tablet] › e2e\shell.spec.ts:19:3 › F-01 đăng nhập & phân quyền › đăng nhập xong quay lại trang đích (next) (7.4s)
+  ok  62 [tablet] › e2e\shell.spec.ts:36:3 › F-01 đăng nhập & phân quyền › nhân viên thấy Nhập hàng + Kiểm kho; không thấy Nhà cung cấp (12.0s)
+  ok  61 [tablet] › e2e\shell.spec.ts:25:3 › F-01 đăng nhập & phân quyền › nhân viên vào thẳng POS; không thấy Cài đặt/Báo cáo; vào URL cấm → 403 (22.4s)
+  ok  64 [tablet] › e2e\shell.spec.ts:59:3 › F-01 đăng nhập & phân quyền › tải lại trang vẫn giữ phiên (refresh), đăng xuất thì về /login (16.6s)
+  ok  63 [tablet] › e2e\shell.spec.ts:44:3 › F-01 đăng nhập & phân quyền › chủ shop thấy Cài đặt + Migrate; nhân viên thì không (26.9s)
+  ok  65 [tablet] › e2e\shell.spec.ts:72:3 › F-13a khung responsive › điều hướng đúng mẫu theo viewport (10.8s)
+  ok  66 [tablet] › e2e\shell.spec.ts:96:3 › F-13a khung responsive › drawer: mở, điều hướng, tự đóng (11.3s)
+  ok  67 [tablet] › e2e\shell.spec.ts:105:3 › F-13a khung responsive › DataTable: thẻ dưới md, bảng từ md (9.6s)
+  ok  68 [tablet] › e2e\shell.spec.ts:119:3 › F-13a khung responsive › tìm không dấu "mej 0" ra Meiji số 0 (9.3s)
+  ok  69 [tablet] › e2e\shell.spec.ts:126:3 › F-13a khung responsive › Tổng quan: tab cận date lọc đúng nhóm (11.2s)
+  ok  70 [tablet] › e2e\shell.spec.ts:136:3 › F-13a khung responsive › M-04: vùng chạm ≥ 44px, chữ ≥ 14px trên điều hướng, nút, ô nhập (12.1s)
+  ok  71 [tablet] › e2e\stocktake.spec.ts:34:3 › F-11 kiểm kho › tạo phiên → quét → cộng dồn → hoàn tác → xem lệch → gửi duyệt → OWNER duyệt → tồn đổi (14.5s)
+  ok  72 [tablet] › e2e\stocktake.spec.ts:102:3 › F-11 kiểm kho › scan trùng client_scan_id không cộng 2 lần; hai máy đếm song song không mất lượt (17.4s)
+  ok  73 [tablet] › e2e\stocktake.spec.ts:133:3 › F-11 kiểm kho › nhân viên gửi duyệt nhưng không thấy nút Duyệt; bảng lệch ẩn giá trị (9.2s)
+  ok  74 [tablet] › e2e\stocktake.spec.ts:143:3 › F-11 kiểm kho › phiên đã gửi duyệt khóa đếm; nhân viên không thấy giá trị lệch/nút duyệt (8.8s)
+  ok  75 [desktop] › e2e\admin-b.spec.ts:15:3 › Admin lô B › F-12 NCC: danh sách nợ → trả nợ → trả hàng theo lô (12.9s)
+  ok  76 [desktop] › e2e\admin-b.spec.ts:36:3 › Admin lô B › F-06 báo cáo: lãi gộp theo lô có cảnh báo biên âm, đổi nhóm, xuất CSV (11.6s)
+  ok  77 [desktop] › e2e\admin-b.spec.ts:53:3 › Admin lô B › F-08/F-10 marketing: voucher, flash sale, bài viết có xem trước an toàn (11.3s)
+  ok  78 [desktop] › e2e\admin-b.spec.ts:86:3 › Admin lô B › F-06 cài đặt: ngưỡng, PIN, máy in; migrate KiotViet (17.6s)
+  ok  79 [desktop] › e2e\admin-b.spec.ts:125:3 › Admin lô B › F-15: tin cậy thiết bị → chọn tên + PIN → màn chính STAFF 4 nút + màn mặc định (22.0s)
+  ok  80 [desktop] › e2e\admin-b.spec.ts:154:3 › Admin lô B › PIN: sai 5 lần → khóa; đăng nhập tên + mật khẩu vẫn dùng được (15.1s)
+  x   81 [desktop] › e2e\labels.spec.ts:6:3 › Nhãn sản phẩm (S-02) › AC1/AC2/AC3: OWNER xem 3 nhãn hệ thống, đổi thứ tự, thêm nhãn có xem trước, xóa có cảnh báo (1.0m)
+  x   82 [desktop] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" (1.0m)
+  ok  83 [desktop] › e2e\labels.spec.ts:61:3 › Nhãn sản phẩm (S-02) › AC4: STAFF chỉ đọc (9.7s)
+  ok  84 [desktop] › e2e\labels.spec.ts:83:3 › Nhãn sản phẩm (S-02) › AC6: gán hàng loạt và lọc theo nhãn (10.4s)
+  ok  85 [desktop] › e2e\labels.spec.ts:71:3 › Nhãn sản phẩm (S-02) › AC5: form sản phẩm chọn nhãn bằng chip; nhãn tự động khóa (13.7s)
+  ok  86 [desktop] › e2e\products.spec.ts:46:3 › F-02 sản phẩm & nhập hàng › tạo SP có Thùng=6 Lon, nhập 2 Thùng → tồn +12 Lon đúng lô; validate thiếu HSD (14.1s)
+  ok  87 [desktop] › e2e\products.spec.ts:92:3 › F-02 sản phẩm & nhập hàng › form SP: validate client (thiếu SKU, Thùng factor 1) và mã vạch trùng → lỗi gắn đúng field (409) (13.3s)
+  ok  88 [desktop] › e2e\products.spec.ts:119:3 › F-02 sản phẩm & nhập hàng › danh sách SP: lọc hãng/còn-hết; thêm SP chỉ OWNER (16.1s)
+  ok  89 [desktop] › e2e\products.spec.ts:137:3 › F-02 sản phẩm & nhập hàng › chọn ảnh → resize WebP + presign + PUT (mock) khi lưu (9.4s)
+  ok  91 [desktop] › e2e\products.spec.ts:158:3 › F-02 sản phẩm & nhập hàng › nhân viên xem SP: không thấy giá nhập của lô, không sửa được (7.4s)
+  ok  90 [desktop] › e2e\products.spec.ts:150:3 › F-02 sản phẩm & nhập hàng › phân quyền: nhân viên vào Nhập hàng được, không tạo/sửa SP (11.5s)
+  ok  92 [desktop] › e2e\products.spec.ts:168:3 › F-02 sản phẩm & nhập hàng › chủ shop xem giá nhập của lô (7.8s)
+  -   94 [desktop] › e2e\products.spec.ts:195:3 › F-02 sản phẩm & nhập hàng › M-04: vùng chạm ≥ 44px, chữ ≥ 14px trên form SP và phiếu nhập
+  ok  95 [desktop] › e2e\shell.spec.ts:5:3 › F-01 đăng nhập & phân quyền › chưa đăng nhập → chuyển về /login, giữ trang đích (4.9s)
+  ok  93 [desktop] › e2e\products.spec.ts:175:3 › F-02 sản phẩm & nhập hàng › Tổng quan: KPI 2 cột điện thoại / 4 cột desktop; lãi gộp chỉ OWNER (13.5s)
+  ok  96 [desktop] › e2e\shell.spec.ts:10:3 › F-01 đăng nhập & phân quyền › sai mật khẩu → báo lỗi, không vào app (6.2s)
+  ok  97 [desktop] › e2e\shell.spec.ts:19:3 › F-01 đăng nhập & phân quyền › đăng nhập xong quay lại trang đích (next) (7.0s)
+  ok  98 [desktop] › e2e\shell.spec.ts:25:3 › F-01 đăng nhập & phân quyền › nhân viên vào thẳng POS; không thấy Cài đặt/Báo cáo; vào URL cấm → 403 (10.1s)
+  ok  99 [desktop] › e2e\shell.spec.ts:36:3 › F-01 đăng nhập & phân quyền › nhân viên thấy Nhập hàng + Kiểm kho; không thấy Nhà cung cấp (6.0s)
+  ok 101 [desktop] › e2e\shell.spec.ts:59:3 › F-01 đăng nhập & phân quyền › tải lại trang vẫn giữ phiên (refresh), đăng xuất thì về /login (12.2s)
+  ok 100 [desktop] › e2e\shell.spec.ts:44:3 › F-01 đăng nhập & phân quyền › chủ shop thấy Cài đặt + Migrate; nhân viên thì không (13.1s)
+  -  103 [desktop] › e2e\shell.spec.ts:96:3 › F-13a khung responsive › drawer: mở, điều hướng, tự đóng
+  ok 102 [desktop] › e2e\shell.spec.ts:72:3 › F-13a khung responsive › điều hướng đúng mẫu theo viewport (6.3s)
+  ok 104 [desktop] › e2e\shell.spec.ts:105:3 › F-13a khung responsive › DataTable: thẻ dưới md, bảng từ md (6.8s)
+  ok 105 [desktop] › e2e\shell.spec.ts:119:3 › F-13a khung responsive › tìm không dấu "mej 0" ra Meiji số 0 (7.4s)
+  -  107 [desktop] › e2e\shell.spec.ts:136:3 › F-13a khung responsive › M-04: vùng chạm ≥ 44px, chữ ≥ 14px trên điều hướng, nút, ô nhập
+  ok 106 [desktop] › e2e\shell.spec.ts:126:3 › F-13a khung responsive › Tổng quan: tab cận date lọc đúng nhóm (7.0s)
+  ok 108 [desktop] › e2e\stocktake.spec.ts:34:3 › F-11 kiểm kho › tạo phiên → quét → cộng dồn → hoàn tác → xem lệch → gửi duyệt → OWNER duyệt → tồn đổi (12.3s)
+  ok 109 [desktop] › e2e\stocktake.spec.ts:102:3 › F-11 kiểm kho › scan trùng client_scan_id không cộng 2 lần; hai máy đếm song song không mất lượt (14.3s)
+  ok 110 [desktop] › e2e\stocktake.spec.ts:133:3 › F-11 kiểm kho › nhân viên gửi duyệt nhưng không thấy nút Duyệt; bảng lệch ẩn giá trị (8.6s)
+  ok 111 [desktop] › e2e\stocktake.spec.ts:143:3 › F-11 kiểm kho › phiên đã gửi duyệt khóa đếm; nhân viên không thấy giá trị lệch/nút duyệt (9.0s)
+
+
+  1) [phone] › e2e\labels.spec.ts:6:3 › Nhãn sản phẩm (S-02) › AC1/AC2/AC3: OWNER xem 3 nhãn hệ thống, đổi thứ tự, thêm nhãn có xem trước, xóa có cảnh báo 
+
+    Test timeout of 60000ms exceeded.
+
+    Error: locator.fill: Test timeout of 60000ms exceeded.
+    Call log:
+      - waiting for getByRole('dialog', { name: 'Thêm nhãn' }).getByLabel('Tên nhãn', { exact: true })
+
+
+      20 |     await page.getByRole('button', { name: '+ Thêm nhãn' }).click()
+      21 |     const dlg = page.getByRole('dialog', { name: 'Thêm nhãn' })
+    > 22 |     await dlg.getByLabel('Tên nhãn', { exact: true }).fill('Mới về')
+         |                                                       ^
+      23 |     await dlg.getByRole('radio', { name: 'Mới về', exact: true }).click()
+      24 |     await dlg.getByRole('radio', { name: 'Tím' }).click()
+      25 |     const preview = dlg.getByTestId('label-preview')
+        at D:\SyMaiShop\frontend\pos\e2e\labels.spec.ts:22:55
+
+    Error Context: test-results\labels-Nhãn-sản-phẩm-S-02--357b8-ó-xem-trước-xóa-có-cảnh-báo-phone\error-context.md
+
+  2) [phone] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" 
+
+    Test timeout of 60000ms exceeded.
+
+    Error: locator.fill: Test timeout of 60000ms exceeded.
+    Call log:
+      - waiting for getByRole('dialog', { name: 'Thêm nhãn' }).getByLabel('Tên nhãn', { exact: true })
+
+
+      46 |     await page.getByRole('button', { name: '+ Thêm nhãn' }).click()
+      47 |     const dlg = page.getByRole('dialog', { name: 'Thêm nhãn' })
+    > 48 |     await dlg.getByLabel('Tên nhãn', { exact: true }).fill('Hàng mới')
+         |                                                       ^
+      49 |     await dlg.getByRole('button', { name: 'Lưu' }).click()
+      50 |     await page.goto('/products')
+      51 |     await page.getByLabel('Chọn Sữa Meiji số 0 800g').check()
+        at D:\SyMaiShop\frontend\pos\e2e\labels.spec.ts:48:55
+
+    Error Context: test-results\labels-Nhãn-sản-phẩm-S-02--9f1e9-cảnh-báo-mặc-định-Tắt-nhãn--phone\error-context.md
+
+  3) [tablet] › e2e\labels.spec.ts:6:3 › Nhãn sản phẩm (S-02) › AC1/AC2/AC3: OWNER xem 3 nhãn hệ thống, đổi thứ tự, thêm nhãn có xem trước, xóa có cảnh báo 
+
+    Test timeout of 60000ms exceeded.
+
+    Error: locator.fill: Test timeout of 60000ms exceeded.
+    Call log:
+      - waiting for getByRole('dialog', { name: 'Thêm nhãn' }).getByLabel('Tên nhãn', { exact: true })
+
+
+      20 |     await page.getByRole('button', { name: '+ Thêm nhãn' }).click()
+      21 |     const dlg = page.getByRole('dialog', { name: 'Thêm nhãn' })
+    > 22 |     await dlg.getByRole('textbox', { name: 'Tên nhãn', exact: true }).fill('Mới về')
+         |                                                       ^
+      23 |     await dlg.getByRole('radio', { name: 'Mới về', exact: true }).click()
+      24 |     await dlg.getByRole('radio', { name: 'Tím' }).click()
+      25 |     const preview = dlg.getByTestId('label-preview')
+        at D:\SyMaiShop\frontend\pos\e2e\labels.spec.ts:22:55
+
+    Error Context: test-results\labels-Nhãn-sản-phẩm-S-02--357b8-ó-xem-trước-xóa-có-cảnh-báo-tablet\error-context.md
+
+  4) [tablet] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" 
+
+    Test timeout of 60000ms exceeded.
+
+    Error: locator.fill: Test timeout of 60000ms exceeded.
+    Call log:
+      - waiting for getByRole('dialog', { name: 'Thêm nhãn' }).getByLabel('Tên nhãn', { exact: true })
+
+
+      46 |     await page.getByRole('button', { name: '+ Thêm nhãn' }).click()
+      47 |     const dlg = page.getByRole('dialog', { name: 'Thêm nhãn' })
+    > 48 |     await dlg.getByRole('textbox', { name: 'Tên nhãn', exact: true }).fill('Hàng mới')
+         |                                                       ^
+      49 |     await dlg.getByRole('button', { name: 'Lưu' }).click()
+      50 |     await page.goto('/products')
+      51 |     await page.getByLabel('Chọn Sữa Meiji số 0 800g').check()
+        at D:\SyMaiShop\frontend\pos\e2e\labels.spec.ts:48:55
+
+    Error Context: test-results\labels-Nhãn-sản-phẩm-S-02--9f1e9-cảnh-báo-mặc-định-Tắt-nhãn--tablet\error-context.md
+
+  5) [desktop] › e2e\labels.spec.ts:6:3 › Nhãn sản phẩm (S-02) › AC1/AC2/AC3: OWNER xem 3 nhãn hệ thống, đổi thứ tự, thêm nhãn có xem trước, xóa có cảnh báo 
+
+    Test timeout of 60000ms exceeded.
+
+    Error: locator.fill: Test timeout of 60000ms exceeded.
+    Call log:
+      - waiting for getByRole('dialog', { name: 'Thêm nhãn' }).getByLabel('Tên nhãn', { exact: true })
+
+
+      20 |     await page.getByRole('button', { name: '+ Thêm nhãn' }).click()
+      21 |     const dlg = page.getByRole('dialog', { name: 'Thêm nhãn' })
+    > 22 |     await dlg.getByRole('textbox', { name: 'Tên nhãn', exact: true }).fill('Mới về')
+         |                                                       ^
+      23 |     await dlg.getByRole('radio', { name: 'Mới về', exact: true }).click()
+      24 |     await dlg.getByRole('radio', { name: 'Tím' }).click()
+      25 |     const preview = dlg.getByTestId('label-preview')
+        at D:\SyMaiShop\frontend\pos\e2e\labels.spec.ts:22:55
+
+    Error Context: test-results\labels-Nhãn-sản-phẩm-S-02--357b8-ó-xem-trước-xóa-có-cảnh-báo-desktop\error-context.md
+
+  6) [desktop] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" 
+
+    Test timeout of 60000ms exceeded.
+
+    Error: locator.fill: Test timeout of 60000ms exceeded.
+    Call log:
+      - waiting for getByRole('dialog', { name: 'Thêm nhãn' }).getByLabel('Tên nhãn', { exact: true })
+
+
+      46 |     await page.getByRole('button', { name: '+ Thêm nhãn' }).click()
+      47 |     const dlg = page.getByRole('dialog', { name: 'Thêm nhãn' })
+    > 48 |     await dlg.getByRole('textbox', { name: 'Tên nhãn', exact: true }).fill('Hàng mới')
+         |                                                       ^
+      49 |     await dlg.getByRole('button', { name: 'Lưu' }).click()
+      50 |     await page.goto('/products')
+      51 |     await page.getByLabel('Chọn Sữa Meiji số 0 800g').check()
+        at D:\SyMaiShop\frontend\pos\e2e\labels.spec.ts:48:55
+
+    Error Context: test-results\labels-Nhãn-sản-phẩm-S-02--9f1e9-cảnh-báo-mặc-định-Tắt-nhãn--desktop\error-context.md
+
+  6 failed
+    [phone] › e2e\labels.spec.ts:6:3 › Nhãn sản phẩm (S-02) › AC1/AC2/AC3: OWNER xem 3 nhãn hệ thống, đổi thứ tự, thêm nhãn có xem trước, xóa có cảnh báo 
+    [phone] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" 
+    [tablet] › e2e\labels.spec.ts:6:3 › Nhãn sản phẩm (S-02) › AC1/AC2/AC3: OWNER xem 3 nhãn hệ thống, đổi thứ tự, thêm nhãn có xem trước, xóa có cảnh báo 
+    [tablet] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" 
+    [desktop] › e2e\labels.spec.ts:6:3 › Nhãn sản phẩm (S-02) › AC1/AC2/AC3: OWNER xem 3 nhãn hệ thống, đổi thứ tự, thêm nhãn có xem trước, xóa có cảnh báo 
+    [desktop] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" 
+  3 skipped
+  102 passed (18.1m)
+PWDONE

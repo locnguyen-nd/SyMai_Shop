@@ -5,6 +5,7 @@ import { formatVND } from '../../lib/format'
 import { useAuth } from '../../auth/store'
 import { can } from '../../auth/roles'
 import { ErrorState } from '../../components/Card'
+import { isMissingEndpoint } from '../../lib/apiState'
 
 const vnDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })
 
@@ -34,18 +35,21 @@ export function DashboardKpis() {
     queryFn: () => unwrap(api.GET('/orders', { params: { query: { channel: 'WEB', status: 'NEW', limit: 200 } } })),
   })
   if (!allowed) return null
-  if (sales.error) return <ErrorState error={sales.error} onRetry={() => void sales.refetch()} />
+  // API báo cáo chưa có (404): vẫn hiện khung KPI với "—" thay vì lỗi đỏ.
+  const salesMissing = isMissingEndpoint(sales.error)
+  if (sales.error && !salesMissing) return <ErrorState error={sales.error} onRetry={() => void sales.refetch()} />
 
   const rows = sales.data?.rows ?? []
   const sum = (k: 'revenue' | 'orders' | 'gross_profit') => rows.reduce((s, r) => s + (r[k] ?? 0), 0)
-  const loading = !sales.data
+  const loading = !sales.data && !salesMissing
   const dash = '…'
+  const na = salesMissing ? '—' : undefined
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4" aria-label="Chỉ số hôm nay" role="region">
-      <Kpi label="Doanh thu hôm nay" value={loading ? dash : `${formatVND(sum('revenue'))}đ`} />
-      <Kpi label="Số đơn" value={loading ? dash : String(sum('orders'))} hint={loading ? undefined : rows.map((r) => `${r.key} ${r.orders}`).join(' · ')} />
-      {can(user, 'viewProfit') && <Kpi label="Lãi gộp" value={loading ? dash : `${formatVND(sum('gross_profit'))}đ`} />}
-      <Kpi label="Đơn web chờ" value={web.data ? String(web.data.items?.length ?? 0) : dash} hint="Trạng thái NEW" />
+      <Kpi label="Doanh thu hôm nay" value={na ?? (loading ? dash : `${formatVND(sum('revenue'))}đ`)} hint={salesMissing ? 'Chưa có dữ liệu báo cáo' : undefined} />
+      <Kpi label="Số đơn" value={na ?? (loading ? dash : String(sum('orders')))} hint={loading || salesMissing ? undefined : rows.map((r) => `${r.key} ${r.orders}`).join(' · ')} />
+      {can(user, 'viewProfit') && <Kpi label="Lãi gộp" value={na ?? (loading ? dash : `${formatVND(sum('gross_profit'))}đ`)} />}
+      <Kpi label="Đơn web chờ" value={web.data ? String(web.data.items?.length ?? 0) : isMissingEndpoint(web.error) ? '—' : dash} hint="Trạng thái NEW" />
     </div>
   )
 }

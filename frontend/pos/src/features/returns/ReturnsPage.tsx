@@ -21,14 +21,15 @@ interface Result { refund_total: number; lines: { order_item_id: number; qty: nu
 function PinForm({ onApproved, onCancel }: { onApproved: (t: string) => void; onCancel: () => void }) {
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
+  const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setBusy(true)
     setError('')
     try {
-      // Spec issue: enum action của /auth/verify-pin chưa có RETURN_OVER_WINDOW.
-      const r = await unwrap(api.POST('/auth/verify-pin', { body: { pin, action: 'RETURN_OVER_WINDOW' as never } }))
+      // Spec 0.6.1: RETURN_OVER_WINDOW bắt buộc `reason`.
+      const r = await unwrap(api.POST('/auth/verify-pin', { body: { pin, action: 'RETURN_OVER_WINDOW', reason: reason.trim() } }))
       onApproved(r.approval_token ?? '')
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : 'PIN không đúng')
@@ -42,9 +43,10 @@ function PinForm({ onApproved, onCancel }: { onApproved: (t: string) => void; on
       <h2 className="m-0 text-xl font-bold">Quá hạn đổi trả</h2>
       <p className="m-0 text-ink-2">Đơn đã quá {RETURN_WINDOW_DAYS} ngày. Nhờ chủ shop nhập PIN để duyệt.</p>
       <TextField label="PIN chủ shop" type="password" inputMode="numeric" autoFocus maxLength={8} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} error={error} />
+      <TextField label="Lý do duyệt" required value={reason} onChange={(e) => setReason(e.target.value)} />
       <div className="flex gap-3">
         <Button variant="secondary" size="lg" className="flex-1" onClick={onCancel}>Hủy</Button>
-        <Button type="submit" size="lg" className="flex-[2]" loading={busy} disabled={!pin}>Duyệt</Button>
+        <Button type="submit" size="lg" className="flex-[2]" loading={busy} disabled={!pin || !reason.trim()}>Duyệt</Button>
       </div>
     </form>
   )

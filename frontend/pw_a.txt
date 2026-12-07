@@ -1,0 +1,11 @@
+
+Running 5 tests using 2 workers
+
+  ok 1 [phone] › e2e\admin-a.spec.ts:36:1 › F-05: khách hàng — lọc nợ, thu nợ (AMOUNT_EXCEEDS_DEBT), điểm & hạng (42.2s)
+  ok 2 [phone] › e2e\admin-a.spec.ts:14:1 › F-05: đơn web kanban → chi tiết → chuyển trạng thái (48.6s)
+  ok 3 [phone] › e2e\admin-a.spec.ts:57:1 › F-05: form thêm khách báo PHONE_EXISTS tại ô SĐT (17.5s)
+  ok 4 [phone] › e2e\admin-a.spec.ts:67:1 › F-05b: CK chưa gán — gán vào khách giảm hàng đợi (17.8s)
+  ok 5 [phone] › e2e\admin-a.spec.ts:80:1 › F-03b: đổi trả đơn quá hạn cần PIN chủ shop, hoàn về đúng lô (11.0s)
+
+  5 passed (2.1m)
+PWDONE

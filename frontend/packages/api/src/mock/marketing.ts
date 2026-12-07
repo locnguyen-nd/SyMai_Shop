@@ -2,8 +2,8 @@ import { http, HttpResponse } from 'msw'
 import { API, problem, requireAuth } from './util'
 
 /**
- * F-08/F-10 CMS & marketing (OWNER). Spec chỉ có GET/POST (+PUT pages); mock thêm PUT/DELETE theo khóa
- * để CRUD chạy được → ghi "Spec issue" trong báo cáo.
+ * F-08/F-10 CMS & marketing (OWNER). Spec 0.6.1: PUT/DELETE theo `{id}` số cho banners/promotions/vouchers/posts,
+ * flash-sales (GET/POST + PUT/DELETE {id}); pages theo slug.
  */
 type Row = Record<string, unknown>
 const iso = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString()
@@ -18,11 +18,11 @@ const promotions: Row[] = [
   { id: 2, slug: 'flash-12-12', name: 'Flash sale 12.12', type: 'FLASH_SALE', description: null, cover_url: null, starts_at: iso(0.5), ends_at: iso(0.75), items: [{ unit_id: 102, product_name: 'Sữa nước Meiji 180ml', unit_name: 'Lốc', price: 132000, sale_price: 99000, qty_limit: 30, sold_qty: 0, gift: null }] },
 ]
 const vouchers: Row[] = [
-  { code: 'MOI50', name: 'Khách mới giảm 50k', kind: 'AMOUNT', value: 50000, max_discount: null, min_order: 300000, remaining: 100, used: 12, ends_at: iso(30) },
+  { id: 1, code: 'MOI50', name: 'Khách mới giảm 50k', kind: 'AMOUNT', value: 50000, max_discount: null, min_order: 300000, remaining: 100, used: 12, ends_at: iso(30) },
 ]
 const posts: Row[] = [
-  { slug: 'cach-pha-sua-dung-cach', title: 'Cách pha sữa đúng cách', excerpt: 'Nhiệt độ nước và tỉ lệ pha.', cover_url: null, category: { slug: 'cham-soc', name: 'Chăm sóc bé' }, status: 'PUBLISHED', published_at: iso(-5), body_md: '# Cách pha sữa\n\nDùng nước **ấm 40–50°C**.\n\n- Rửa tay\n- Đong đúng tỉ lệ\n\nXem [sữa Meiji](/san-pham/meiji-0).', product_ids: [1] },
-  { slug: 'nhap-khau-chinh-hang', title: 'Hàng nhập khẩu chính hãng', excerpt: null, cover_url: null, category: { slug: 'tin-tuc', name: 'Tin tức' }, status: 'DRAFT', published_at: null, body_md: 'Đang soạn…', product_ids: [] },
+  { id: 1, slug: 'cach-pha-sua-dung-cach', title: 'Cách pha sữa đúng cách', excerpt: 'Nhiệt độ nước và tỉ lệ pha.', cover_url: null, category: { slug: 'cham-soc', name: 'Chăm sóc bé' }, status: 'PUBLISHED', published_at: iso(-5), body_md: '# Cách pha sữa\n\nDùng nước **ấm 40–50°C**.\n\n- Rửa tay\n- Đong đúng tỉ lệ\n\nXem [sữa Meiji](/san-pham/meiji-0).', product_ids: [1] },
+  { id: 2, slug: 'nhap-khau-chinh-hang', title: 'Hàng nhập khẩu chính hãng', excerpt: null, cover_url: null, category: { slug: 'tin-tuc', name: 'Tin tức' }, status: 'DRAFT', published_at: null, body_md: 'Đang soạn…', product_ids: [] },
 ]
 const pages: Row[] = [
   { slug: 'gioi-thieu', title: 'Giới thiệu', body_md: 'Sỹ Mai Shop — cửa hàng mẹ và bé.', updated_at: iso(-20) },
@@ -31,22 +31,22 @@ const pages: Row[] = [
 
 let seq = 100
 
-function crud(name: string, list: Row[], idKey: string, prep: (b: Row, creating: boolean) => Row | Response) {
+function crud(name: string, list: Row[], idKey: string, prep: (b: Row, creating: boolean) => Row | Response, uniqueKey = idKey, filter?: (r: Row) => boolean) {
   const base = `${API}/admin/${name}`
-  const find = (id: string) => list.findIndex((r) => String(r[idKey]) === id)
+  const find = (id: string) => list.findIndex((r) => String(r.id) === id || String(r[idKey]) === id)
   return [
     http.get(base, ({ request }) => {
       const a = requireAuth(request, ['OWNER'])
       if (a.error) return a.error
-      return HttpResponse.json({ items: list })
+      return HttpResponse.json({ items: filter ? list.filter(filter) : list })
     }),
     http.post(base, async ({ request }) => {
       const a = requireAuth(request, ['OWNER'])
       if (a.error) return a.error
       const b = prep((await request.json()) as Row, true)
       if (b instanceof Response) return b
-      if (idKey !== 'id' && list.some((r) => r[idKey] === b[idKey])) return problem(409, 'CONFLICT', 'Đã tồn tại', { errors: [{ field: idKey, message: 'Đã tồn tại' }] })
-      const row = { ...b, ...(idKey === 'id' ? { id: ++seq } : {}) }
+      if (uniqueKey !== 'id' && list.some((r) => r[uniqueKey] === b[uniqueKey])) return problem(409, 'CONFLICT', 'Đã tồn tại', { errors: [{ field: uniqueKey, message: 'Đã tồn tại' }] })
+      const row = { ...b, id: ++seq }
       list.unshift(row)
       return HttpResponse.json(row, { status: 201 })
     }),
@@ -57,7 +57,7 @@ function crud(name: string, list: Row[], idKey: string, prep: (b: Row, creating:
       if (i < 0) return problem(404, 'NOT_FOUND', 'Không tìm thấy')
       const b = prep({ ...list[i], ...((await request.json()) as Row) }, false)
       if (b instanceof Response) return b
-      list[i] = { ...b, [idKey]: list[i][idKey] }
+      list[i] = { ...b, id: list[i].id, [idKey]: list[i][idKey] }
       return HttpResponse.json(list[i])
     }),
     http.delete(`${base}/:id`, ({ request, params }) => {
@@ -83,6 +83,14 @@ export const marketingHandlers = [
     if (String(b.ends_at) <= String(b.starts_at)) return problem(422, 'VALIDATION_ERROR', 'Kết thúc phải sau bắt đầu', { errors: [{ field: 'ends_at', message: 'Phải sau thời điểm bắt đầu' }] })
     return { slug: String(b.name).toLowerCase().replace(/\s+/g, '-'), ...b }
   }),
+  // Flash sale = promotions(type=FLASH_SALE) (spec 0.6.1 /admin/flash-sales).
+  ...crud('flash-sales', promotions, 'id', (b) => {
+    const e = need(b, 'name', 'Tên flash sale')
+    if (e) return e
+    if (String(b.ends_at) <= String(b.starts_at)) return problem(422, 'VALIDATION_ERROR', 'Kết thúc phải sau bắt đầu', { errors: [{ field: 'ends_at', message: 'Phải sau thời điểm bắt đầu' }] })
+    if (!Array.isArray(b.items) || b.items.length === 0) return problem(422, 'VALIDATION_ERROR', 'Cần ít nhất 1 sản phẩm', { errors: [{ field: 'items', message: 'Chọn sản phẩm' }] })
+    return { slug: String(b.name).toLowerCase().replace(/\s+/g, '-'), ...b, type: 'FLASH_SALE' }
+  }, 'id', (r) => r.type === 'FLASH_SALE'),
   ...crud('vouchers', vouchers, 'code', (b, creating) => {
     const e = need(b, 'code', 'Mã') ?? need(b, 'name', 'Tên')
     if (e) return e

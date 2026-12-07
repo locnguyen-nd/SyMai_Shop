@@ -206,7 +206,7 @@ export function ReceiptsPage() {
         <Card>
           <CardHeader title="Thông tin phiếu" />
           <FormGrid cols={3}>
-            <SelectField label="Nhà cung cấp" value={supplierId} onChange={(e) => { setSupplierId(e.target.value); setSaved(null) }}>
+            <SelectField label="Nhà cung cấp" hint={suppliers.error ? 'Chưa tải được danh sách NCC — có thể lưu phiếu không chọn NCC' : undefined} value={supplierId} onChange={(e) => { setSupplierId(e.target.value); setSaved(null) }}>
               <option value="">— Không chọn —</option>
               {suppliers.data?.items?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </SelectField>

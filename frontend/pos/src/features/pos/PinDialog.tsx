@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { unwrap } from '@symai/api'
+import { unwrap, type Schemas } from '@symai/api'
 import { api } from '../../lib/api'
 import { Button } from '../../components/Button'
 import { TextField } from '../../components/Field'
 import { Modal } from './Modal'
 
-export type ApprovalAction = 'DISCOUNT_OVER_LIMIT' | 'DEBT_OVER_LIMIT' | 'BELOW_COST'
+export type ApprovalAction = Extract<Schemas['ApprovalAction'], 'DISCOUNT_OVER_LIMIT' | 'DEBT_OVER_LIMIT' | 'BELOW_COST'>
 
 export const APPROVAL_REASON: Record<ApprovalAction, string> = {
   DISCOUNT_OVER_LIMIT: 'Giảm giá vượt hạn mức của bạn.',
@@ -33,15 +33,18 @@ export function PinDialog({
 function PinForm({ action, onApproved, onCancel }: { action: ApprovalAction; onApproved: (t: string) => void; onCancel: () => void }) {
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
+  const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
+  // Spec 0.6.1: BELOW_COST bắt buộc `reason` (ghi audit).
+  const needReason = action === 'BELOW_COST'
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
-    if (!pin) return
+    if (!pin || (needReason && !reason.trim())) return
     setBusy(true)
     setError('')
     try {
-      const res = await unwrap(api.POST('/auth/verify-pin', { body: { pin, action: action as 'DISCOUNT_OVER_LIMIT' } }))
+      const res = await unwrap(api.POST('/auth/verify-pin', { body: { pin, action, ...(needReason ? { reason: reason.trim() } : {}) } }))
       if (!res.approval_token) throw new Error('Không nhận được mã duyệt')
       onApproved(res.approval_token)
     } catch (err) {
@@ -67,11 +70,14 @@ function PinForm({ action, onApproved, onCancel }: { action: ApprovalAction; onA
         onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
         error={error}
       />
+      {needReason && (
+        <TextField label="Lý do bán dưới giá vốn" required value={reason} onChange={(e) => setReason(e.target.value)} hint="Ghi vào nhật ký duyệt" />
+      )}
       <div className="flex gap-3">
         <Button variant="secondary" size="lg" className="flex-1" onClick={onCancel}>
           Hủy
         </Button>
-        <Button type="submit" size="lg" className="flex-[2]" loading={busy} disabled={!pin}>
+        <Button type="submit" size="lg" className="flex-[2]" loading={busy} disabled={!pin || (needReason && !reason.trim())}>
           Duyệt
         </Button>
       </div>

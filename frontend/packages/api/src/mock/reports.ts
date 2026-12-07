@@ -110,20 +110,30 @@ export const reportsHandlers = [
       batchProfit(url.searchParams.get('group_by') ?? 'batch', url.searchParams.get('negative_only') === 'true', url.searchParams.get('q') ?? undefined),
     )
   }),
-  // Không có trong spec v0.5 → xem "Spec issue" ở báo cáo.
+  // Spec 0.6.1 /reports/stock-value: group_by category|brand|supplier|expiry_bucket.
   http.get(`${API}/reports/stock-value`, ({ request }) => {
     const a = requireAuth(request, ['OWNER'])
     if (a.error) return a.error
-    const m = new Map<string, { category: string; qty: number; value: number }>()
+    const groupBy = new URL(request.url).searchParams.get('group_by') ?? 'category'
+    const m = new Map<string, { key: string; label: string; qty_base: number; value: number }>()
     for (const b of batches) {
       if (b.is_blocked) continue
-      const cat = products.find((p) => p.id === b.product_id)?.category?.name ?? 'Khác'
-      const r = m.get(cat) ?? { category: cat, qty: 0, value: 0 }
-      r.qty += b.qty_on_hand ?? 0
+      const p = products.find((x) => x.id === b.product_id)
+      let key = 'other'
+      let label = 'Khác'
+      if (groupBy === 'category') [key, label] = [String(p?.category?.id ?? 'other'), p?.category?.name ?? 'Khác']
+      else if (groupBy === 'brand') [key, label] = [String(p?.brand?.id ?? 'other'), p?.brand?.name ?? 'Khác']
+      else if (groupBy === 'supplier') [key, label] = ['mock', 'Nhà cung cấp mẫu']
+      else {
+        const d = b.expiry_date ? Math.floor((new Date(b.expiry_date).getTime() - Date.now()) / 86_400_000) : 9999
+        ;[key, label] = d < 0 ? ['EXPIRED', 'Đã hết hạn'] : d < 90 ? ['LT_90', 'Dưới 90 ngày'] : d < 180 ? ['LT_180', 'Dưới 180 ngày'] : ['GT_180', 'Trên 180 ngày']
+      }
+      const r = m.get(key) ?? { key, label, qty_base: 0, value: 0 }
+      r.qty_base += b.qty_on_hand ?? 0
       r.value += (b.qty_on_hand ?? 0) * (b.unit_cost ?? 0)
-      m.set(cat, r)
+      m.set(key, r)
     }
     const rows = [...m.values()].sort((x, y) => y.value - x.value)
-    return HttpResponse.json({ total: rows.reduce((s, r) => s + r.value, 0), rows })
+    return HttpResponse.json({ total_value: rows.reduce((s, r) => s + r.value, 0), rows })
   }),
 ]

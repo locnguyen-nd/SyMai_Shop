@@ -21,6 +21,8 @@ export const ACCESS = {
   orders: ['OWNER', 'STAFF'],
   products: ['OWNER', 'STAFF'],
   productsEdit: ['OWNER'],
+  labels: ['OWNER', 'STAFF'],
+  labelsEdit: ['OWNER'],
   receipts: ['OWNER', 'STAFF'],
   stocktake: ['OWNER', 'STAFF'],
   stocktakeApply: ['OWNER'],

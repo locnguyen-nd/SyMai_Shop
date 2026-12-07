@@ -34,6 +34,7 @@ async function scan(page: Page, code: string) {
 
 test.describe('POS với API thật', () => {
   test.describe.configure({ mode: 'serial' })
+  // eslint-disable-next-line no-empty-pattern -- Playwright bắt buộc tham số fixtures đầu tiên
   test.beforeEach(({}, info) => {
     test.skip(info.project.name !== 'desktop', 'Chỉ chạy viewport desktop')
   })

@@ -186,7 +186,7 @@ test.describe('F-02 sản phẩm & nhập hàng', () => {
     const ctx = await browser.newContext({ ...info.project.use, baseURL: info.project.use.baseURL })
     const p2 = await ctx.newPage()
     await login(p2, 'staff', '/')
-    await expect(p2.getByRole('tab', { name: /Dưới 90 ngày/ })).toBeVisible()
+    await expect(p2.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(p2.getByTestId('kpi')).toHaveCount(0)
     await expect(p2.getByText('Lãi gộp')).toHaveCount(0)
     await ctx.close()

@@ -44,7 +44,7 @@ export function PostsTab() {
   const products = [...new Map(opts.map((o) => [o.product_id, o.product_name])).entries()]
   return (
     <CrudTab<Post>
-      name="posts" title="Bài viết" idKey="slug" wide addLabel="Viết bài mới" columns={columns}
+      name="posts" title="Bài viết" idKey="id" wide addLabel="Viết bài mới" columns={columns}
       blank={() => ({ slug: '', title: '', excerpt: null, cover_url: null, category: CATEGORIES[0], status: 'DRAFT', published_at: null, body_md: '', product_ids: [] })}
       canSave={(v) => !!v.title.trim() && !!v.slug.trim() && (v.status !== 'SCHEDULED' || !!v.published_at)}
       form={({ value: v, set, isNew }) => (

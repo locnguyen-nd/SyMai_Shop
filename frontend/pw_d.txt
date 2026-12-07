@@ -1,0 +1,9 @@
+
+Running 3 tests using 3 workers
+
+  ok 1 [tablet] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" (33.3s)
+  ok 2 [desktop] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" (33.4s)
+  ok 3 [phone] › e2e\labels.spec.ts:43:3 › Nhãn sản phẩm (S-02) › AC3: nhãn đang gán SP → cảnh báo, mặc định "Tắt nhãn" (34.8s)
+
+  3 passed (47.2s)
+PWDONE

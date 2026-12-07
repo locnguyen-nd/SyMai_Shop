@@ -17,6 +17,7 @@ import { SuppliersRoutes } from './features/suppliers/SuppliersRoutes'
 import { ReportsPage } from './features/reports/ReportsPage'
 import { MarketingPage } from './features/marketing/MarketingPage'
 import { SettingsPage } from './features/settings/SettingsPage'
+import { LabelsPage } from './features/labels/LabelsPage'
 import { MigratePage } from './features/migrate/MigratePage'
 import { ForbiddenPage, NotFoundPage, PlaceholderPage } from './pages/StatusPages'
 
@@ -28,6 +29,7 @@ const IMPLEMENTED: Record<string, ReactNode> = {
   '/customers': <CustomersRoutes />,
   '/unmatched-transfers': <UnmatchedPage />,
   '/products': <ProductsRoutes />,
+  '/labels': <LabelsPage />,
   '/receipts': <ReceiptsPage />,
   '/stocktakes': <StocktakePage />,
   '/suppliers': <SuppliersRoutes />,

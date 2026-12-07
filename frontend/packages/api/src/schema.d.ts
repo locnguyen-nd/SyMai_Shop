@@ -130,7 +130,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description OWNER nhập PIN để duyệt thao tác vượt quyền (giảm giá, vượt hạn mức nợ). Trả approval_token dùng 1 lần, TTL 2 phút. */
+        /**
+         * @description OWNER nhập PIN trên máy của nhân viên để duyệt thao tác vượt quyền. Server so PIN với các OWNER đang hoạt động;
+         *     sai tính vào bộ đếm của người đang đăng nhập (5 lần → 423 LOCKED 15 phút, BR-20). Trả approval_token dùng 1 lần, TTL 2 phút,
+         *     gắn đúng `action` (token DISCOUNT_OVER_LIMIT không dùng được cho BELOW_COST). Ghi audit: người duyệt, người xin, lý do.
+         *     `BELOW_COST` và `RETURN_OVER_WINDOW` bắt buộc `reason`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -142,8 +147,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         pin: string;
-                        /** @enum {string} */
-                        action: "DISCOUNT_OVER_LIMIT" | "DEBT_OVER_LIMIT" | "CANCEL_PAID_ORDER";
+                        action: components["schemas"]["ApprovalAction"];
+                        reason?: string;
                     };
                 };
             };
@@ -156,9 +161,19 @@ export interface paths {
                     content: {
                         "application/json": {
                             approval_token?: string;
+                            action?: components["schemas"]["ApprovalAction"];
+                            /** Format: date-time */
+                            expires_at?: string;
+                            approver?: {
+                                id?: number;
+                                full_name?: string;
+                            };
                         };
                     };
                 };
+                401: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+                423: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -680,7 +695,7 @@ export interface paths {
                         "application/json": components["schemas"]["Order"];
                     };
                 };
-                /** @description Vượt quyền giảm giá hoặc hạn mức nợ, cần approval_token */
+                /** @description APPROVAL_REQUIRED: vượt quyền giảm giá, hạn mức nợ hoặc bán dưới giá vốn; meta.action + meta.lines cho biết dòng nào, cần approval_tokens */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -689,7 +704,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description INSUFFICIENT_STOCK | PRICE_CHANGED | IDEMPOTENCY_CONFLICT */
+                /** @description INSUFFICIENT_STOCK | PRICE_CHANGED | IDEMPOTENCY_CONFLICT | CONFLICT (order_ref không hợp lệ). INSUFFICIENT_STOCK/PRICE_CHANGED trả meta.lines gồm mọi dòng lỗi */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -716,7 +731,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Sinh payload VietQR (EMVCo) động cho số tiền + nội dung = mã đơn. Dùng cho màn hình chờ CK trước khi chốt đơn. */
+        /**
+         * @description Sinh payload VietQR (EMVCo) động cho màn hình chờ CK, TRƯỚC khi có đơn.
+         *     Bỏ trống `ref` → server cấp mã đơn mới theo BR-08 (cùng bộ đếm với orders.code, hết hạn sau 30 phút, có thể bỏ trống số: chấp nhận khoảng trống trong dãy mã).
+         *     Đổi số tiền sau khi đã tạo QR: gọi lại cùng `ref` với `amount` mới (QR mới, `ref` giữ nguyên).
+         *     Checkout gửi `order_ref` = ref này; server kiểm: do chính người dùng cấp, chưa dùng, chưa hết hạn, nếu không → 409 CONFLICT.
+         *     Nếu giao dịch ngân hàng với nội dung chứa ref đã về trước khi tạo đơn, checkout tự khớp giao dịch đó (không vào hàng đợi "CK chưa gán").
+         */
         post: {
             parameters: {
                 query?: never;
@@ -728,8 +749,11 @@ export interface paths {
                 content: {
                     "application/json": {
                         amount: number;
-                        /** @example SM2612060012 */
-                        ref: string;
+                        /**
+                         * @description Bỏ trống để cấp mới
+                         * @example SM2612060012
+                         */
+                        ref?: string;
                     };
                 };
             };
@@ -743,6 +767,7 @@ export interface paths {
                         "application/json": components["schemas"]["VietQR"];
                     };
                 };
+                409: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -3026,6 +3051,82 @@ export interface paths {
         };
         trace?: never;
     };
+    "/settings/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Khóa trong Settings, vd bank.bin, staff_max_discount_pct, feature_flags */
+                key: string;
+            };
+            cookie?: never;
+        };
+        /** @description OWNER. Đọc một cấu hình (giá trị bí mật trả ***). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Khóa trong Settings, vd bank.bin, staff_max_discount_pct, feature_flags */
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SettingValue"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+            };
+        };
+        /**
+         * @description OWNER. Ghi một cấu hình. `value` là JSON bất kỳ (chuỗi, số, boolean, object) nhưng phải đúng kiểu của khóa
+         *     (sai kiểu/ngoài khoảng → 422 VALIDATION_ERROR; khóa không có trong Settings → 404). Khóa chuỗi như bank.* nhận chuỗi.
+         *     Ghi audit giá trị cũ/mới (bí mật chỉ ghi "đã đổi").
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Khóa trong Settings, vd bank.bin, staff_max_discount_pct, feature_flags */
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SettingValue"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SettingValue"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/public": {
         parameters: {
             query?: never;
@@ -4023,6 +4124,322 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description OWNER, STAFF. Danh sách nhãn (kể cả đã tắt) kèm product_count. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProductLabel"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** @description OWNER. Tạo nhãn. 409 LABEL_CODE_EXISTS; 422 ICON_UNKNOWN hoặc LIMIT_REACHED (tối đa 20 nhãn đang bật). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ProductLabelInput"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProductLabel"];
+                    };
+                };
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/labels/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description OWNER. 409 LABEL_IN_USE (kèm product_count) trừ khi force=true (gỡ khỏi mọi SP); 403 LABEL_SYSTEM với nhãn hệ thống (chỉ tắt được). */
+        delete: {
+            parameters: {
+                query?: {
+                    force?: boolean;
+                };
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["Problem"];
+                409: components["responses"]["Problem"];
+            };
+        };
+        options?: never;
+        head?: never;
+        /** @description OWNER. Sửa nhãn; không đổi code, kind của nhãn hệ thống. */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ProductLabelInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProductLabel"];
+                    };
+                };
+                422: components["responses"]["Problem"];
+            };
+        };
+        trace?: never;
+    };
+    "/admin/labels/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description OWNER. Lưu thứ tự hiển thị (kéo-thả). */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        ids: number[];
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/labels/{id}/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description OWNER, STAFF. Gán/gỡ hàng loạt nhãn MANUAL theo danh sách SP hoặc bộ lọc; nhãn AUTO bị từ chối. Tối đa 6 nhãn/SP (422 LIMIT_REACHED). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        mode: "ADD" | "REMOVE";
+                        product_ids?: number[];
+                        filter?: {
+                            brand_id?: number;
+                            category_id?: number;
+                            q?: string;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            affected?: number;
+                        };
+                    };
+                };
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/products/{id}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** @description OWNER, STAFF. Thay toàn bộ nhãn MANUAL của SP; nhãn AUTO bị bỏ qua. Tối đa 6 nhãn/SP. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        label_ids: number[];
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LabelPublic"][];
+                    };
+                };
+                422: components["responses"]["Problem"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/label-icons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description OWNER, STAFF. Thư viện icon hợp lệ và bảng màu để dựng picker (hoặc dùng hằng số chung trong packages/ui). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            icons?: {
+                                key?: string;
+                                name?: string;
+                            }[];
+                            colors?: ("mint" | "brand" | "amber" | "rose" | "sky" | "violet" | "slate")[];
+                        };
+                    };
                 };
             };
         };
@@ -6003,14 +6420,84 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        SettingValue: {
+            /** @description Chuỗi, số, boolean hoặc object theo khóa */
+            value: unknown;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        /** @enum {string} */
+        ApprovalAction: "DISCOUNT_OVER_LIMIT" | "DEBT_OVER_LIMIT" | "CANCEL_PAID_ORDER" | "BELOW_COST" | "RETURN_OVER_WINDOW";
+        /** @description Một dòng lỗi của đơn; mảng này liệt kê TẤT CẢ dòng lỗi, không chỉ dòng đầu tiên. */
+        ProblemLine: {
+            /** @description Vị trí dòng trong items[] (từ 0) */
+            line_index: number;
+            unit_id: number;
+            /** @enum {string} */
+            reason: "PRICE_CHANGED" | "INSUFFICIENT_STOCK" | "OUT_OF_STOCK" | "BELOW_COST" | "PRODUCT_INACTIVE";
+            /** @description Theo đơn vị bán của dòng */
+            requested_qty?: number;
+            /** @description Theo đơn vị bán của dòng, đã trừ giữ chỗ */
+            available_qty?: number;
+            client_price?: number;
+            server_price?: number;
+            /** @description Chỉ cờ; KHÔNG trả giá vốn (STAFF không được thấy) */
+            below_cost?: boolean;
+        };
+        /** @description Nhãn hiển thị trên card/trang SP (chỉ nhãn đang bật, theo sort_order). */
+        LabelPublic: {
+            code?: string;
+            name?: string;
+            description?: string | null;
+            icon_key?: string;
+            /** @enum {string} */
+            color_key?: "mint" | "brand" | "amber" | "rose" | "sky" | "violet" | "slate";
+        };
+        ProductLabel: components["schemas"]["LabelPublic"] & {
+            id?: number;
+            /** @enum {string} */
+            kind?: "MANUAL" | "AUTO_FAR_EXPIRY";
+            /**
+             * @example {
+             *       "min_months": 12
+             *     }
+             */
+            auto_config?: Record<string, never>;
+            sort_order?: number;
+            is_system?: boolean;
+            is_active?: boolean;
+            product_count?: number;
+        };
+        ProductLabelInput: {
+            code: string;
+            name: string;
+            description?: string;
+            icon_key: string;
+            /** @enum {string} */
+            color_key?: "mint" | "brand" | "amber" | "rose" | "sky" | "violet" | "slate";
+            /** @enum {string} */
+            kind?: "MANUAL" | "AUTO_FAR_EXPIRY";
+            auto_config?: Record<string, never>;
+            is_active?: boolean;
+        };
+        /** @description Có khi SP đang flash sale; client tính đồng hồ bằng server_now. */
+        FlashInfo: {
+            /** Format: date-time */
+            ends_at?: string;
+            sold_qty?: number;
+            qty_limit?: number;
+            /** Format: date-time */
+            server_now?: string;
+        } | null;
         /** @description Cấu hình key-value; chỉ các khóa dưới đây được phép (khóa lạ → 400). */
         Settings: {
             shop_name?: string;
             shop_phone?: string;
             shop_address?: string;
-            bank_bin?: string;
-            bank_account_no?: string;
-            bank_account_name?: string;
+            /** @description BIN ngân hàng VietQR, vd 970436 */
+            "bank.bin"?: string;
+            "bank.account_no"?: string;
+            "bank.account_name"?: string;
             /** @default 5 */
             staff_max_discount_pct: number;
             /** @default 30 */
@@ -6257,14 +6744,22 @@ export interface components {
             /** @example 409 */
             status: number;
             /** @enum {string} */
-            code: "VALIDATION_ERROR" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "INSUFFICIENT_STOCK" | "OUT_OF_STOCK" | "PRICE_CHANGED" | "INVALID_TRANSITION" | "IDEMPOTENCY_CONFLICT" | "APPROVAL_REQUIRED" | "DEBT_LIMIT_EXCEEDED" | "PHONE_EXISTS" | "RATE_LIMITED" | "CAPTCHA_FAILED" | "LOCKED" | "AMOUNT_EXCEEDS_DEBT" | "CONFLICT" | "VOUCHER_INVALID" | "POINTS_INSUFFICIENT" | "POINTS_OVER_LIMIT" | "STOCKTAKE_NOT_COUNTING" | "PRODUCT_OUT_OF_SCOPE";
+            code: "VALIDATION_ERROR" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "INSUFFICIENT_STOCK" | "OUT_OF_STOCK" | "PRICE_CHANGED" | "INVALID_TRANSITION" | "IDEMPOTENCY_CONFLICT" | "APPROVAL_REQUIRED" | "DEBT_LIMIT_EXCEEDED" | "PHONE_EXISTS" | "RATE_LIMITED" | "CAPTCHA_FAILED" | "LOCKED" | "LABEL_CODE_EXISTS" | "LABEL_IN_USE" | "LABEL_SYSTEM" | "ICON_UNKNOWN" | "LIMIT_REACHED" | "AMOUNT_EXCEEDS_DEBT" | "CONFLICT" | "VOUCHER_INVALID" | "POINTS_INSUFFICIENT" | "POINTS_OVER_LIMIT" | "STOCKTAKE_NOT_COUNTING" | "PRODUCT_OUT_OF_SCOPE";
             detail?: string;
             errors?: {
                 field?: string;
                 message?: string;
             }[];
-            /** @description vd {"shortages":[{"unit_id":31,"requested":6,"available":4}]} */
+            /**
+             * @description Với PRICE_CHANGED, INSUFFICIENT_STOCK, OUT_OF_STOCK và APPROVAL_REQUIRED(BELOW_COST): `lines` là mảng ProblemLine của MỌI dòng lỗi
+             *     (client sửa một lần, không phải thử lại từng dòng). Với APPROVAL_REQUIRED thêm `action` (ApprovalAction cần xin).
+             *     `shortages` (v0.5) bị thay bởi `lines`, giữ 1 phiên bản để tương thích.
+             */
             meta?: {
+                lines?: components["schemas"]["ProblemLine"][];
+                action?: components["schemas"]["ApprovalAction"];
+                max_discount_pct?: number;
+            } & {
                 [key: string]: unknown;
             };
             max_discount_pct?: number;
@@ -6299,7 +6794,14 @@ export interface components {
             size_label?: string | null;
             base_unit_name?: string;
             units?: components["schemas"]["Unit"][];
+            /**
+             * @deprecated
+             * @description Deprecated từ v0.6: dùng labels. Giữ 1 phiên bản để tương thích.
+             */
             tags?: ("FAR_EXPIRY" | "GIFT" | "CASE_SAVING")[];
+            /** @description Nhãn đang bật, sắp theo sort_order (store catalog/home/product/promotions) */
+            labels?: components["schemas"]["LabelPublic"][];
+            flash?: components["schemas"]["FlashInfo"];
             images?: {
                 url?: string;
                 w?: number;
@@ -6394,6 +6896,14 @@ export interface components {
                 amount: number;
                 cash_received?: number;
             }[];
+            /** @description Mã đơn đã cấp ở /pos/vietqr (BR-08); bỏ trống nếu không dùng QR. Server dùng làm orders.code */
+            order_ref?: string;
+            /** @description Mỗi token ứng với một action cần duyệt (vd BELOW_COST + DISCOUNT_OVER_LIMIT) */
+            approval_tokens?: string[];
+            /**
+             * @deprecated
+             * @description v0.5, dùng approval_tokens
+             */
             approval_token?: string;
             voucher_code?: string;
             /** @description Số điểm đổi (BR-14, BR-15) */
@@ -6659,6 +7169,13 @@ export interface components {
             debt_balance?: number;
         };
         VietQR: {
+            /** @description Mã tham chiếu = nội dung CK = mã đơn tương lai */
+            ref?: string;
+            /**
+             * Format: date-time
+             * @description Hạn của ref (30 phút)
+             */
+            expires_at?: string;
             /** @description Chuỗi EMVCo QR (render ở client bằng thư viện qrcode) */
             payload?: string;
             /** @description Dự phòng: https://img.vietqr.io/image/<bin>-<acc>-compact2.png?amount=&addInfo= */

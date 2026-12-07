@@ -1,6 +1,6 @@
 import type { components } from '../schema'
 import { fold } from './data'
-import { SALE_PCT, saleKey, storeProducts, unitIndex } from './store-data'
+import { FLASH_ENDS_AT, SALE_PCT, saleKey, storeProducts, unitIndex } from './store-data'
 
 type S = components['schemas']
 
@@ -45,7 +45,7 @@ export function promotions(): S['Promotion'][] {
       description: 'Giá sốc trong khung giờ vàng, số lượng có hạn.',
       cover_url: '/img/milk.svg',
       starts_at: iso(now - HOUR),
-      ends_at: iso(now + 2 * HOUR + 14 * 60_000 + 37_000),
+      ends_at: iso(FLASH_ENDS_AT),
       items: [
         item('sua-aptamil-profutura-1-800g', 'Lon', { qty_limit: 20, sold_qty: 14 }),
         item('sua-nuoc-meiji-180ml', 'Hộp', { qty_limit: 20, sold_qty: 8 }),

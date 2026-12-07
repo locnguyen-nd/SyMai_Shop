@@ -13,6 +13,7 @@ import { buildReceiptData } from '../../components/receipt/receiptData'
 import type { PaperSize } from '../../components/receipt/config'
 import type { CartCustomer, CartLine } from './cartStore'
 import { Modal } from './Modal'
+import { stockMessages } from './stockMessages'
 import { APPROVAL_REASON, PinDialog, type ApprovalAction } from './PinDialog'
 import {
   buildPayments, canUseDebt, cashChange, debtNeedsApproval, discountNeedsApproval, parseMoney, suggestCash,
@@ -180,7 +181,7 @@ function PayForm({
     onBusy(true)
     setError(null)
     setSentCash(plan.cash > 0 ? (plan.cashReceived ?? plan.cash) : null)
-    const body: Schemas['PosOrderInput'] & { approval_tokens?: string[] } = {
+    const body: Schemas['PosOrderInput'] = {
       customer_id: customer?.id ?? null,
       items: lines.map((l) => ({ unit_id: l.unit_id, qty: l.qty, unit_price: l.price, discount_amount: Math.min(l.discount, l.price * l.qty) })),
       order_discount: totals.orderDiscount,
@@ -221,25 +222,19 @@ function PayForm({
       keyRef.current = newIdempotencyKey()
       if (err.code === 'APPROVAL_REQUIRED' || err.code === 'DEBT_LIMIT_EXCEEDED') {
         // Backend: meta.actions = các action còn thiếu token (một đơn có thể cần nhiều action).
-        const meta = err.problem?.meta as { actions?: string[]; action?: string } | undefined
-        const wanted = (meta?.actions ?? [meta?.action ?? (err.code === 'DEBT_LIMIT_EXCEEDED' ? 'DEBT_OVER_LIMIT' : 'DISCOUNT_OVER_LIMIT')]).filter(
+        // Spec 0.6.1: meta.action (1 action); backend cũ trả meta.actions[] (giữ tương thích 1 phiên bản).
+        const meta = err.problem?.meta
+        const legacy = Array.isArray(meta?.actions) ? (meta.actions as string[]) : undefined
+        const wanted = (legacy ?? [meta?.action ?? (err.code === 'DEBT_LIMIT_EXCEEDED' ? 'DEBT_OVER_LIMIT' : 'DISCOUNT_OVER_LIMIT')]).filter(
           (a): a is ApprovalAction => a in APPROVAL_REASON,
         )
         for (const a of wanted) approvalRef.current.delete(a)
         pendingActions.current = wanted.slice(1)
         if (wanted.length) setPin(wanted[0])
         else setError({ kind: 'other', message: err.message || 'Cần quản lý duyệt' })
-      } else if (err.code === 'INSUFFICIENT_STOCK') {
-        // Backend: meta = { product_id, requested, available } theo đơn vị cơ sở, chỉ sản phẩm thiếu đầu tiên.
-        const m = err.problem?.meta as { product_id?: number; requested?: number; available?: number } | undefined
-        const line = lines.find((l) => l.product_id === m?.product_id)
-        setError({
-          kind: 'stock',
-          items:
-            m?.requested !== undefined && m.available !== undefined
-              ? [`${line?.product_name ?? `SP #${m.product_id}`}: cần ${m.requested}, chỉ còn ${m.available} (đơn vị cơ sở)`]
-              : [err.message],
-        })
+      } else if (err.code === 'INSUFFICIENT_STOCK' || err.code === 'OUT_OF_STOCK') {
+        // Spec 0.6.1: meta.lines[] = MỌI dòng lỗi (theo đơn vị bán của dòng). Backend cũ: meta.{product_id,requested,available}.
+        setError({ kind: 'stock', items: stockMessages(err.problem?.meta, lines, err.message) })
       } else if (err.code === 'PRICE_CHANGED') {
         onPriceChanged()
       } else {

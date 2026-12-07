@@ -7,11 +7,14 @@ import { TextField } from '../../components/Field'
 import { ROLE_LABEL, type Role } from '../../auth/roles'
 import { formatDateTime } from '../../lib/format'
 import { Modal } from '../pos/Modal'
+import { unwrap, type Schemas } from '@symai/api'
+import { api } from '../../lib/api'
 import { call, errMsg } from '../admin/http'
 import { Notice } from '../admin/ui'
 import { getDeviceToken, setDeviceToken } from '../pin-login/device'
 
-interface UserRow { id: number; username: string; full_name: string; role: Role; has_pin: boolean; locked: boolean }
+type UserRow = Schemas['User'] & { id: number; username: string; full_name: string; role: Role }
+const isLocked = (u: UserRow) => !!u.pin_locked_until && new Date(u.pin_locked_until).getTime() > Date.now()
 interface DeviceRow { id: number; name: string; created_at: string }
 
 export const isValidPin = (p: string) => /^\d{4,6}$/.test(p)
@@ -21,11 +24,15 @@ export function UsersTab({ pinMax, lockMin }: { pinMax: number; lockMin: number 
   const [target, setTarget] = useState<UserRow | null>(null)
   const [pin, setPin] = useState('')
   const [msg, setMsg] = useState<string>()
-  const users = useQuery({ queryKey: ['users'], queryFn: () => call<{ items: UserRow[] }>('GET', '/users') })
+  const users = useQuery({ queryKey: ['users'], queryFn: async () => (await unwrap(api.GET('/users'))) as UserRow[] })
   const devices = useQuery({ queryKey: ['devices'], queryFn: () => call<{ items: DeviceRow[] }>('GET', '/auth/devices') })
   const setPinM = useMutation({
-    mutationFn: () => call('PUT', `/users/${target!.id}/pin`, { body: { pin } }),
+    mutationFn: () => unwrap(api.PUT('/users/{id}/pin', { params: { path: { id: target!.id } }, body: { pin } })),
     onSuccess: () => { setMsg(`Đã đặt PIN cho ${target!.full_name}`); setTarget(null); setPin(''); void qc.invalidateQueries({ queryKey: ['users'] }) },
+  })
+  const unlock = useMutation({
+    mutationFn: (id: number) => unwrap(api.POST('/users/{id}/pin/unlock', { params: { path: { id } } })),
+    onSuccess: () => { setMsg('Đã mở khóa PIN'); void qc.invalidateQueries({ queryKey: ['users'] }) },
   })
   const revoke = useMutation({
     mutationFn: (id: number) => call('DELETE', `/auth/devices/${id}`),
@@ -39,7 +46,7 @@ export function UsersTab({ pinMax, lockMin }: { pinMax: number; lockMin: number 
     { key: 'n', header: 'Họ tên', card: 'title', cell: (u) => u.full_name },
     { key: 'u', header: 'Tên đăng nhập', card: 'subtitle', cell: (u) => u.username },
     { key: 'r', header: 'Vai trò', card: 'aside', cell: (u) => <Badge tone={u.role === 'OWNER' ? 'brand' : 'neutral'}>{ROLE_LABEL[u.role]}</Badge> },
-    { key: 'p', header: 'PIN', cell: (u) => (u.locked ? <Badge tone="danger">Đang khóa</Badge> : u.has_pin ? 'Đã đặt' : 'Chưa đặt') },
+    { key: 'p', header: 'PIN', cell: (u) => (isLocked(u) ? <Badge tone="danger">Đang khóa</Badge> : u.has_pin ? 'Đã đặt' : 'Chưa đặt') },
   ]
   const dcols: Column<DeviceRow>[] = [
     { key: 'n', header: 'Thiết bị', card: 'title', cell: (d) => d.name },
@@ -50,8 +57,13 @@ export function UsersTab({ pinMax, lockMin }: { pinMax: number; lockMin: number 
       {msg && <Notice tone="ok">{msg}</Notice>}
       <Card>
         <CardHeader title="Người dùng" />
-        <DataTable label="Người dùng" rows={users.data?.items} columns={cols} rowKey={(u) => u.id} loading={users.isLoading} error={users.error}
-          actions={(u) => <Button variant="secondary" onClick={() => { setPin(''); setPinM.reset(); setTarget(u) }}>{u.has_pin ? 'Đổi PIN' : 'Đặt PIN'}</Button>} />
+        <DataTable label="Người dùng" rows={users.data} columns={cols} rowKey={(u) => u.id} loading={users.isLoading} error={users.error}
+          actions={(u) => (
+            <>
+              {isLocked(u) && <Button variant="secondary" onClick={() => unlock.mutate(u.id)} loading={unlock.isPending && unlock.variables === u.id}>Mở khóa</Button>}
+              <Button variant="secondary" onClick={() => { setPin(''); setPinM.reset(); setTarget(u) }}>{u.has_pin ? 'Đổi PIN' : 'Đặt PIN'}</Button>
+            </>
+          )} />
         <p className="mt-3 text-sm text-muted">PIN 4–6 chữ số, chỉ dùng trên thiết bị đã tin cậy. Sai {pinMax} lần sẽ khóa {lockMin} phút; đặt lại PIN sẽ mở khóa. Chủ shop luôn đăng nhập được bằng mật khẩu.</p>
       </Card>
       <Card>

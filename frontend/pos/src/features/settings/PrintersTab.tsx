@@ -26,7 +26,7 @@ const sample = (shop: string): ReceiptData => ({
   subtotal: 480000, discount: 0, total: 480000, cashReceived: 500000, change: 20000, transfer: 0, debt: 0, debtBefore: null, debtAfter: null,
 })
 
-export function PrintersTab({ flags, shop }: { flags?: Settings['flags']; shop?: Settings['shop'] }) {
+export function PrintersTab({ flags, shopName }: { flags?: Settings['feature_flags']; shopName?: string }) {
   const qc = useQueryClient()
   const [adding, setAdding] = useState(false)
   const [f, setF] = useState<{ name: string; kind: Kind; paper_mm: 58 | 80; host: string; port: string }>({ name: '', kind: 'BROWSER', paper_mm: 80, host: '', port: '9100' })
@@ -91,7 +91,7 @@ export function PrintersTab({ flags, shop }: { flags?: Settings['flags']; shop?:
           </div>
         </form>
       </Modal>
-      {printing && <PrintReceipt data={sample(shop?.name ?? 'Sỹ Mai Shop')} paper={printing.paper_mm === 58 ? 'K58' : 'K80'} />}
+      {printing && <PrintReceipt data={sample(shopName ?? 'Sỹ Mai Shop')} paper={printing.paper_mm === 58 ? 'K58' : 'K80'} />}
     </Card>
   )
 }

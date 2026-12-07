@@ -12,12 +12,21 @@ import { DataTable, type Column } from '../../components/DataTable'
 import { SelectField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
 import { useCatalogRefs } from './useCatalogRefs'
+import { BulkAssignBar } from '../labels/BulkAssignBar'
+import { useLabels } from '../labels/api'
+import { LabelIcon } from '@symai/ui'
 
 type Product = Schemas['Product']
 
 const cols: Column<Product>[] = [
   { key: 'name', header: 'Sản phẩm', cell: (p) => p.name, card: 'title' },
   { key: 'sku', header: 'SKU', cell: (p) => p.sku, card: 'subtitle' },
+  {
+    key: 'labels',
+    header: 'Nhãn',
+    card: 'hidden',
+    cell: (p) => (p.labels?.length ? <span className="inline-flex gap-1">{p.labels.map((l) => <LabelIcon key={l.code} label={l} size={24} variant="soft" />)}</span> : <span className="text-muted">—</span>),
+  },
   { key: 'brand', header: 'Hãng', cell: (p) => p.brand?.name ?? '—' },
   { key: 'cat', header: 'Nhóm', cell: (p) => p.category?.name ?? '—' },
   {
@@ -60,6 +69,10 @@ export function ProductListPage() {
   const [category, setCategory] = useState('')
   const [status, setStatus] = useState('')
   const [stock, setStock] = useState('')
+  const [labelCode, setLabelCode] = useState('')
+  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const canAssign = can(user, 'labels')
+  const labelList = useLabels(canAssign)
   const dq = useDeferredValue(q.trim())
 
   const query = useQuery({
@@ -83,10 +96,14 @@ export function ProductListPage() {
 
   const rows = useMemo(() => {
     const items = query.data?.items
-    if (!items || !stock) return items
-    return items.filter((p) => ((p.stock?.on_hand ?? 0) > 0) === (stock === 'in'))
-  }, [query.data, stock])
-  const filtered = !!(dq || brand || category || status || stock)
+    if (!items || (!stock && !labelCode)) return items
+    return items
+      .filter((p) => !stock || ((p.stock?.on_hand ?? 0) > 0) === (stock === 'in'))
+      .filter((p) => !labelCode || (p.labels ?? []).some((l) => l.code === labelCode))
+  }, [query.data, stock, labelCode])
+  const filtered = !!(dq || brand || category || status || stock || labelCode)
+  const toggleOne = (p: Product) => setSelected((s) => { const n = new Set(s); if (n.has(p.id!)) n.delete(p.id!); else n.add(p.id!); return n })
+  const toggleAll = () => setSelected((s) => (rows?.length && rows.every((p) => s.has(p.id!)) ? new Set() : new Set((rows ?? []).map((p) => p.id!))))
 
   return (
     <>
@@ -95,7 +112,7 @@ export function ProductListPage() {
         actions={can(user, 'productsEdit') && <Button onClick={() => void navigate('/products/new')}>+ Thêm sản phẩm</Button>}
       />
       <Card>
-        <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-6">
           <label className="relative block sm:col-span-2 xl:col-span-1">
             <span className="sr-only">Tìm sản phẩm</span>
             <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
@@ -120,18 +137,26 @@ export function ProductListPage() {
             <option value="active">Đang bán</option>
             <option value="inactive">Ngừng bán</option>
           </SelectField>
+          {canAssign && labelList.data && (
+            <SelectField label="Nhãn" value={labelCode} onChange={(e) => { setLabelCode(e.target.value); setSelected(new Set()) }}>
+              <option value="">Tất cả nhãn</option>
+              {labelList.data.map((l) => <option key={l.id} value={l.code}>{l.name}</option>)}
+            </SelectField>
+          )}
           <SelectField label="Tồn kho" value={stock} onChange={(e) => setStock(e.target.value)}>
             <option value="">Tất cả</option>
             <option value="in">Còn hàng</option>
             <option value="out">Hết hàng</option>
           </SelectField>
         </div>
+        {canAssign && <BulkAssignBar productIds={[...selected]} onDone={() => setSelected(new Set())} />}
         <DataTable
           label="Danh sách sản phẩm"
           rows={rows}
           columns={cols}
           rowKey={(p) => p.id ?? p.sku ?? ''}
           onRowClick={(p) => void navigate(`/products/${p.id}`)}
+          selection={canAssign && labelList.data ? { selected, onToggle: toggleOne, onToggleAll: toggleAll, rowLabel: (p) => `Chọn ${p.name}` } : undefined}
           loading={query.isLoading}
           error={query.error}
           onRetry={() => void query.refetch()}

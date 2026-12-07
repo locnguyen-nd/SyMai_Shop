@@ -28,6 +28,8 @@ export const ACCESS = {
   stocktakeApply: ['OWNER'],
   customers: ['OWNER', 'STAFF'],
   suppliers: ['OWNER'],
+  cashbook: ['OWNER'],
+  purchaseOrders: ['OWNER'],
   unmatchedTransfers: ['OWNER', 'STAFF'],
   reports: ['OWNER'],
   marketing: ['OWNER'],

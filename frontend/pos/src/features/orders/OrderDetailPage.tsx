@@ -8,7 +8,6 @@ import { formatDate, formatDateTime, formatVND } from '../../lib/format'
 import { Badge, Card, CardHeader, ErrorState, PageHeader, Spinner } from '../../components/Card'
 import { Button } from '../../components/Button'
 import { DataTable, type Column } from '../../components/DataTable'
-import { TextField } from '../../components/Field'
 import { cx } from '../../components/cx'
 import { Modal } from '../pos/Modal'
 import { PrintReceipt } from '../../components/receipt/Receipt'
@@ -16,6 +15,7 @@ import { buildReceiptData } from '../../components/receipt/receiptData'
 import { useAuth } from '../../auth/store'
 import { usePrintReceipt } from '../../lib/usePrint'
 import { orderKeys, type OrderItem } from './api'
+import { classifyTransitionError, stockLines } from '../notifications/logic'
 import {
   ACTION_LABEL, CHANNEL_LABEL, FULFILLMENT_LABEL, PAYMENT_LABEL, messengerLink, nextStatuses, timeline, zaloLink, type OrderStatus,
 } from './logic'
@@ -23,6 +23,13 @@ import { StatusBadge } from './StatusBadge'
 
 const linkBtn =
   'inline-flex min-h-11 items-center justify-center rounded-[10px] border border-line bg-white px-4 text-[15px] font-semibold text-ink-2 no-underline hover:bg-brand-50'
+
+const ERROR_TITLE = {
+  STALE: 'Đơn đã thay đổi',
+  INVALID: 'Không thể chuyển trạng thái',
+  STOCK: 'Không đủ tồn kho để đóng gói',
+  OTHER: 'Có lỗi',
+} as const
 
 const ITEM_COLS: Column<OrderItem>[] = [
   { key: 'name', header: 'Sản phẩm', card: 'title', cell: (i) => i.product_name },
@@ -75,7 +82,6 @@ export function OrderDetailPage() {
   const qc = useQueryClient()
   const q = useOrder(id)
   const o = q.data
-  const [fee, setFee] = useState('')
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [error, setError] = useState<ApiError | Error | null>(null)
   const [printing, setPrinting] = useState(false)
@@ -104,7 +110,7 @@ export function OrderDetailPage() {
       unwrap(
         api.POST('/orders/{id}/transition', {
           params: { path: { id }, header: { 'If-Match': o?.updated_at } as never },
-          body: { to, notify_customer: true, ...(to === 'SHIPPING' && fee ? { shipping_fee: Number(fee) } : {}) },
+          body: { to, notify_customer: true },
         }),
       ),
     onSuccess: () => {
@@ -121,8 +127,8 @@ export function OrderDetailPage() {
 
   if (q.isLoading) return <Spinner />
   if (q.error || !o) return <ErrorState error={q.error ?? new Error('Không tìm thấy đơn')} onRetry={() => void q.refetch()} />
+  const errKind = classifyTransitionError(error instanceof ApiError ? error : null)
   const next = nextStatuses(o)
-  const isDelivery = o.channel === 'WEB' && o.fulfillment === 'DELIVERY'
   const zalo = zaloLink(o.customer?.phone)
   const items = (o.items ?? []) as OrderItem[]
 
@@ -143,8 +149,16 @@ export function OrderDetailPage() {
       {browserPrint && <PrintReceipt data={buildReceiptData(o, { cashier, cashReceived: null, debtBefore: null })} paper="K80" />}
       {error && (
         <div role="alert" className="mb-4 rounded-card border border-red-300 bg-red-50 p-3 text-red-900" data-testid="order-error">
-          <b>{error instanceof ApiError && error.code === 'INVALID_TRANSITION' ? 'Không thể chuyển trạng thái' : 'Có lỗi'}</b>
-          <p className="m-0">{error.message}</p>
+          <b>{ERROR_TITLE[errKind]}</b>
+          <p className="m-0">{errKind === 'STALE' ? 'Đơn vừa được người khác (hoặc khách) cập nhật nên thao tác của bạn chưa được áp dụng. Tải lại đơn rồi thử lại.' : error.message}</p>
+          {errKind === 'STOCK' && (
+            <ul className="m-0 mt-1 pl-5">
+              {stockLines(error instanceof ApiError ? error.problem?.meta : undefined).map((l, k) => {
+                const it = items[l.line_index ?? -1]
+                return <li key={k}>{it?.product_name ?? `Dòng ${(l.line_index ?? 0) + 1}`}: cần {l.requested_qty ?? '?'}, còn {l.available_qty ?? 0}</li>
+              })}
+            </ul>
+          )}
           <Button variant="secondary" className="mt-2" onClick={() => { setError(null); void q.refetch() }}>Tải lại đơn</Button>
         </div>
       )}
@@ -181,7 +195,7 @@ export function OrderDetailPage() {
             <dl className="mb-0 ml-auto mt-3 grid max-w-sm grid-cols-[1fr_auto] gap-x-4 gap-y-1">
               <dt className="text-muted">Tạm tính</dt><dd className="m-0 text-right">{formatVND(o.subtotal, true)}</dd>
               {!!o.discount_amount && (<><dt className="text-muted">Giảm giá</dt><dd className="m-0 text-right">-{formatVND(o.discount_amount, true)}</dd></>)}
-              <dt className="text-muted">Phí ship</dt><dd className="m-0 text-right">{formatVND(o.shipping_fee, true)}</dd>
+              <dt className="text-muted">Phí ship</dt><dd className="m-0 text-right">Miễn phí</dd>
               <dt className="font-bold">Tổng cộng</dt><dd className="m-0 text-right text-lg font-bold">{formatVND(o.total, true)}</dd>
               <dt className="text-muted">Đã thu</dt><dd className="m-0 text-right">{formatVND(o.paid_amount, true)}</dd>
             </dl>
@@ -195,9 +209,6 @@ export function OrderDetailPage() {
               <p className="m-0 text-muted">Đơn ở trạng thái cuối, không còn thao tác.</p>
             ) : (
               <div className="flex flex-col gap-2">
-                {o.status === 'PACKING' && isDelivery && (
-                  <TextField label="Phí ship (đ)" inputMode="numeric" value={fee} onChange={(e) => setFee(e.target.value.replace(/\D/g, ''))} hint={`Hiện tại ${formatVND(o.shipping_fee, true)}`} />
-                )}
                 {next.map((to) => (
                   <Button
                     key={to}

@@ -7,6 +7,9 @@ import { Icon } from '../components/Icon'
 import { cx } from '../components/cx'
 import { NAV, type NavItem } from './nav'
 import { NavBadge } from './NavBadge'
+import { Bell } from '../features/notifications/Bell'
+import { useRealtime } from '../features/notifications/useRealtime'
+import { env } from '../lib/env'
 
 /**
  * Khung ứng dụng responsive (wireframes mục Responsive, M-03):
@@ -16,6 +19,7 @@ import { NavBadge } from './NavBadge'
  */
 export function AppShell() {
   const user = useAuth((s) => s.user)
+  useRealtime(!!user && !env.mock)
   const items = useMemo(() => NAV.filter((n) => can(user, n.perm)), [user])
   const bottom = useMemo(() => items.filter((n) => n.bottom).slice(0, 4), [items])
   const location = useLocation()
@@ -48,6 +52,7 @@ export function AppShell() {
             <Icon name="menu" size={22} />
           </button>
           <b className="flex-1 truncate text-[17px]">{current?.label ?? 'Sỹ Mai Shop'}</b>
+          <Bell />
         </header>
 
         <main id="main" className="min-w-0 flex-1 px-4 py-4 pb-24 md:px-6 md:py-6 md:pb-6 lg:px-7">
@@ -103,7 +108,12 @@ function isActive(to: string, path: string) {
 }
 
 function Brand() {
-  return <div className="px-5 pt-5 pb-4 text-lg font-bold text-brand-700">Sỹ Mai Shop</div>
+  return (
+    <div className="flex items-center justify-between px-5 pt-5 pb-4">
+      <span className="text-lg font-bold text-brand-700">Sỹ Mai Shop</span>
+      <Bell />
+    </div>
+  )
 }
 
 function NavList({ items }: { items: NavItem[] }) {

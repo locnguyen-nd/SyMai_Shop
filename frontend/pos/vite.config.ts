@@ -28,6 +28,7 @@ export default defineConfig(({ mode }) => ({
       },
       workbox: {
         navigateFallback: '/index.html',
+        importScripts: ['push-sw.js'], // handler push/notificationclick (public/push-sw.js)
         // Không cache API: dữ liệu kho/tiền luôn lấy mới.
         navigateFallbackDenylist: [/^\/v1\//],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],

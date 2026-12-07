@@ -14,6 +14,8 @@ import { CustomersRoutes } from './features/customers/CustomersRoutes'
 import { UnmatchedPage } from './features/unmatched/UnmatchedPage'
 import { ReturnsPage } from './features/returns/ReturnsPage'
 import { SuppliersRoutes } from './features/suppliers/SuppliersRoutes'
+import { CashbookPage } from './features/cashbook/CashbookPage'
+import { PurchaseOrdersPage } from './features/purchasing/PurchaseOrdersPage'
 import { ReportsPage } from './features/reports/ReportsPage'
 import { MarketingPage } from './features/marketing/MarketingPage'
 import { SettingsPage } from './features/settings/SettingsPage'
@@ -33,6 +35,8 @@ const IMPLEMENTED: Record<string, ReactNode> = {
   '/receipts': <ReceiptsPage />,
   '/stocktakes': <StocktakePage />,
   '/suppliers': <SuppliersRoutes />,
+  '/purchase-orders': <PurchaseOrdersPage />,
+  '/cashbook': <CashbookPage />,
   '/reports': <ReportsPage />,
   '/marketing': <MarketingPage />,
   '/settings': <SettingsPage />,

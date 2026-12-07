@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampQty, daysSince, isOverWindow, refundFor, refundTotal, returnableQty, selectedItems } from './logic'
+import { filterReturnable, clampQty, daysSince, isOverWindow, refundFor, refundTotal, returnableQty, selectedItems } from './logic'
 
 const NOW = new Date('2026-12-06T00:00:00Z').getTime()
 const ago = (d: number) => new Date(NOW - d * 86_400_000).toISOString()
@@ -31,5 +31,14 @@ describe('số lượng & tiền hoàn', () => {
     const lines = [l, { id: 2, qty: 2, line_total: 104_000 }]
     expect(refundTotal(lines, { 1: 2, 2: 1 })).toBe(666_667 + 52_000)
     expect(selectedItems(lines, { 2: 1 })).toEqual([{ order_item_id: 2, qty: 1 }])
+  })
+})
+
+describe('filterReturnable', () => {
+  it('chỉ giữ đơn COMPLETED còn dòng chưa trả hết (dùng returned_qty của BE)', () => {
+    const done = { status: 'COMPLETED', items: [{ qty: 3, returned_qty: 3 }] }
+    const part = { status: 'COMPLETED', items: [{ qty: 3, returned_qty: 1 }] }
+    const web = { status: 'PACKING', items: [{ qty: 1, returned_qty: 0 }] }
+    expect(filterReturnable([done, part, web])).toEqual([part])
   })
 })

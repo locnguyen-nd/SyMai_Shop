@@ -80,3 +80,11 @@ Quy ước: tối đa 2 agent Sonnet 5.5; mock MSW bám `docs/04-api/openapi.yam
 - 07/12 (plan) schema/openapi 0.6.6: thêm seed settings.shop_facebook_url (link Facebook shop) và nhắc trong TASK-B-29 AC7.
 
 - 07/12 (plan) openapi 0.6.8: xác nhận StoreProduct.labels[] + flash (FlashInfo) và Product.labels[] đã có từ 0.6.0/0.6.3; mới: PATCH /admin/labels/{id} dùng ProductLabelPatch (partial, mọi trường tùy chọn); GET /products có filter label_id. Chạy lại pnpm gen:api.
+
+## Lô 4 (07/12)
+- **Storefront**: nối `/store/orders`, `/store/availability`, `/store/orders/lookup`; shortages đọc từ `meta.lines`; 409 `IDEMPOTENCY_CONFLICT` được xử lý (`lib/problem.ts`, `CheckoutView`, `LookupView`). `validateVoucher` đọc `free_shipping` bằng cast vì spec chưa khai báo trong response.
+- **POS chuông**: SSE + Web Push (`features/notifications`, `public/push-sw.js`), có nút bật/tắt push theo thiết bị và OWNER gửi tin thử.
+- **Chi tiết đơn**: xử lý 409 `CONFLICT` (backend trả 409, không phải 412, khi `If-Match` lệch) và `INSUFFICIENT_STOCK`.
+- **Đổi trả**: dùng `GET /orders/lookup` + `returned_qty`.
+- **Sổ quỹ `/cashbook`** và **đặt hàng NCC `/purchase-orders`**: mới chạy trên mock. Spec còn thiếu: schema response cho categories/recurring/cashbook/net-profit/PO; hủy PO; sửa/xóa danh mục. `from-low-stock` tạo PO DRAFT ngay. `ReceiptsPage` chưa đọc `?draft=`.
+- **Kiểm tra**: `gen:api`, `pnpm -r build`, `-r lint`, `-r test` sạch (pos 166, storefront 17, ui 3 test pass; lint chỉ còn warning react-refresh). Đã sửa lỗi kiểu `PoEditor.tsx`, `lib/print.ts`, `CheckoutView.tsx` và lint `Bell.tsx`.

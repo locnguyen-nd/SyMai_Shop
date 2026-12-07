@@ -1,16 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { ApiError, lookupOrder } from '../lib/api'
+import { FREE_SHIP_TEXT } from '../lib/config'
 import { formatVND } from '../lib/format'
-
-const STATUS: Record<string, string> = {
-  NEW: 'Mới đặt – chờ shop xác nhận',
-  CONFIRMED: 'Shop đã xác nhận',
-  PREPARING: 'Đang chuẩn bị hàng',
-  SHIPPING: 'Đang giao',
-  DONE: 'Hoàn tất',
-  COMPLETED: 'Hoàn tất',
-  CANCELLED: 'Đã hủy',
-}
+import { ORDER_STATUS_TEXT as STATUS, PAYMENT_STATUS_TEXT } from '../lib/problem'
 
 export default function LookupView() {
   const [code, setCode] = useState('')
@@ -29,7 +21,7 @@ export default function LookupView() {
     try {
       setRes(await lookupOrder(code.trim().toUpperCase(), last4))
     } catch (x) {
-      setErr(x instanceof ApiError && x.status === 404 ? 'Không tìm thấy đơn. Kiểm tra lại mã đơn và 4 số cuối SĐT.' : 'Không tra cứu được, vui lòng thử lại.')
+      setErr(x instanceof ApiError && x.status === 404 ? 'Không tìm thấy đơn. Kiểm tra lại mã đơn và 4 số cuối SĐT.' : x instanceof ApiError && x.status === 429 ? 'Bạn tra cứu sai quá nhiều lần, vui lòng thử lại sau ít phút hoặc nhắn Zalo cho shop.' : 'Không tra cứu được, vui lòng thử lại.')
     } finally {
       setBusy(false)
     }
@@ -61,12 +53,21 @@ export default function LookupView() {
             Đơn <b>{res.code}</b>: <b className="text-mint-700">{STATUS[res.status] ?? res.status}</b>
           </p>
           <ul className="my-2 list-disc pl-5">
-            {res.items?.map((i) => (
-              <li key={i.unit_id}>
-                {i.name} × {i.qty}
+            {res.items.map((i, k) => (
+              <li key={k}>
+                {i.product_name}
+                {i.unit_name ? ` (${i.unit_name})` : ''} × {i.qty}
+                {i.line_total != null && <span className="text-muted"> · {formatVND(i.line_total)}</span>}
               </li>
             ))}
           </ul>
+          {res.payment_status && (
+            <p className="m-0 text-sm text-muted">
+              Thanh toán: {PAYMENT_STATUS_TEXT[res.payment_status] ?? res.payment_status}
+              {res.paid_amount ? ` (${formatVND(res.paid_amount)})` : ''}
+            </p>
+          )}
+          <p className="m-0 text-sm text-mint-800">{FREE_SHIP_TEXT}</p>
           {res.total != null && (
             <p className="m-0">
               Tổng: <b className="text-brand-800">{formatVND(res.total)}</b>

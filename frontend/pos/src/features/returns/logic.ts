@@ -35,3 +35,8 @@ export function refundTotal(lines: Line[], sel: Record<number, number>): number 
 export function selectedItems(lines: Line[], sel: Record<number, number>) {
   return lines.filter((l) => (sel[l.id ?? 0] ?? 0) > 0).map((l) => ({ order_item_id: l.id!, qty: sel[l.id!] }))
 }
+
+/** Đơn còn có thể trả: đã hoàn tất (đơn NEW/PACKING/CANCELLED/RETURNED không trả được) và còn dòng chưa trả hết. */
+export function filterReturnable<T extends { status?: string; items?: Line[] }>(orders: T[]): T[] {
+  return orders.filter((o) => o.status === 'COMPLETED' && (o.items ?? []).some((l) => returnableQty(l) > 0))
+}

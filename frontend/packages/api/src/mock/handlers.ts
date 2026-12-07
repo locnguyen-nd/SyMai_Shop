@@ -11,6 +11,9 @@ import { customersAdminHandlers } from './customers-admin'
 import { posHandlers } from './pos'
 import { stocktakeHandlers } from './stocktake'
 import { storeHandlers } from './store'
+import { cashHandlers } from './cash'
+import { purchasingHandlers } from './purchasing'
+import { notifyHandlers } from './notify'
 import { labelIdsForProduct, labelsHandlers } from './labels'
 import { MOCK_PASSWORD, batches, customers, daysLeft, fold, products, users } from './data'
 import { API, SESSION_KEY, hideCost, page, problem, requireAuth, store, tokenFor } from './util'
@@ -154,11 +157,14 @@ const coreHandlers = [
 const extraHandlers: HttpHandler[] = [
   // Admin lô B: đặt TRƯỚC catalogHandlers để ghi đè /suppliers & /reports/sales sơ sài của F-02.
   ...suppliersHandlers,
+  ...cashHandlers,
+  ...purchasingHandlers,
   ...reportsHandlers,
   ...marketingHandlers,
   ...labelsHandlers,
   ...settingsHandlers,
   ...ordersHandlers,
+  ...notifyHandlers,
   ...customersAdminHandlers,
   ...catalogHandlers,
   ...posHandlers,

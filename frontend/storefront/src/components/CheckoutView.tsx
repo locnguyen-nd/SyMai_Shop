@@ -70,7 +70,7 @@ export default function CheckoutView() {
     try {
       const r = await validateVoucher(code.trim().toUpperCase(), normalizePhone(phone), lines.map((l) => ({ unit_id: l.unit_id, qty: l.qty })))
       setVoucher(code.trim().toUpperCase())
-      setVoucherRes({ code: code.trim().toUpperCase(), discount: r.discount ?? 0, free_shipping: !!r.free_shipping })
+      setVoucherRes({ code: code.trim().toUpperCase(), discount: r.discount ?? 0, free_shipping: !!(r as { free_shipping?: boolean }).free_shipping })
     } catch (e) {
       setVoucherMsg(e instanceof ApiError ? e.message : 'Không kiểm tra được mã, thử lại sau.')
     }
@@ -135,6 +135,11 @@ export default function CheckoutView() {
       } else if (err instanceof ApiError && err.status === 422) {
         const fe = err.fieldErrors
         setErrors({ name: fe.name, phone: fe.phone, address: fe.address, form: Object.keys(fe).length ? undefined : err.message })
+      } else if (err instanceof ApiError && err.code === 'IDEMPOTENCY_CONFLICT') {
+        keyRef.current = null // khóa cũ đã gắn với nội dung khác → lần bấm sau dùng khóa mới
+        setErrors({ form: 'Đơn này vừa được gửi với nội dung khác. Vui lòng kiểm tra lại giỏ hàng rồi bấm “Đặt hàng” lần nữa.' })
+      } else if (err instanceof ApiError && err.status === 409) {
+        setErrors({ form: err.message || 'Đơn hàng bị xung đột, vui lòng tải lại trang và thử lại.' })
       } else if (err instanceof ApiError && err.status === 429) {
         setErrors({ form: 'Bạn đặt hàng quá nhiều lần, vui lòng thử lại sau hoặc nhắn Zalo cho shop.' })
       } else {

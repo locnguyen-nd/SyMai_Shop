@@ -13,7 +13,7 @@ import { Modal } from '../pos/Modal'
 import { useCart } from '../pos/cartStore'
 import { createKeyHolder } from '../receipts/idempotency'
 import { orderKeys, type Order, type OrderItem } from '../orders/api'
-import { clampQty, daysSince, isOverWindow, refundFor, refundTotal, returnableQty, selectedItems, RETURN_WINDOW_DAYS } from './logic'
+import { clampQty, daysSince, filterReturnable, isOverWindow, refundFor, refundTotal, returnableQty, selectedItems, RETURN_WINDOW_DAYS } from './logic'
 
 type Method = 'CASH' | 'BANK_TRANSFER' | 'DEBT'
 interface Result { refund_total: number; code?: string; lines: { order_item_id: number; qty: number; refund: number }[]; exchange: boolean; order: Order }
@@ -81,21 +81,21 @@ export function ReturnsPage() {
   const found = useQuery({
     queryKey: ['orders-lookup', searched],
     enabled: !!searched,
-    // BE chưa có GET /orders/lookup (trùng route /orders/{id}) → dùng GET /orders (q = mã/SĐT/tên), chỉ đơn đã hoàn tất.
+    // GET /orders/lookup (spec 0.6.x): q = mã đơn/QR, phone, date; ≥ 1 tiêu chí; BE trả items[].returned_qty.
     queryFn: async () => {
+      const s = searched!
       const r = await unwrap(
-        api.GET('/orders', {
-          params: { query: { q: searched!.q || searched!.phone || undefined, status: 'COMPLETED', from: searched!.date || undefined, to: searched!.date || undefined, limit: 20 } },
-        }),
+        api.GET('/orders/lookup', { params: { query: { q: s.q || undefined, phone: s.phone || undefined, date: s.date || undefined } } }),
       )
-      return r.items ?? []
+      return filterReturnable(r ?? [])
     },
   })
 
-  // Các phiếu trả đã có của đơn → SL đã trả theo dòng (BE chưa trả returned_qty trong Order).
+  // Chỉ khi BE chưa trả returned_qty mới tính từ các phiếu trả (tương thích BE cũ).
+  const hasReturnedQty = ((order?.items ?? []) as OrderItem[]).every((l) => l.returned_qty !== undefined)
   const prior = useQuery({
     queryKey: ['order-returns', order?.id],
-    enabled: !!order?.id,
+    enabled: !!order?.id && !hasReturnedQty,
     queryFn: () => unwrap(api.GET('/orders/{id}/returns', { params: { path: { id: order!.id! } } })) as Promise<ReturnDoc[]>,
   })
   const returnedByItem = new Map<number, number>()
@@ -151,6 +151,7 @@ export function ReturnsPage() {
 
   function search(e: React.FormEvent) {
     e.preventDefault()
+    if (!qText.trim() && !phone.trim() && !date) return // BE: cần ≥ 1 tiêu chí (422)
     setOrder(null)
     setResult(null)
     setSearched({ q: qText.trim(), phone: phone.trim(), date })

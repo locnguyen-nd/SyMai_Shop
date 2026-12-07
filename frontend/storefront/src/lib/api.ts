@@ -1,6 +1,7 @@
 import { createApiClient, newIdempotencyKey, unwrap, ApiError } from '@symai/api'
 import { API_URL } from './config'
 import type { StoreOrderResult } from './types'
+import { normalizeLookup, shortagesOf, type LookupResult } from './problem'
 
 const client = createApiClient({ baseUrl: API_URL })
 let mockReady: Promise<void> | null = null
@@ -36,24 +37,13 @@ export async function createOrder(body: OrderPayload, idempotencyKey: string): P
   )) as StoreOrderResult
 }
 
-export async function lookupOrder(code: string, phoneLast4: string) {
+export async function lookupOrder(code: string, phoneLast4: string): Promise<LookupResult> {
   await ensureMock()
-  return (await unwrap(
-    client.GET('/store/orders/lookup', { params: { query: { code, phone_last4: phoneLast4 } } }),
-  )) as unknown as {
-    code: string
-    status: string
-    total?: number
-    items?: { unit_id: number; name?: string; qty: number; price?: number }[]
-  }
+  const raw = await unwrap(client.GET('/store/orders/lookup', { params: { query: { code, phone_last4: phoneLast4 } } }))
+  return normalizeLookup(raw)
 }
 
-/** unit_id thiếu hàng từ 409 OUT_OF_STOCK (meta.shortages). */
-export function shortagesOf(e: unknown): { unit_id: number; available: number }[] {
-  if (!(e instanceof ApiError) || e.code !== 'OUT_OF_STOCK') return []
-  const s = (e.problem?.meta as { shortages?: { unit_id: number; available?: number }[] } | undefined)?.shortages
-  return (s ?? []).map((x) => ({ unit_id: x.unit_id, available: x.available ?? 0 }))
-}
+export { shortagesOf }
 
 export { newIdempotencyKey, ApiError }
 

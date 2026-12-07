@@ -18,6 +18,8 @@ Dùng chung: `DataTable`, `FormGrid`, `Card`, `Drawer`, `BarcodeScanner`. Vai tr
 | /stocktakes, /:id, /:id/variance | Kiểm kho điện thoại | F-11 | 🔄 (dở) |
 | /customers, /customers/:id | Khách hàng, sổ công nợ, điểm/hạng | F-05/F-09 | ✅ |
 | /suppliers, /suppliers/:id | NCC: nợ, ledger, trả nợ, trả hàng | F-12 | ✅ |
+| /purchase-orders | Đặt hàng NCC: gợi ý từ hàng sắp hết, gửi (văn bản Zalo + PDF), nhận hàng → phiếu nhập nháp (OWNER, mock) | O-15 | 🔄 mock |
+| /cashbook | Sổ quỹ: phiếu thu/chi, chi định kỳ + xác nhận số thật, sổ quỹ CASH/BANK, lãi thực, danh mục (OWNER, mock) | O-13 | 🔄 mock |
 | /unmatched-transfers | CK chưa gán | F-05b | ✅ |
 | /reports (doanh thu, lãi gộp theo lô, top SP, giá trị tồn) | Báo cáo | F-06 | ✅ |
 | /marketing (banner, khuyến mãi, flash sale, voucher, bài viết, trang tĩnh) | CMS | F-08/F-10 | ✅ |

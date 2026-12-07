@@ -30,9 +30,10 @@ export const storeHandlers = [
     return HttpResponse.json(catalogQuery(new URL(request.url).searchParams))
   }),
 
-  // P0-3 (đề xuất, chưa có trong openapi 0.6.3): giá/tồn/flash tươi theo slug, CDN cache 60s.
+  // /store/availability (openapi 0.6.x): giá/tồn/flash tươi theo slug, CDN cache 60s.
   http.get(`${API}/store/availability`, ({ request }) => {
-    const slugs = (new URL(request.url).searchParams.get('slugs') ?? '').split(',').filter(Boolean).slice(0, 50)
+    const slugs = (new URL(request.url).searchParams.get('slugs') ?? '').split(',').filter(Boolean)
+    if (slugs.length === 0 || slugs.length > 50) return problem(422, 'VALIDATION_ERROR', 'slugs: 1–50 slug', { errors: [{ field: 'slugs', message: 'Tối đa 50 slug' }] })
     const items = storeProducts()
       .filter((p) => slugs.includes(p.slug!))
       .map((p) => ({
@@ -68,7 +69,7 @@ export const storeHandlers = [
     if (!body.items?.length) errors.push({ field: 'items', message: 'Giỏ hàng trống' })
     if (errors.length) return problem(422, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ', { errors })
 
-    const shortages: { unit_id: number; requested: number; available: number }[] = []
+    const shortages: { line_index: number; unit_id: number; reason: 'OUT_OF_STOCK' | 'INSUFFICIENT_STOCK'; requested_qty: number; available_qty: number }[] = []
     let total = 0
     const need = new Map<number, number>()
     for (const it of body.items) {
@@ -77,12 +78,16 @@ export const storeHandlers = [
       total += u.price * it.qty // giá tính lại ở server
       need.set(u.productId, (need.get(u.productId) ?? 0) + it.qty * u.factor)
     }
-    for (const it of body.items) {
+    body.items.forEach((it, line_index) => {
       const u = unitIndex.get(it.unit_id)!
       const avail = stock.get(u.productId) ?? 0
-      if ((need.get(u.productId) ?? 0) > avail) shortages.push({ unit_id: it.unit_id, requested: it.qty, available: Math.floor(avail / u.factor) })
-    }
-    if (shortages.length) return problem(409, 'OUT_OF_STOCK', 'Một số sản phẩm không đủ hàng', { meta: { shortages } })
+      if ((need.get(u.productId) ?? 0) > avail) {
+        const available_qty = Math.floor(avail / u.factor)
+        shortages.push({ line_index, unit_id: it.unit_id, reason: available_qty > 0 ? 'INSUFFICIENT_STOCK' : 'OUT_OF_STOCK', requested_qty: it.qty, available_qty })
+      }
+    })
+    // Spec 0.6.x: meta.lines liệt kê MỌI dòng thiếu (ProblemLine)
+    if (shortages.length) return problem(409, 'OUT_OF_STOCK', 'Hết hàng hoặc không đủ số lượng', { meta: { lines: shortages } })
 
     if (body.voucher_code) {
       const v = validateVoucher(body.voucher_code, body.items)
@@ -116,13 +121,21 @@ export const storeHandlers = [
     const last4 = url.searchParams.get('phone_last4') ?? ''
     const o = orders.get(code)
     if (!o || !(o.body.phone ?? '').replace(/\s/g, '').endsWith(last4)) return problem(404, 'NOT_FOUND', 'Không tìm thấy đơn hàng')
+    const items = o.body.items.map((i) => {
+      const u = unitIndex.get(i.unit_id)
+      const prod = storeProducts().find((p) => p.units?.some((x) => x.unit_id === i.unit_id))
+      return { product_name: prod?.name ?? '', unit_name: u?.name ?? '', qty: i.qty, unit_price: u?.price ?? 0, line_total: (u?.price ?? 0) * i.qty }
+    })
     return HttpResponse.json({
       code,
       status: 'NEW',
-      total: o.res.total,
+      payment_status: 'UNPAID',
       fulfillment: o.body.fulfillment,
-      payment_method: o.body.payment_method,
-      items: o.body.items.map((i) => ({ unit_id: i.unit_id, name: unitIndex.get(i.unit_id)?.name, qty: i.qty, price: unitIndex.get(i.unit_id)?.price })),
+      total: o.res.total,
+      paid_amount: 0,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      items,
     })
   }),
 

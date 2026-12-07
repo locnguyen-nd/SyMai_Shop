@@ -155,7 +155,7 @@ export async function printReceipt(orderId: number, opts: { printerId?: number; 
     const r = await waitJob(job.id!)
     if (r.status === 'PRINTED') return { via: 'agent', message: `Đã in qua "${p.name}"` }
     if (r.status === 'FAILED') throw new Error(r.error ? `In lỗi: ${r.error}` : `Máy in "${p.name}" báo lỗi`)
-    return { via: 'agent', message: p.agent_online === false ? `Đã xếp lệnh in; Print Agent của "${p.name}" đang offline nên chưa ra giấy` : `Đã gửi lệnh in tới "${p.name}"` }
+    return { via: 'agent', message: `Đã gửi lệnh in tới "${p.name}"` }
   }
   const bytes = await fetchEscpos(orderId, p.paper_mm)
   if (kind === 'BLUETOOTH_WEB') {

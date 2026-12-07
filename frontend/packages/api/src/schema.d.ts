@@ -1002,7 +1002,15 @@ export interface paths {
                     };
                     content?: never;
                 };
-                409: components["responses"]["Problem"];
+                /** @description INVALID_TRANSITION | CONFLICT (If-Match lệch) | INSUFFICIENT_STOCK (CONFIRMED→PACKING thiếu tồn; meta.lines gồm mọi dòng thiếu) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -5086,12 +5094,14 @@ export interface paths {
                         };
                     };
                 };
-                /** @description OUT_OF_STOCK (kèm danh sách unit_id thiếu) */
+                /** @description CONFLICT | INSUFFICIENT_STOCK | OUT_OF_STOCK | IDEMPOTENCY_CONFLICT. Hai mã hết hàng trả meta.lines (ProblemLine) cho mọi dòng thiếu */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
                 };
                 422: components["responses"]["Problem"];
                 429: components["responses"]["Problem"];
@@ -6872,6 +6882,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/events/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Cấp ticket sống 60s để mở `/events/stream` (EventSource không gửi được header Authorization).
+         *     Cần bearer OWNER/STAFF; ticket mang vai trò của người gọi.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            ticket: string;
+                            /** Format: date-time */
+                            expires_at: string;
+                        };
+                    };
+                };
+                401: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/events/stream": {
         parameters: {
             query?: never;
@@ -7482,6 +7536,8 @@ export interface components {
                 unit_price?: number;
                 discount_amount?: number;
                 line_total?: number;
+                /** @description Tổng SL đã trả của dòng, theo đơn vị bán của dòng */
+                returned_qty?: number;
                 batches?: {
                     batch_code?: string;
                     expiry_date?: string | null;

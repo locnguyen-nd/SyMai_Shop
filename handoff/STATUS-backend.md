@@ -33,3 +33,8 @@ Tất cả đã commit vào git cục bộ (nhánh main) trừ phần B-24 đang
 5. B-14 loyalty, B-15 kiểm kho mobile API, B-16 công nợ NCC, B-11 báo cáo lãi theo lô.
 6. Cuối ngày: test toàn repo một lần, bù test coverage inventory, cập nhật file này.
 Tích hợp với giao diện: frontend sẽ nối POS vào API thật; bàn giao danh sách endpoint tại README-RUN.md và các phiếu `handoff/TASK-B-*.md` (mục Code notes liệt kê endpoint).
+
+## Cập nhật 07/12 (sau reset hạn mức)
+- B-03/B-18/B-19 bị CHANGES_REQUESTED (major đã sửa trong lượt B-24). Đã commit B-24 + sửa. Đang chạy agent test lô B-03, B-18, B-19, B-20, B-24 (kèm bổ sung coverage inventory ≥ 80%, test race thu nợ vs đóng ca), rồi review lô cuối.
+- OpenAPI 0.5.1 (120 path) thêm việc backend, xếp sau B-17 theo thứ tự: GET/PATCH /settings + GET /settings/public (+ mã LOCKED 423 cho /auth/pin); /users (GET/POST, GET/PATCH /{id}, PUT password, POST pin/unlock; không hạ/khóa OWNER cuối cùng); /migrate/kiotviet/* (uploads, runs validate|dry_run|import, errors.csv, bảng migration_runs); GET /reports/stock-value; marketing PUT/DELETE /admin/banners|promotions|vouchers|posts/{id}, POST posts/{id}/publish, /admin/flash-sales (DELETE mềm khi đã có dùng).
+- Việc giao diện đang chờ backend: /settings và /users (màn Cài đặt, PIN) nên làm ngay sau lô test này.

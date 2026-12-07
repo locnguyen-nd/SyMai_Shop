@@ -1,5 +1,5 @@
 # TASK-B-18: Roles OWNER/STAFF + PIN + thiết bị tin cậy
-Status: IN_REVIEW | Owner: code | Sprint: W2 | Spec version: v0.5
+Status: DONE | Owner: code | Sprint: W2 | Spec version: v0.5
 
 ## Mục tiêu
 Theo business-requirements.md: O-05, O-09, O-16, O-17 và bảng quyền ở mục 2; docs/03-database/schema.sql (tìm bảng thiết bị tin cậy/pin/ settings mới của v0.5) và openapi.yaml (/auth/pin, /auth/devices, /auth/verify-pin, /me/preferences, /me/home). Chỉ đọc các phần đó.
@@ -47,6 +47,10 @@ Kết luận: CHANGES_REQUESTED (1 major). Điểm đạt: PIN bcrypt cost 12, k
 - [spec] plan cần bổ sung openapi: GET /settings, PUT /settings/{key}, mã LOCKED + meta.locked_until (đã nêu trong Code notes).
 Lưu ý (minor, không chặn): bí danh RoleManager/RoleCashier/RoleWarehouse trong auth/jwt.go phải xóa khi B-03 xong; PIN OWNER 4 số chỉ bị giới hạn theo tài khoản người gọi nên nhiều tài khoản STAFF có thể đoán song song, cân nhắc đếm thêm theo device/IP.
 
+### Review vòng 2 (2026-12-07)
+Kết luận: APPROVED. Major unit_cost đã sửa đúng: order/service.go:507-522 chỉ trả unit_cost khi role OWNER, STAFF chỉ nhận item_index/unit_id/unit_price; test STAFF không thấy khóa/giá trị vốn (b20_test.go). Bí danh RoleManager/RoleCashier/RoleWarehouse đã xóa khỏi code. Không còn blocker/major.
+- [spec] plan vẫn cần bổ sung openapi: GET /settings, PUT /settings/{key}, mã LOCKED + meta.locked_until.
+
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
 - 2026-12-06 code → IN_TEST
@@ -54,3 +58,4 @@ Lưu ý (minor, không chặn): bí danh RoleManager/RoleCashier/RoleWarehouse t
 - 2026-12-06 review → CHANGES_REQUESTED (unit_cost lộ trong 403 below-cost)
 - 2026-12-06 code → IN_TEST (review fix: ẩn unit_cost với STAFF)
 - 2026-12-07 test → IN_REVIEW
+- 2026-12-07 review → DONE (APPROVED)

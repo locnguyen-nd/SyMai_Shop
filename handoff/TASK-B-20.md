@@ -1,5 +1,5 @@
 # TASK-B-20: Chặn bán dưới giá vốn + duyệt giảm giá lớn
-Status: IN_REVIEW | Owner: test | Sprint: W2 | Spec version: v0.5
+Status: DONE | Owner: test | Sprint: W2 | Spec version: v0.5
 
 ## Mục tiêu
 Trong checkout POS (backend/internal/order): BR-18 (business-requirements.md) và O-04, O-17. Đã có sẵn từ B-05/B-18: approval_tokens (order/approval.go), auth.verify-pin cấp token cho PIN OWNER, settings staff_max_discount_pct. Chỉ đọc BR-18, O-04, schema cột sold_below_cost nếu có, và code order.
@@ -31,7 +31,12 @@ Map AC -> test (order/b20_test.go `TestB20_BelowCostAndApprovals`): AC1+AC2 `AC1
 Test bổ sung: `order/b20_invariant_test.go` `TestB20_RejectionLeavesNoTrace` (đơn 2 dòng, dòng 1 đã qua FEFO, dòng 2 dưới vốn; 3 lần gửi cùng Idempotency-Key bị 403, số dòng orders/items/batches/payments/movements/audit/outbox, tổng tồn lô, product_stock, token đã dùng đều không đổi; gửi lại cùng key kèm token đúng -> 201, kho trừ đúng 1 lần). PASS.
 Ghi nhận: 403 cho OWNER chứa unit_cost là code chết (service.go:510-513). Không bug.
 ## Review
+Kết luận: APPROVED. Không còn blocker/major.
+Đạt: (1) BR-18: findBelowCost chạy sau DeductFEFO trong cùng TX, so net (sau giảm cấp đơn chia tỉ lệ, dư vào dòng cuối, nhân factor) với vốn từng lô FEFO (order/service.go:121-160, 474); thiếu token -> 403 APPROVAL_REQUIRED, rollback toàn TX nên kho và token không đổi (TestB20_RejectionLeavesNoTrace). (2) Token: consumeApproval UPDATE nguyên tử theo hash+action+used_at IS NULL+hạn (approval.go), approvalSet gán mỗi token đúng 1 action, tối đa 5; token tiêu trong TX đơn nên rollback thì còn dùng được. (3) Audit order.sold_below_cost theo dòng + approve_discount cùng TX, orders.approved_by/approval_reason, order_items.sold_below_cost. (4) OWNER bypass chấp nhận theo AC3, vẫn ghi cờ + audit. (5) STAFF không thấy unit_cost trong meta (service.go:507-522). (6) Migration 0160 idempotent, BELOW_COST thêm vào whitelist auth/pin.go:30. Quà tặng (giá 0) không bị chặn.
+- [minor] nhánh meta unit_cost cho OWNER là code chết.
+
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
 - 2026-12-06 code → IN_TEST (gofmt/vet sạch; go test ./internal/order/... ok 304s; ./internal/platform/auth/... ok)
 - 2026-12-07 test → IN_REVIEW
+- 2026-12-07 review → DONE (APPROVED)

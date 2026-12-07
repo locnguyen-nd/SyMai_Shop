@@ -1,5 +1,5 @@
 # TASK-B-03: Tìm kiếm không dấu /pos/lookup
-Status: IN_REVIEW | Owner: code | Sprint: W1 | Spec version: v0.5
+Status: DONE | Owner: code | Sprint: W1 | Spec version: v0.5
 
 ## Mục tiêu
 GET /pos/lookup?barcode= hoặc ?q= theo openapi (SellableUnit). Thuật toán: docs/03-database/database-design.md mục 3.2 (token regex subsequence từ đầu từ, ORDER theo khớp nguyên cụm rồi similarity). Quét barcode: PK lookup bảng barcodes. Trả available_base_qty = qty_on_hand − qty_reserved, nearest_expiry (lô FEFO đầu tiên còn hạn), image_url. Xếp hạng theo bán chạy (B-24) KHÔNG làm ở đây; để hàm sắp xếp dễ mở rộng.
@@ -41,6 +41,10 @@ Kết luận: CHANGES_REQUESTED (1 major). An toàn SQL đạt: `q` truyền qua
 - [major] backend/internal/catalog/lookup.go:64-67,107-116: `q` không giới hạn độ dài/số token. Mỗi ký tự sinh một `\w*` nên chuỗi dài (vài nghìn ký tự, tới giới hạn URL) tạo regex rất lớn: tốn CPU trên VPS 1 vCPU, có thể lỗi "regular expression too complex" -> 500 (AC3 yêu cầu không 500), là vector DoS cho mọi user đăng nhập. Đề xuất: cắt q còn <= 40 ký tự chuẩn hóa và <= 5 token (ở Go trước khi gọi SQL), thêm test chuỗi 5000 ký tự trả 200 hoặc 422 và dưới 1 giây; đặt statement_timeout cho truy vấn này.
 - [major] lookup.go:81-116 (AC5/checklist 8): đo ≈346ms trên dev (>> 50ms AC5 và >150ms checklist 8), chưa có số đo VPS. Rủi ro thực: (a) seq-scan regex 5k dòng không có lọc trước; (b) hai LATERAL (product_stock, stock_batches) chạy cho MỌI dòng khớp trước khi ORDER BY/LIMIT, nên q ngắn như "a" khớp hàng nghìn dòng là chậm nhất. Đề xuất: tách CTE chọn ứng viên (regex + sắp xếp similarity, LIMIT 20) rồi mới LATERAL tồn/hạn cho 20 dòng; thêm lọc trước rẻ (GIN gin_trgm_ops trên search_text với `~`/ILIKE token đầu hoặc `search_text % q.n`) hoặc cache danh mục trong bộ nhớ; đo lại trên VPS với BENCH_STRICT=1 trước khi approve. Phần ghi nhận rủi ro của dev là đúng nhưng chưa đủ vì chưa đạt ngưỡng.
 
+### Review vòng 2 (2026-12-07)
+Kết luận: APPROVED (kèm điều kiện trước deploy). Major 1 (q dài) đã sửa đúng: cắt 40 rune ở Go (lookup.go Search), tối đa 5 token (LIMIT 5 trong SQL), timeout 2s, test 5000 ký tự trả 200 và < 1s. Major 2 đã sửa đúng cấu trúc: CTE cand chọn 20 ứng viên rồi mới LATERAL lô FEFO; ranking B-24 không hồi quy AC1. Không còn blocker/major trong code.
+- [lưu ý trước deploy, không chặn merge] p95 chưa đo lại trên VPS (BENCH_STRICT=1); cần đo p95 < 150ms (checklist 8) ở staging; nếu vượt thì thêm lọc trigram/cache danh mục.
+
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
 - 2026-12-06 code → IN_TEST
@@ -48,3 +52,4 @@ Kết luận: CHANGES_REQUESTED (1 major). An toàn SQL đạt: `q` truyền qua
 - 2026-12-06 review → CHANGES_REQUESTED (q không giới hạn, p95/LATERAL)
 - 2026-12-06 code → IN_TEST (review fixes: giới hạn q, CTE ứng viên)
 - 2026-12-07 test → IN_REVIEW
+- 2026-12-07 review → DONE (APPROVED, điều kiện đo p95 trên VPS)

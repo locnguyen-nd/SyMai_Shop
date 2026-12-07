@@ -1,5 +1,5 @@
 # TASK-B-19: Chốt ca và đối soát két (BE)
-Status: IN_REVIEW | Owner: code | Sprint: W2 | Spec version: v0.5
+Status: DONE | Owner: code | Sprint: W2 | Spec version: v0.5
 
 ## Mục tiêu
 Mở/đóng ca, expected_cash, chênh lệch + lý do, nhập theo mệnh giá, chi/thu tiền mặt trong ca (cash_entries), báo cáo ca. Chỉ đọc: BR-19 và O-01 trong docs/01-requirements/business-requirements.md; bảng shifts/cash_entries (và cột generated variance) trong docs/03-database/schema.sql; path /pos/shifts/*, /cash-entries* trong docs/04-api/openapi.yaml. Hợp nhất B-09 (đã gồm trong phiếu này).
@@ -41,6 +41,9 @@ Kết luận: CHANGES_REQUESTED (1 major). Điểm đạt: expected_cash = openi
 - [major] backend/internal/customer/service.go:449-452 (thu nợ khách): lấy ca mở bằng SELECT thường, không FOR SHARE, trong khi INSERT payments (CASH) gắn shift_id ở :460-463. Nếu đóng ca commit giữa hai bước, payment gắn vào ca đã đóng và không vào expected_cash (két lệch tiền, vi phạm AC5 "không ghi vào ca đã đóng"). Đề xuất: thêm `FOR SHARE` vào truy vấn ca ở :451 (như order/service.go:423) và test đồng thời thu nợ tiền mặt vs đóng ca.
 Lưu ý (minor): plan thống nhất /cash/entries vs /cash-entries trong openapi.
 
+### Review vòng 2 (2026-12-07)
+Kết luận: APPROVED. Major đã sửa đúng: customer/service.go:451 lấy ca mở FOR SHARE như order/service.go:423, nên đóng ca (FOR UPDATE) chờ thu nợ đang chạy và ngược lại; có test xác định (TestPayDebtWaitsForShiftCloseLock, TestShiftCloseWaitsForInflightPayment) và stress 20 vòng. Không còn blocker/major.
+
 ## Changelog trạng thái
 - 2026-12-06 plan → PLANNED
 - 2026-12-06 code → IN_TEST
@@ -48,3 +51,4 @@ Lưu ý (minor): plan thống nhất /cash/entries vs /cash-entries trong openap
 - 2026-12-06 review → CHANGES_REQUESTED (thu nợ chưa FOR SHARE ca)
 - 2026-12-06 code → IN_TEST (review fix: FOR SHARE ca khi thu nợ)
 - 2026-12-07 test → IN_REVIEW
+- 2026-12-07 review → DONE (APPROVED)

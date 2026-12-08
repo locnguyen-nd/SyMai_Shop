@@ -29,9 +29,10 @@ type Config struct {
 	Production       bool     // APP_ENV=production: thiếu secret thì từ chối đặt hàng
 	AllowedOrigins   []string // STORE_ALLOWED_ORIGINS; rỗng = không kiểm Origin (dev)
 	HTTP             *http.Client
-	OrderLimitPhone  int // đơn WEB / giờ / SĐT (mặc định 5)
-	OrderLimitIP     int // đơn WEB / giờ / IP (mặc định 20)
-	EventsLimitPerIP int // yêu cầu /store/events / phút / IP (mặc định 120)
+	OrderLimitPhone  int    // đơn WEB / giờ / SĐT (mặc định 5)
+	OrderLimitIP     int    // đơn WEB / giờ / IP (mặc định 20)
+	EventsLimitPerIP int    // yêu cầu /store/events / phút / IP (mặc định 120)
+	RedeemSecret     string // STORE_REDEEM_SECRET: khóa ký redeem_token; rỗng = khóa ngẫu nhiên theo tiến trình
 }
 
 // ConfigFromEnv đọc cấu hình từ biến môi trường.
@@ -45,6 +46,7 @@ func ConfigFromEnv(getenv func(string) string) Config {
 	return Config{
 		PublicBaseURL:   strings.TrimRight(getenv("R2_PUBLIC_BASE_URL"), "/"),
 		TurnstileSecret: getenv("TURNSTILE_SECRET"),
+		RedeemSecret:    getenv("STORE_REDEEM_SECRET"),
 		Production:      getenv("APP_ENV") == "production",
 		AllowedOrigins:  origins,
 	}
@@ -63,6 +65,9 @@ type Service struct {
 	evOnce sync.Once
 	evCh   chan []eventRow
 	evWG   sync.WaitGroup
+
+	redeemOnce   sync.Once
+	redeemSecret []byte
 
 	flagMu  sync.Mutex
 	flagVal bool
@@ -110,6 +115,7 @@ func Mount(r chi.Router, svc *Service, idem *idempotency.Store) {
 	r.With(c).Get("/store/pages/{slug}", httpx.Handle(svc.handlePage))
 	r.With(c, idem.Middleware("store.order")).Post("/store/orders", httpx.Handle(svc.handleCreateOrder))
 	r.With(c).Post("/store/events", httpx.Handle(svc.handleEvents))
+	r.With(c).Post("/store/loyalty/lookup", httpx.Handle(svc.handleLoyaltyLookup))
 	r.Options("/store/*", svc.preflight)
 }
 

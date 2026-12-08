@@ -18,6 +18,7 @@ import { CashbookPage } from './features/cashbook/CashbookPage'
 import { PurchaseOrdersPage } from './features/purchasing/PurchaseOrdersPage'
 import { ReportsPage } from './features/reports/ReportsPage'
 import { MarketingPage } from './features/marketing/MarketingPage'
+import { CampaignsRoutes } from './features/campaigns/CampaignsRoutes'
 import { SettingsPage } from './features/settings/SettingsPage'
 import { LabelsPage } from './features/labels/LabelsPage'
 import { MigratePage } from './features/migrate/MigratePage'
@@ -39,6 +40,7 @@ const IMPLEMENTED: Record<string, ReactNode> = {
   '/cashbook': <CashbookPage />,
   '/reports': <ReportsPage />,
   '/marketing': <MarketingPage />,
+  '/campaigns': <CampaignsRoutes />,
   '/settings': <SettingsPage />,
   '/migrate': <MigratePage />,
 }

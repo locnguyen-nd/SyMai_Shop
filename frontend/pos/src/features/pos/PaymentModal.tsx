@@ -10,6 +10,7 @@ import { Spinner } from '../../components/Card'
 import { PrintReceipt, Receipt } from '../../components/receipt/Receipt'
 import { usePrintReceipt } from '../../lib/usePrint'
 import { QrImage } from '../../components/receipt/QrImage'
+import { useWheelInvite } from '../campaigns/useWheelInvite'
 import { buildReceiptData } from '../../components/receipt/receiptData'
 import type { PaperSize } from '../../components/receipt/config'
 import type { CartCustomer, CartLine } from './cartStore'
@@ -172,6 +173,7 @@ function PayForm({
     return () => cancelAnimationFrame(id)
   }, [printing])
 
+  const wheelInvite = useWheelInvite()
   const receipt = useMemo(
     () =>
       order
@@ -179,9 +181,10 @@ function PayForm({
             cashier: user?.full_name ?? '',
             cashReceived: sentCash,
             debtBefore: customer ? customer.debt_balance : null,
+            wheelInvite,
           })
         : null,
-    [order, user, customer, sentCash],
+    [order, user, customer, sentCash, wheelInvite],
   )
 
   /** In qua máy in đã cấu hình (Agent/BLE/RawBT); loại Trình duyệt hoặc chưa cấu hình → hộp thoại in. */

@@ -18,11 +18,13 @@ export interface ReceiptData {
   /** Nợ cũ → nợ mới (chỉ khi có khách). */
   debtBefore: number | null
   debtAfter: number | null
+  /** Có chương trình WHEEL đang chạy: in QR mời quay ở chân hóa đơn. */
+  wheelInvite?: { name: string; url: string } | null
 }
 
 export function buildReceiptData(
   order: Schemas['Order'],
-  extra: { cashier: string; cashReceived: number | null; debtBefore: number | null },
+  extra: { cashier: string; cashReceived: number | null; debtBefore: number | null; wheelInvite?: { name: string; url: string } | null },
 ): ReceiptData {
   const sum = (m: string) => (order.payments ?? []).filter((p) => p.method === m).reduce((s, p) => s + (p.amount ?? 0), 0)
   const debt = sum('DEBT')
@@ -48,5 +50,6 @@ export function buildReceiptData(
     debt,
     debtBefore: extra.debtBefore,
     debtAfter: extra.debtBefore == null ? null : extra.debtBefore + debt,
+    wheelInvite: extra.wheelInvite ?? null,
   }
 }

@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
+	"github.com/symaishop/symaishop/internal/platform/idempotency"
 	"github.com/symaishop/symaishop/internal/store"
 )
 
@@ -90,6 +92,8 @@ type Service struct {
 	lim   *store.Limiter
 	Now   func() time.Time
 	rnd   func(n int64) (int64, error) // CSPRNG: [0,n); test thay được
+
+	promoExcl atomic.Bool // đã thấy cột products.promo_excluded
 }
 
 // NewService tạo Service. guard nil: không verify Turnstile, không CORS (chỉ test).
@@ -110,7 +114,7 @@ func NewService(pool *pgxpool.Pool, log *slog.Logger, cfg Config, guard Guard) *
 }
 
 // Mount gắn route admin + store.
-func Mount(r chi.Router, svc *Service, tm *auth.TokenManager) {
+func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.Store) {
 	cors := func(next http.Handler) http.Handler { return next }
 	if svc.guard != nil {
 		cors = svc.guard.CORS
@@ -119,6 +123,8 @@ func Mount(r chi.Router, svc *Service, tm *auth.TokenManager) {
 	r.With(cors).Post("/store/campaigns/{id}/take-number", httpx.Handle(svc.handleTakeNumber))
 	r.With(cors).Get("/store/campaigns/{id}/my-prize", httpx.Handle(svc.handleMyPrize))
 	r.With(cors).Get("/store/campaigns/{id}/winners", httpx.Handle(svc.handleWinners))
+	r.With(cors).Post("/store/campaigns/{id}/check", httpx.Handle(svc.handleWheelCheck))
+	r.With(cors, idem.Middleware("campaign.spin")).Post("/store/campaigns/{id}/spin", httpx.Handle(svc.handleWheelSpin))
 
 	r.Group(func(g chi.Router) {
 		g.Use(auth.Authenticate(tm))
@@ -133,6 +139,7 @@ func Mount(r chi.Router, svc *Service, tm *auth.TokenManager) {
 		g.With(owner).Post("/admin/campaigns/{id}/end", httpx.Handle(svc.hEnd))
 		g.With(owner).Put("/admin/campaigns/{id}/prizes", httpx.Handle(svc.hPutPrizes))
 		g.With(both).Get("/admin/campaigns/{id}/stats", httpx.Handle(svc.hStats))
+		g.With(both).Get("/admin/campaigns/{id}/spins", httpx.Handle(svc.hSpins))
 		g.With(both).Get("/admin/campaigns/{id}/numbers", httpx.Handle(svc.hNumbers))
 		g.With(owner).Get("/admin/campaigns/{id}/numbers.csv", httpx.Handle(svc.hNumbersCSV))
 		g.With(owner).Post("/admin/campaigns/{id}/announce", httpx.Handle(svc.hAnnounce))

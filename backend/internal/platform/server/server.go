@@ -138,7 +138,7 @@ func New(d Deps) *chi.Mux {
 		printing.Mount(v1, printing.NewService(d.Pool), d.Tokens)
 		store.Mount(v1, d.Store, d.Idempotency)
 		notify.Mount(v1, d.Notify, d.Tokens)
-		campaign.Mount(v1, campaign.NewService(d.Pool, d.Log, campaign.ConfigFromEnv(os.Getenv), d.Store), d.Tokens)
+		campaign.Mount(v1, campaign.NewService(d.Pool, d.Log, campaign.ConfigFromEnv(os.Getenv), d.Store), d.Tokens, d.Idempotency)
 	})
 	return r
 }

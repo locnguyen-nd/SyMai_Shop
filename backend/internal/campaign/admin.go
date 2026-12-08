@@ -50,6 +50,7 @@ type Campaign struct {
 	CreatedBy           *int64          `json:"created_by"`
 	CreatedAt           time.Time       `json:"created_at"`
 	Prizes              []Prize         `json:"prizes,omitempty"`
+	Warnings            []string        `json:"warnings,omitempty"` // cảnh báo không chặn khi activate
 }
 
 // Prize là giải thưởng của chương trình (admin).
@@ -238,6 +239,9 @@ func ValidateCampaign(c *Campaign) []httpx.FieldError {
 	if c.MaxSpinsPerPhone < 1 {
 		add("max_spins_per_phone", "must be >= 1")
 	}
+	if c.MaxSpinsPerPhoneDay != nil && *c.MaxSpinsPerPhoneDay < 1 {
+		add("max_spins_per_phone_day", "must be >= 1")
+	}
 	if c.TotalBudget < 0 || (c.DailyBudget != nil && *c.DailyBudget < 0) {
 		add("total_budget", "must be >= 0")
 	}
@@ -363,6 +367,8 @@ func ValidatePrizes(kind string, in []PrizeInput) []httpx.FieldError {
 			}
 			if p.VoucherValue == nil || *p.VoucherValue <= 0 {
 				add("voucher_value", "must be > 0")
+			} else if p.VoucherKind != nil && *p.VoucherKind == "PERCENT" && *p.VoucherValue > 100 {
+				add("voucher_value", "percent must be <= 100")
 			}
 		}
 		if p.Kind == "POINTS" && (p.Points == nil || *p.Points <= 0) {
@@ -486,11 +492,12 @@ func (s *Service) hList(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (s *Service) respondCampaign(ctx context.Context, w http.ResponseWriter, status int, id int64) error {
+func (s *Service) respondCampaign(ctx context.Context, w http.ResponseWriter, status int, id int64, warnings ...string) error {
 	c, err := s.getCampaign(ctx, s.pool, id, false)
 	if err != nil {
 		return err
 	}
+	c.Warnings = warnings
 	if c.Prizes, err = s.loadPrizes(ctx, s.pool, id); err != nil {
 		return err
 	}
@@ -630,7 +637,7 @@ func (s *Service) hPatch(w http.ResponseWriter, r *http.Request) error {
 }
 
 // transition đổi trạng thái trong transaction, khóa dòng chương trình.
-func (s *Service) transition(w http.ResponseWriter, r *http.Request, action string, from []string, to string, check bool) error {
+func (s *Service) transition(w http.ResponseWriter, r *http.Request, action string, from []string, to string, check bool, expectedSpins int64) error {
 	id, err := pathID(r, "id")
 	if err != nil {
 		return err
@@ -639,6 +646,7 @@ func (s *Service) transition(w http.ResponseWriter, r *http.Request, action stri
 	if err != nil {
 		return err
 	}
+	var warnings []string
 	err = s.withTx(r.Context(), func(tx pgx.Tx) error {
 		c, err := s.getCampaign(r.Context(), tx, id, true)
 		if err != nil {
@@ -661,6 +669,9 @@ func (s *Service) transition(w http.ResponseWriter, r *http.Request, action stri
 				e.Errors = errs
 				return e
 			}
+			if c.Kind == KindWheel {
+				warnings = ActivationWarnings(c, prizes, expectedSpins)
+			}
 		}
 		if _, err := tx.Exec(r.Context(), `UPDATE campaigns SET status = $2::campaign_status WHERE id = $1`, id, to); err != nil {
 			return err
@@ -670,19 +681,31 @@ func (s *Service) transition(w http.ResponseWriter, r *http.Request, action stri
 	if err != nil {
 		return err
 	}
-	return s.respondCampaign(r.Context(), w, http.StatusOK, id)
+	return s.respondCampaign(r.Context(), w, http.StatusOK, id, warnings...)
 }
 
+// hActivate: body tùy chọn {"expected_spins":N} để cảnh báo khi chi phí kỳ vọng × N vượt ngân sách (WHEEL).
 func (s *Service) hActivate(w http.ResponseWriter, r *http.Request) error {
-	return s.transition(w, r, "activate", []string{StatusDraft, StatusPaused}, StatusActive, true)
+	var in struct {
+		ExpectedSpins int64 `json:"expected_spins"`
+	}
+	if r.ContentLength != 0 {
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		if in.ExpectedSpins < 0 {
+			return bad("expected_spins", "must be >= 0")
+		}
+	}
+	return s.transition(w, r, "activate", []string{StatusDraft, StatusPaused}, StatusActive, true, in.ExpectedSpins)
 }
 
 func (s *Service) hPause(w http.ResponseWriter, r *http.Request) error {
-	return s.transition(w, r, "pause", []string{StatusActive}, StatusPaused, false)
+	return s.transition(w, r, "pause", []string{StatusActive}, StatusPaused, false, 0)
 }
 
 func (s *Service) hEnd(w http.ResponseWriter, r *http.Request) error {
-	return s.transition(w, r, "end", []string{StatusActive, StatusPaused}, StatusEnded, false)
+	return s.transition(w, r, "end", []string{StatusActive, StatusPaused}, StatusEnded, false, 0)
 }
 
 // hPutPrizes thay toàn bộ giải: có id = cập nhật (giữ used), không id = thêm, giải cũ vắng mặt = xóa (409 PRIZE_IN_USE nếu đã có người trúng).
@@ -808,11 +831,9 @@ func (s *Service) hStats(w http.ResponseWriter, r *http.Request) error {
 		out["winners_announced"], out["pending_pickup"], out["fulfilled"], out["expired"], out["voided"] = won, pending, fulfilled, expired, voided
 		out["suspicious_ips"] = suspicious
 	} else {
-		var spins int64
-		if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM campaign_spins WHERE campaign_id=$1`, id).Scan(&spins); err != nil {
+		if err := s.wheelStats(ctx, out, c, prizes); err != nil {
 			return err
 		}
-		out["spins"], out["spent_budget"], out["total_budget"] = spins, c.SpentBudget, c.TotalBudget
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil

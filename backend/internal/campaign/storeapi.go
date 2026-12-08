@@ -81,8 +81,10 @@ func (s *Service) handleActive(w http.ResponseWriter, r *http.Request) error {
 			AnnouncedAt: c.AnnouncedAt, NumberMin: c.NumberMin, NumberMax: c.NumberMax, Prizes: []publicPrize{}})
 	}
 	if len(ids) > 0 {
-		pr, err := s.pool.Query(ctx, `SELECT campaign_id, id, kind::text, name, image_key, rank, winners FROM campaign_prizes
-			WHERE campaign_id = ANY($1) AND kind <> 'NONE' ORDER BY campaign_id, sort_order, id`, ids)
+		// WHEEL: trả cả ô "Không trúng" (theo sort_order, id) để client chia ô và dùng wheel_index; NUMBER: chỉ giải thật.
+		pr, err := s.pool.Query(ctx, `SELECT p.campaign_id, p.id, p.kind::text, p.name, p.image_key, p.rank, p.winners
+			FROM campaign_prizes p JOIN campaigns c ON c.id = p.campaign_id
+			WHERE p.campaign_id = ANY($1) AND (p.kind <> 'NONE' OR c.kind = 'WHEEL') ORDER BY p.campaign_id, p.sort_order, p.id`, ids)
 		if err != nil {
 			return err
 		}
@@ -319,8 +321,11 @@ func (s *Service) handleMyPrize(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if c.Kind != KindNumber || c.Status == StatusDraft {
+	if c.Status == StatusDraft {
 		return httpx.NotFound("campaign not found")
+	}
+	if c.Kind == KindWheel {
+		return s.wheelMyPrize(ctx, w, c, phone)
 	}
 	out := map[string]any{"number": nil, "number_text": nil, "prize": nil, "state": nil, "announced": c.AnnouncedAt != nil, "announce_at": c.AnnounceAt}
 	var number int

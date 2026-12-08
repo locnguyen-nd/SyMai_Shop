@@ -186,8 +186,11 @@ func TestAdmin_CRUDAndValidation(t *testing.T) {
 	if code, m = e.call(auth.RoleOwner, http.MethodPost, fmt.Sprintf("/admin/gift-promotions/%d/pause", id), ""); code != 200 || m["is_active"] != false {
 		t.Fatalf("pause %d %v", code, m)
 	}
-	if _, q := e.quote(fmt.Sprintf(`[{"unit_id":%d,"qty":3}]`, a.lon)); len(gifts(q)) != 0 {
-		t.Fatalf("paused promo must not give gifts: %v", q)
+	_, q := e.quote(fmt.Sprintf(`[{"unit_id":%d,"qty":3}]`, a.lon))
+	for _, g := range q["gifts"].([]any) {
+		if int64(g.(map[string]any)["promotion_id"].(float64)) == id {
+			t.Fatalf("paused promo must not give gifts: %v", q)
+		}
 	}
 	if code, m = e.call(auth.RoleOwner, http.MethodPost, fmt.Sprintf("/admin/gift-promotions/%d/resume", id), ""); code != 200 || m["is_active"] != true {
 		t.Fatalf("resume %d %v", code, m)

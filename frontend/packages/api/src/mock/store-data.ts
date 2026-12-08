@@ -1,10 +1,12 @@
 import type { components } from '../schema'
+import type { GiftPromoPublic } from '../gifts'
 import { fold, products } from './data'
+import { giftPromosForProduct } from './gifts-data'
 
 type S = components['schemas']
 type Unit = NonNullable<S['StoreProduct']['units']>[number]
 /** openapi 0.6.1 chưa khai báo labels/flash trong StoreProduct (Spec issue, xem TASK-S-03) → mở rộng tại chỗ. */
-export type StoreProductX = S['StoreProduct'] & { labels?: S['LabelPublic'][]; flash?: S['FlashInfo'] }
+export type StoreProductX = S['StoreProduct'] & { labels?: S['LabelPublic'][]; flash?: S['FlashInfo']; gift_promos?: GiftPromoPublic[] }
 
 /**
  * Dữ liệu Storefront mock, thuần (không phụ thuộc msw) để Astro SSG đọc thẳng khi build không cần backend.
@@ -88,10 +90,12 @@ function toStore(p: S['Product']): StoreProductX {
     far_expiry_label: (p.tags ?? []).includes('FAR_EXPIRY') ? 'Date xa T12/2027' : null,
     labels,
     flash,
+    gift_promos: giftPromosForProduct(p.id!),
   }
 }
 
-export const storeProducts = (): StoreProductX[] => products.filter((p) => p.is_web_visible && p.is_active).map(toStore)
+export const storeProducts = (): StoreProductX[] =>
+  products.filter((p) => p.is_web_visible && p.is_active && !(p as { is_gift_only?: boolean }).is_gift_only).map(toStore)
 export const minPrice = (p: S['StoreProduct']) => Math.min(...(p.units ?? []).map((u) => u.price ?? 0))
 
 /** Tương đương GET /store/catalog (lọc phía server mock). */

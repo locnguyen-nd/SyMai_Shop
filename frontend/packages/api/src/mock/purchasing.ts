@@ -93,7 +93,7 @@ export const purchasingHandlers = [
       pos.push(po)
       created.push(po)
     }
-    return HttpResponse.json({ items: created }, { status: 201 })
+    return HttpResponse.json({ orders: created, unassigned: [] }, { status: 201 })
   }),
   http.get(`${API}/purchase-orders/:id`, ({ request, params }) => {
     const a = requireAuth(request, OWNER)
@@ -126,7 +126,16 @@ export const purchasingHandlers = [
     if (po.status === 'DRAFT') { po.status = 'SENT'; po.sent_at = new Date().toISOString() }
     const lines = po.items.map((i, n) => `${n + 1}. ${i.product_name}: ${i.qty} ${i.unit_name}`).join('\n')
     const text = `Chào ${po.supplier_name}, Sỹ Mai Shop đặt hàng ${po.code}:\n${lines}\n${po.expected_date ? `Cần hàng trước ${po.expected_date}.\n` : ''}Cảm ơn!`
-    return HttpResponse.json({ text, pdf_url: `https://files.symaishop.vn/mock/${po.code}.pdf` })
+    return HttpResponse.json({ text, pdf_url: null, status: po.status })
+  }),
+  http.post(`${API}/purchase-orders/:id/cancel`, ({ request, params }) => {
+    const a = requireAuth(request, OWNER)
+    if (a.error) return a.error
+    const po = pos.find((x) => String(x.id) === params.id)
+    if (!po) return problem(404, 'NOT_FOUND', 'Không tìm thấy đơn đặt hàng')
+    if (po.status === 'RECEIVED' || po.status === 'CANCELLED') return problem(409, 'CONFLICT', 'Đơn không hủy được')
+    po.status = 'CANCELLED'
+    return HttpResponse.json(po)
   }),
   http.post(`${API}/purchase-orders/:id/receive`, ({ request, params }) => {
     const a = requireAuth(request, OWNER)

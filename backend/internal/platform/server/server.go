@@ -51,6 +51,7 @@ func New(d Deps) *chi.Mux {
 	}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, httpx.Recoverer(d.Log), httpx.AccessLog(d.Log))
+	r.Use(httpx.CORS(httpx.CORSOrigins(os.Getenv))) // POS cross-origin có credentials; /v1/store/* giữ CORS riêng
 	r.NotFound(httpx.NotFoundHandler)
 	r.MethodNotAllowed(httpx.MethodNotAllowedHandler)
 

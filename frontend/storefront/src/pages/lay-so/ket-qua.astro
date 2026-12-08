@@ -1,0 +1,7 @@
+---
+import Base from '../../layouts/Base.astro'
+import NumberResults from '../../components/lottery/NumberResults.tsx'
+---
+<Base title="Kết quả quay số" description="Danh sách người trúng giải quay số tại Sỹ Mai Shop (đã che số điện thoại)." nav="promo" path="/lay-so/ket-qua">
+  <NumberResults client:load />
+</Base>

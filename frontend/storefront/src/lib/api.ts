@@ -1,4 +1,5 @@
-import { createApiClient, newIdempotencyKey, unwrap, ApiError } from '@symai/api'
+import { createApiClient, createCampaignApi, newIdempotencyKey, unwrap, ApiError } from '@symai/api'
+import type { CheckResult, MyNumberPrize, MyWheelPrizes, PublicCampaign, SpinResult, TakeNumberInput, TakeNumberResult, WinnersResult } from '@symai/api'
 import { API_URL } from './config'
 import type { StoreOrderResult } from './types'
 import { normalizeLookup, shortagesOf, type LookupResult } from './problem'
@@ -119,4 +120,37 @@ export async function loyaltyLookup(phone: string, orderCode: string) {
   return unwrap(
     client.POST('/store/loyalty/lookup', { body: { phone, order_code: orderCode, turnstile_token: await getTurnstileToken() } }),
   )
+}
+
+// ---------------------------------------------------------------- Chương trình A/B (vòng quay, quay lấy số)
+const campaigns = createCampaignApi(client)
+
+/** Chương trình đang chạy (WHEEL, NUMBER) và NUMBER đã công bố gần đây. */
+export async function fetchActiveCampaigns(): Promise<PublicCampaign[]> {
+  await ensureMock()
+  return (await campaigns.active()).items ?? []
+}
+export async function takeNumber(id: number, body: Omit<TakeNumberInput, 'turnstile_token'>): Promise<TakeNumberResult> {
+  await ensureMock()
+  return campaigns.takeNumber(id, { ...body, turnstile_token: await getTurnstileToken() })
+}
+export async function fetchWinners(id: number): Promise<WinnersResult> {
+  await ensureMock()
+  return campaigns.winners(id)
+}
+export async function myNumber(id: number, phone: string): Promise<MyNumberPrize> {
+  await ensureMock()
+  return campaigns.myNumber(id, phone)
+}
+export async function myWheelPrizes(id: number, phone: string): Promise<MyWheelPrizes> {
+  await ensureMock()
+  return campaigns.myWheel(id, phone)
+}
+export async function checkSpins(id: number, phone: string): Promise<CheckResult> {
+  await ensureMock()
+  return campaigns.check(id, { phone, turnstile_token: await getTurnstileToken() })
+}
+export async function spinWheel(id: number, phone: string, idempotencyKey: string): Promise<SpinResult> {
+  await ensureMock()
+  return campaigns.spin(id, { phone, turnstile_token: await getTurnstileToken() }, idempotencyKey)
 }

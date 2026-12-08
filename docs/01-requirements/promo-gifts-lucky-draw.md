@@ -252,3 +252,14 @@ Migration `0280_campaigns.sql` (khung dùng chung A+B: enum, `campaigns`, `campa
 `GET ?kind=&status=` / `POST` (tạo DRAFT) / `GET /{id}` / `PATCH /{id}` (chỉ DRAFT/PAUSED được sửa điều kiện) / `POST /{id}/activate|pause|end` (activate kiểm: B cần number_min<number_max, có ≥1 giải, thể lệ không rỗng, starts<ends; A theo mục 2.2) / `PUT /{id}/prizes` (thay toàn bộ giải) / `GET /{id}/stats` / `GET /{id}/numbers?search=&limit=&cursor=` / `GET /{id}/numbers.csv` / `POST /{id}/announce` body `{"prize_id":1,"numbers":[237]}` hoặc `{"prize_id":1,"random":2}` (chọn bằng CSPRNG trong số đã cấp chưa trúng, đủ `winners`; ghi audit; không thể công bố lại cùng giải; đặt `announced_at` của chương trình khi mọi giải đã công bố) / `POST /prizes/lookup` body `{"number":237,"phone"}` hoặc `{"code"}` → thông tin người trúng + trạng thái / `POST /prizes/{kind}/{id}/fulfill|void` (kind = number|spin; ghi audit + fulfilled_by).
 Hết hạn nhận: job hằng giờ chuyển `PENDING_PICKUP` quá `pickup_days` sang `EXPIRED`.
 Mã lỗi: CAMPAIGN_NOT_ACTIVE, NUMBERS_EXHAUSTED, CAMPAIGN_INVALID (422, kèm danh sách lỗi khi activate), ALREADY_ANNOUNCED, NUMBER_NOT_ISSUED.
+
+---
+## 14. Hợp đồng API chương trình A (vòng quay) — TASK-P-04
+Migration `0281_wheel.sql`. Chi tiết trong `docs/04-api/openapi.yaml` v0.7.1.
+- `POST /store/campaigns/{id}/check` `{phone, turnstile_token}` → `{spins_available, window_ends_at|null, message}` (phản hồi chung). `POST /store/campaigns/{id}/spin` + `Idempotency-Key` → `{result, prize, voucher_code?, voucher_valid_until?, points?, pickup_code?, pickup_expires_at?, wheel_index, message}`. Rate limit 5/IP/10 phút, 10/SĐT/ngày (bucket riêng cho check và spin).
+- Đơn đủ điều kiện: của SĐT (`orders.customer_phone` hoặc khách có SĐT đó), kênh trong `channels`, POS `payment_status=PAID` (không CANCELLED/RETURNED) hoặc web `status=COMPLETED`, mốc thời gian `COALESCE(completed_at, created_at)` trong `order_window_hours` và không trước `starts_at`; giá trị = `orders.total` trừ tiền dòng SP `promo_excluded` (nếu cột có); số lượt theo bậc cao nhất đạt được; loại SĐT trong `users.phone` và `settings.shop_phone`.
+- Một đơn có thể cho nhiều lượt (`campaign_spins.spin_no`); lượt dùng đơn cũ nhất còn lượt; trần `max_spins_per_phone` (tổng) và `max_spins_per_phone_day` (ngày ICT).
+- Chọn giải: gieo `crypto/rand` theo `weight` trên TOÀN BỘ giải; trúng giải hết tồn hoặc vượt `total_budget`/`daily_budget` → giải NONE (giữ nguyên tỉ lệ các giải khác, không dồn xác suất).
+- `wheel_index` = vị trí ô theo `sort_order, id` trong `prizes` của `/store/campaigns/active` (với WHEEL gồm cả ô NONE).
+- Trạng thái lượt: NONE/VOUCHER/POINTS → `FULFILLED` ngay (trao tự động, `fulfilled_by` NULL); PHYSICAL → `PENDING_PICKUP`.
+- Voucher quà: `vouchers.allowed_phone`; logic áp voucher ở checkout (B-13) phải kiểm cột này (chưa có ở nhánh này).

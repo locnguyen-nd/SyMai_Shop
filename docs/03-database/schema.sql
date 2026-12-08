@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Sỹ Mai Shop — PostgreSQL 16 schema
--- Spec version: v0.7.0 (2026-12-08) — agent: plan (mục 21 do code ghi theo TASK-P-03)
+-- Spec version: v0.7.1 (2026-12-08) — agent: plan (mục 21 do code ghi theo TASK-P-03, TASK-P-04)
 -- Quy ước: tiền = BIGINT (VND), số lượng tồn = INT theo ĐƠN VỊ GỐC,
 --          thời gian = timestamptz (UTC), ngày HSD = date.
 -- Changelog:
@@ -10,6 +10,7 @@
 --   v0.3  Mục 10–13: thành viên & tích điểm, kiểm kê mobile theo lô, công nợ NCC, view lãi gộp theo lô.
 --         Chỉ THÊM bảng/cột/view, không đổi bảng cũ → đặt ở migration 0002+.
 --   v0.7.0 Mục 21: chương trình khuyến mại may rủi (campaigns, campaign_prizes, campaign_spins, campaign_numbers) — migration 0280.
+--   v0.7.1 Mục 21: vòng quay A: campaign_spins.spin_no (nhiều lượt/đơn), points_granted, pickup_code duy nhất, vouchers.allowed_phone — migration 0281.
 -- =====================================================================
 
 CREATE EXTENSION IF NOT EXISTS unaccent;
@@ -1245,7 +1246,7 @@ CREATE INDEX ix_store_events_time ON store_events(occurred_at, name);
 -- ---------------------------------------------------------------------
 -- 21. v0.7.0 — chương trình khuyến mại may rủi dùng chung A (WHEEL) + B (NUMBER)
 --     Migration 0280_campaigns.sql. Spec: docs/01-requirements/promo-gifts-lucky-draw.md mục 6 và 13.
---     campaign_spins tạo sẵn cho A (chưa có API). Mọi giải/số gắn SĐT chuẩn hóa 84xxxxxxxxx.
+--     campaign_spins dùng cho A (API P-04, migration 0281 bổ sung cột). Mọi giải/số gắn SĐT chuẩn hóa 84xxxxxxxxx.
 -- ---------------------------------------------------------------------
 CREATE TYPE campaign_kind   AS ENUM ('WHEEL','NUMBER');
 CREATE TYPE campaign_status AS ENUM ('DRAFT','ACTIVE','PAUSED','ENDED');
@@ -1283,16 +1284,22 @@ CREATE TABLE campaign_prizes (
 );
 CREATE INDEX ix_campaign_prizes_campaign ON campaign_prizes(campaign_id, sort_order);
 
-CREATE TABLE campaign_spins (                                  -- A: mỗi lần quay dùng 1 đơn (chưa có API)
+CREATE TABLE campaign_spins (                                  -- A: mỗi lượt quay dùng 1 lượt của 1 đơn
     id BIGSERIAL PRIMARY KEY, campaign_id BIGINT NOT NULL REFERENCES campaigns(id),
     phone TEXT NOT NULL, customer_id BIGINT REFERENCES customers(id), order_id BIGINT NOT NULL REFERENCES orders(id),
     prize_id BIGINT NOT NULL REFERENCES campaign_prizes(id), state prize_state NOT NULL,
     voucher_id BIGINT REFERENCES vouchers(id), pickup_code TEXT, pickup_expires_at TIMESTAMPTZ,
     fulfilled_by BIGINT REFERENCES users(id), fulfilled_at TIMESTAMPTZ, ip_hash TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(), CONSTRAINT uq_spin_order UNIQUE (campaign_id, order_id)
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    spin_no INT NOT NULL DEFAULT 1,            -- v0.7.1: đơn đạt bậc cao có nhiều lượt
+    points_granted INT                         -- v0.7.1: điểm đã cộng (giải POINTS)
 );
+CREATE UNIQUE INDEX ux_spin_order_no ON campaign_spins(campaign_id, order_id, spin_no);   -- thay uq_spin_order (v0.7.1)
+ALTER TABLE vouchers ADD COLUMN allowed_phone TEXT;     -- v0.7.1: voucher quà vòng quay chỉ dùng với đúng SĐT (chuẩn hóa); NULL = không giới hạn
+CREATE INDEX ix_vouchers_allowed_phone ON vouchers(allowed_phone) WHERE allowed_phone IS NOT NULL;
 CREATE INDEX ix_spins_phone ON campaign_spins(campaign_id, phone);
-CREATE INDEX ix_spins_pickup_code ON campaign_spins(pickup_code) WHERE pickup_code IS NOT NULL;
+CREATE UNIQUE INDEX ux_spins_pickup_code ON campaign_spins(pickup_code) WHERE pickup_code IS NOT NULL;
+CREATE INDEX ix_spins_created ON campaign_spins(campaign_id, created_at);
 
 CREATE TABLE campaign_numbers (                                -- B: số đã cấp; mỗi SĐT 1 số/chương trình
     id BIGSERIAL PRIMARY KEY, campaign_id BIGINT NOT NULL REFERENCES campaigns(id),

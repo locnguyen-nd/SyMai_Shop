@@ -1,10 +1,11 @@
 openapi: 3.1.0
 info:
   title: Sỹ Mai Shop API
-  version: 0.7.0
+  version: 0.7.1
   description: |
     Spec v0.2 (2026-12-06) — agent plan. v0.2: thêm Marketing & nội dung (home, khuyến mãi, voucher, blog, trang tĩnh). v0.3: tích điểm/hạng, kiểm kê mobile theo lô, công nợ NCC, báo cáo lãi gộp theo lô.
-    Changelog v0.7.0 (2026-12-08, TASK-P-03): thêm chương trình khuyến mại may rủi, phần B "Quay lấy số": tag `campaigns`, `/store/campaigns/*`, `/admin/campaigns*`, `/admin/prizes*`; schema Campaign, CampaignInput, CampaignPrize, PrizeInput, NumberRow, PrizeLookupItem. Phần A (vòng quay: check/spin) chưa có endpoint.
+    Changelog v0.7.0 (2026-12-08, TASK-P-03): thêm chương trình khuyến mại may rủi, phần B "Quay lấy số": tag `campaigns`, `/store/campaigns/*`, `/admin/campaigns*`, `/admin/prizes*`; schema Campaign, CampaignInput, CampaignPrize, PrizeInput, NumberRow, PrizeLookupItem. Phần A xem v0.7.1.
+    Changelog v0.7.1 (2026-12-08, TASK-P-04): chương trình A "Vòng quay": `POST /store/campaigns/{id}/check`, `POST /store/campaigns/{id}/spin` (Idempotency-Key), `GET /admin/campaigns/{id}/spins`; `my-prize` WHEEL trả `spins[]`; `stats` WHEEL thêm expected_cost_per_spin/wins/win_rate; `activate` nhận `expected_spins` và trả `warnings[]`; `/store/campaigns/active` trả cả ô NONE cho WHEEL.
     Quy ước:
     - Base URL: https://api.symaishop.vn/v1
     - Tiền: integer VND. Số lượng: integer theo đơn vị của unit_id trừ khi ghi base_qty.
@@ -1630,11 +1631,129 @@ paths:
         '409': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/Problem' }
+  /store/campaigns/{id}/check:
+    post:
+      tags: [store, campaigns]
+      security: []
+      description: |
+        WHEEL. Tìm đơn đủ điều kiện của SĐT (kênh trong `channels`, đã thanh toán: POS payment_status=PAID, web status=COMPLETED; trong `order_window_hours`
+        kể từ completed_at; tổng đơn trừ tiền SP promo_excluded ≥ bậc `earn_tiers`; chưa dùng hết lượt; không phải SĐT chủ shop/nhân viên; trong trần
+        max_spins_per_phone và max_spins_per_phone_day). Phản hồi chung, không nêu lý do hay nội dung đơn. Turnstile + rate limit 5 lần/IP/10 phút, 10 lần/SĐT/ngày (429).
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string, example: '0901234567' }
+                turnstile_token: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  spins_available: { type: integer }
+                  window_ends_at: { type: [string, 'null'], format: date-time, description: 'Hạn sớm nhất trong các đơn còn lượt' }
+                  message: { type: string }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /store/campaigns/{id}/spin:
+    post:
+      tags: [store, campaigns]
+      security: []
+      description: |
+        WHEEL. Trong 1 transaction: advisory lock (chương trình, SĐT) → chọn đơn đủ điều kiện cũ nhất → chọn giải bằng crypto/rand theo `weight` trên toàn bộ giải
+        (giải đã hết tồn hoặc vượt ngân sách tổng/ngày thì rơi về giải NONE) → trừ tồn, cộng spent_budget → ghi campaign_spins. VOUCHER: tạo voucher 1 lần gắn SĐT (`vouchers.allowed_phone`);
+        POINTS: cộng loyalty_ledger (ADJUST) + customers.points_balance; PHYSICAL: `pickup_code` 8 ký tự + `pickup_expires_at` (pickup_days).
+        Bắt buộc Idempotency-Key (UUID); cùng key trả lại kết quả cũ (header Idempotent-Replayed). Hết lượt: 409 NO_SPIN_AVAILABLE (chung, không nêu lý do); chương trình chưa mở: 409 CAMPAIGN_NOT_ACTIVE.
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string }
+                turnstile_token: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result: { type: string, enum: [WIN, LOSE] }
+                  prize: { type: object, properties: { id: { type: integer }, kind: { type: string, enum: [NONE, VOUCHER, POINTS, PHYSICAL] }, name: { type: string }, image_url: { type: [string, 'null'] } } }
+                  voucher_code: { type: string }
+                  voucher_valid_until: { type: string, format: date-time }
+                  points: { type: integer }
+                  pickup_code: { type: string, example: 'K7M2QX9A' }
+                  pickup_expires_at: { type: string, format: date-time }
+                  wheel_index: { type: integer, description: 'Vị trí ô trong danh sách `prizes` của GET /store/campaigns/active (sort_order, id; gồm cả ô NONE) để hoạt ảnh dừng đúng' }
+                  message: { type: string }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /admin/campaigns/{id}/spins:
+    get:
+      tags: [campaigns]
+      description: OWNER, STAFF. Lượt quay của chương trình WHEEL, mới nhất trước. `cursor` = `next_cursor` của trang trước.
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { name: phone, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string, enum: [WON, PENDING_PICKUP, FULFILLED, EXPIRED, VOID] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        phone: { type: string }
+                        order_id: { type: integer }
+                        order_code: { type: string }
+                        spin_no: { type: integer }
+                        prize_id: { type: integer }
+                        prize_kind: { type: string }
+                        prize_name: { type: string }
+                        value_vnd: { type: integer }
+                        state: { type: string }
+                        voucher_code: { type: [string, 'null'] }
+                        points_granted: { type: [integer, 'null'] }
+                        pickup_code: { type: [string, 'null'] }
+                        pickup_expires_at: { type: [string, 'null'], format: date-time }
+                        fulfilled_at: { type: [string, 'null'], format: date-time }
+                        created_at: { type: string, format: date-time }
+                  next_cursor: { type: [integer, 'null'] }
+        '404': { $ref: '#/components/responses/Problem' }
   /store/campaigns/{id}/my-prize:
     get:
       tags: [store, campaigns]
       security: []
-      description: Tra số/giải theo SĐT (rate limit như take-number; SĐT không có số trả number=null, không phân biệt lý do). `prize` và `state` chỉ có khi đã được công bố trúng và chưa VOID.
+      description: |
+        Tra số/giải theo SĐT. WHEEL trả `kind=WHEEL` và `spins[]` (id, result, prize, state, voucher_code, voucher_valid_until, points, pickup_code, pickup_expires_at, created_at; mới nhất trước).
+        NUMBER (rate limit như take-number; SĐT không có số trả number=null, không phân biệt lý do). `prize` và `state` chỉ có khi đã được công bố trúng và chưa VOID.
       parameters:
         - { $ref: '#/components/parameters/Id' }
         - { name: phone, in: query, required: true, schema: { type: string } }
@@ -1722,7 +1841,7 @@ paths:
     post:
       tags: [campaigns]
       description: |
-        OWNER. DRAFT/PAUSED → ACTIVE. 422 CAMPAIGN_INVALID kèm `errors[]` khi thiếu điều kiện:
+        OWNER. DRAFT/PAUSED → ACTIVE. Body tùy chọn `{expected_spins:N}`: WHEEL trả `warnings[]` (không chặn) khi chi phí kỳ vọng × N vượt total_budget. 422 CAMPAIGN_INVALID kèm `errors[]` khi thiếu điều kiện:
         NUMBER cần number_min < number_max, ≥1 giải (tổng số người trúng ≤ dải số), thể lệ không rỗng, ends_at ở tương lai;
         WHEEL cần tổng tỉ lệ = 100, có giải NONE, ngân sách > 0, thể lệ không rỗng. Sai trạng thái: 409.
       parameters: [ { $ref: '#/components/parameters/Id' } ]
@@ -1765,7 +1884,7 @@ paths:
       tags: [campaigns]
       description: |
         OWNER, STAFF. NUMBER: numbers_issued/numbers_total/numbers_remaining, winners_announced, pending_pickup, fulfilled, expired, voided,
-        suspicious_ips (số IP đã lấy ≥ 3 số). WHEEL: spins, spent_budget, total_budget. Kèm `prizes`.
+        suspicious_ips (số IP đã lấy ≥ 3 số). WHEEL: spins, wins, win_rate, distinct_phones, spent_budget, total_budget, remaining_budget, expected_cost_per_spin (Σ weight×value_vnd/100). Kèm `prizes`.
       parameters: [ { $ref: '#/components/parameters/Id' } ]
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
@@ -2481,6 +2600,7 @@ components:
         require_otp: { type: boolean }
         created_by: { type: [integer, 'null'] }
         created_at: { type: string, format: date-time }
+        warnings: { type: array, items: { type: string }, description: 'Chỉ có ở phản hồi activate: cảnh báo không chặn (chi phí kỳ vọng vượt ngân sách)' }
         prizes: { type: array, items: { $ref: '#/components/schemas/CampaignPrize' }, description: 'Chỉ có ở GET /{id} và các lệnh ghi' }
     CampaignInput:
       type: object

@@ -22,6 +22,9 @@ const (
 // ActionBelowCost: bán dưới giá vốn lô FEFO (BR-18/O-04).
 const ActionBelowCost = "BELOW_COST"
 
+// ActionGiftRemove: bỏ hoặc đổi quà tặng tự chèn ở POS (TASK-P-01); token do PIN OWNER cấp.
+const ActionGiftRemove = "GIFT_REMOVE"
+
 const maxApprovalTokens = 5
 
 // approvalSet gom các token client gửi; mỗi token chỉ được dùng cho đúng 1 action.

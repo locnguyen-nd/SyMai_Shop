@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Sỹ Mai Shop — PostgreSQL 16 schema
--- Spec version: v0.7.0 (2026-12-08) — agent: plan/code (TASK-P-01)
+-- Spec version: v0.7.1 (2026-12-08) — agent: plan (đồng bộ migration 0250/0260 lô 6)
 -- Quy ước: tiền = BIGINT (VND), số lượng tồn = INT theo ĐƠN VỊ GỐC,
 --          thời gian = timestamptz (UTC), ngày HSD = date.
 -- Changelog:
@@ -11,6 +11,9 @@
 --         Chỉ THÊM bảng/cột/view, không đổi bảng cũ → đặt ở migration 0002+.
 --   v0.7.0 Mục 21: chương trình C "Tặng quà khi mua" (promotions mở rộng, promotion_buy_conditions, promotion_gifts, products.promo_excluded/is_gift_only,
 --         order_returns.gift_deduction, approval GIFT_REMOVE). Migration 0270_gift_promotions.sql; promotion_items.gift_* deprecated.
+--   v0.7.1 Đồng bộ code lô 6: v_batch_profit.day tính theo ngày Việt Nam ((completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) — migration 0260_batch_profit_vn_day.sql
+--         (cột/kiểu giữ nguyên nên v_net_profit_month vẫn dùng được). product_groups/products.group_id/variant_values đã khớp migration 0250_product_groups.sql (không đổi schema).
+--         Ghi chú: vouchers.usage_limit hiển thị ở API là `total_limit`; promotion_items.per_order_limit lưu `per_customer_limit` của flash sale. Số migration kế: 0280+.
 -- =====================================================================
 
 CREATE EXTENSION IF NOT EXISTS unaccent;
@@ -844,7 +847,7 @@ ALTER TYPE movement_type ADD VALUE IF NOT EXISTS 'SUPPLIER_RETURN';
 -- 13. Lãi gộp theo lô — v0.3 (L-01)
 -- ---------------------------------------------------------------------
 CREATE VIEW v_batch_profit AS
-SELECT o.completed_at::date AS day, o.channel, b.id AS batch_id, b.batch_code, b.expiry_date,
+SELECT (o.completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day, o.channel, b.id AS batch_id, b.batch_code, b.expiry_date,
        p.id AS product_id, p.name AS product_name, p.brand_id, b.supplier_id, oi.promotion_id,
        (oib.base_qty - oib.returned_qty) AS qty_sold_base,
        -- doanh thu dòng phân bổ theo tỉ lệ base_qty của lô trong dòng

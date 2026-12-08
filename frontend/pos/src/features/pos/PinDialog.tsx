@@ -5,12 +5,14 @@ import { Button } from '../../components/Button'
 import { TextField } from '../../components/Field'
 import { Modal } from './Modal'
 
-export type ApprovalAction = Extract<Schemas['ApprovalAction'], 'DISCOUNT_OVER_LIMIT' | 'DEBT_OVER_LIMIT' | 'BELOW_COST'>
+/** GIFT_REMOVE (bỏ/đổi quà tặng, PIN OWNER) chưa có trong schema.d.ts: hợp đồng mục 12 promo-gifts-lucky-draw.md. */
+export type ApprovalAction = Extract<Schemas['ApprovalAction'], 'DISCOUNT_OVER_LIMIT' | 'DEBT_OVER_LIMIT' | 'BELOW_COST'> | 'GIFT_REMOVE'
 
 export const APPROVAL_REASON: Record<ApprovalAction, string> = {
   DISCOUNT_OVER_LIMIT: 'Giảm giá vượt hạn mức của bạn.',
   DEBT_OVER_LIMIT: 'Ghi nợ vượt hạn mức của khách.',
   BELOW_COST: 'Có dòng bán dưới giá vốn.',
+  GIFT_REMOVE: 'Bỏ hoặc đổi quà tặng của chương trình khuyến mãi.',
 }
 
 /** Quản lý nhập PIN → approval_token (dùng 1 lần, TTL 2 phút) cho thao tác vượt quyền. */
@@ -44,7 +46,7 @@ function PinForm({ action, onApproved, onCancel }: { action: ApprovalAction; onA
     setBusy(true)
     setError('')
     try {
-      const res = await unwrap(api.POST('/auth/verify-pin', { body: { pin, action, ...(needReason ? { reason: reason.trim() } : {}) } }))
+      const res = await unwrap(api.POST('/auth/verify-pin', { body: { pin, action: action as Schemas['ApprovalAction'], ...(needReason ? { reason: reason.trim() } : {}) } }))
       if (!res.approval_token) throw new Error('Không nhận được mã duyệt')
       onApproved(res.approval_token)
     } catch (err) {

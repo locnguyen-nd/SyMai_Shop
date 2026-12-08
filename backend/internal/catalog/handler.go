@@ -34,6 +34,7 @@ func Mount(v1 chi.Router, pool *pgxpool.Pool, tokens *auth.TokenManager, r2 R2Co
 			w.Use(auth.RequireRole(auth.RoleOwner))
 			w.Post("/products", httpx.Handle(h.CreateProduct))
 			w.Put("/products/{id}", httpx.Handle(h.UpdateProduct))
+			w.Patch("/products/{id}", httpx.Handle(h.PatchProduct))
 			w.Post("/products/{id}/images/presign", httpx.Handle(h.Presign))
 			w.Post("/brands", httpx.Handle(h.CreateBrand))
 			w.Post("/categories", httpx.Handle(h.CreateCategory))
@@ -172,6 +173,30 @@ func (h *Handler) UpdateProduct(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	if err := h.Store.Update(r.Context(), id, in); err != nil {
+		return err
+	}
+	p, err := h.Store.Get(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, p)
+	return nil
+}
+
+// PatchProduct: PATCH /products/{id} (OWNER) cập nhật một phần cờ promo_excluded / is_gift_only.
+func (h *Handler) PatchProduct(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in ProductFlagsPatch
+	if err := httpx.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	if in.PromoExcluded == nil && in.IsGiftOnly == nil {
+		return httpx.Validation(httpx.FieldError{Field: "body", Message: "promo_excluded or is_gift_only required"})
+	}
+	if err := h.Store.PatchFlags(r.Context(), id, in); err != nil {
 		return err
 	}
 	p, err := h.Store.Get(r.Context(), id)

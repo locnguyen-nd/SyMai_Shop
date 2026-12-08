@@ -85,14 +85,14 @@ func LoadReceipt(ctx context.Context, q DB, orderID int64) (ReceiptData, error) 
 		d.PointsBalance = *bal
 	}
 
-	rows, err := q.Query(ctx, `SELECT product_name, unit_name, qty, unit_price, discount_amount, line_total
+	rows, err := q.Query(ctx, `SELECT product_name, unit_name, qty, unit_price, discount_amount, line_total, is_gift
 		FROM order_items WHERE order_id = $1 ORDER BY id`, orderID)
 	if err != nil {
 		return d, err
 	}
 	for rows.Next() {
 		var l ReceiptLine
-		if err := rows.Scan(&l.Name, &l.UnitName, &l.Qty, &l.UnitPrice, &l.Discount, &l.LineTotal); err != nil {
+		if err := rows.Scan(&l.Name, &l.UnitName, &l.Qty, &l.UnitPrice, &l.Discount, &l.LineTotal, &l.IsGift); err != nil {
 			rows.Close()
 			return d, err
 		}

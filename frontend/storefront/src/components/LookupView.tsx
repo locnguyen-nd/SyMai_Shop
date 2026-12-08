@@ -3,6 +3,8 @@ import { ApiError, lookupOrder } from '../lib/api'
 import { FREE_SHIP_TEXT } from '../lib/config'
 import { formatVND } from '../lib/format'
 import { ORDER_STATUS_TEXT as STATUS, PAYMENT_STATUS_TEXT } from '../lib/problem'
+import { splitItems } from '../lib/gifts'
+import { OrderGifts } from './GiftPromo'
 
 export default function LookupView() {
   const [code, setCode] = useState('')
@@ -53,7 +55,7 @@ export default function LookupView() {
             Đơn <b>{res.code}</b>: <b className="text-mint-700">{STATUS[res.status] ?? res.status}</b>
           </p>
           <ul className="my-2 list-disc pl-5">
-            {res.items.map((i, k) => (
+            {splitItems(res.items).paid.map((i, k) => (
               <li key={k}>
                 {i.product_name}
                 {i.unit_name ? ` (${i.unit_name})` : ''} × {i.qty}
@@ -61,6 +63,7 @@ export default function LookupView() {
               </li>
             ))}
           </ul>
+          <OrderGifts gifts={splitItems(res.items).gifts.map((g) => ({ name: g.product_name, unit: g.unit_name, qty: g.qty }))} />
           {res.payment_status && (
             <p className="m-0 text-sm text-muted">
               Thanh toán: {PAYMENT_STATUS_TEXT[res.payment_status] ?? res.payment_status}

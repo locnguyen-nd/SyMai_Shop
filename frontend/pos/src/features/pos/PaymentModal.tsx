@@ -21,6 +21,8 @@ import {
   type PaymentPlan, type Totals,
 } from './money'
 
+import { GIFT_TOKEN_TTL_MS, giftQtyGiven, needsGiftApproval, toOverrides, type DisplayGift, type GiftChoices } from './giftLogic'
+
 type Order = Schemas['Order']
 export type PayMode = 'CASH' | 'BANK' | 'DEBT' | 'MIXED'
 
@@ -33,6 +35,10 @@ export interface PaySession {
   orderDiscount: number
   note: string
   totals: Totals
+  /** Lựa chọn bỏ/đổi quà tặng (đã duyệt PIN OWNER lúc chọn) → gửi gift_overrides. */
+  giftChoices?: GiftChoices
+  /** Quà hiển thị trong cửa sổ thanh toán (đã gồm trạng thái bỏ/đổi). */
+  gifts?: DisplayGift[]
 }
 
 const PRINT_KEY = 'symai.pos.print'
@@ -107,6 +113,11 @@ function PayForm({
   const pendingActions = useRef<ApprovalAction[]>([])
   const freshTokens = () => [...approvalRef.current.values()].filter((a) => Date.now() - a.at < 100_000).map((a) => a.token)
   const [sentCash, setSentCash] = useState<number | null>(null)
+  // Token GIFT_REMOVE gửi riêng trong gift_overrides (không đưa vào approval_token(s) để tránh dùng 2 lần).
+  const giftChoices = session.giftChoices ?? {}
+  const hasGiftChoices = Object.keys(giftChoices).length > 0
+  const giftTokenRef = useRef<{ token: string; at: number } | null>(null)
+  const giftTokenFresh = () => (giftTokenRef.current ? Date.now() - giftTokenRef.current.at < GIFT_TOKEN_TTL_MS : Object.values(giftChoices).every((c) => Date.now() - c.at < GIFT_TOKEN_TTL_MS))
 
   const plan: PaymentPlan = useMemo(() => {
     if (mode === 'CASH') return { cash: total, transfer: 0, debt: 0, cashReceived: received ? parseMoney(received) : total }
@@ -201,11 +212,12 @@ function PayForm({
     setError(null)
     const sendsOrderRef = plan.transfer > 0 && !!qrRef.current
     setSentCash(plan.cash > 0 ? (plan.cashReceived ?? plan.cash) : null)
-    const body: Schemas['PosOrderInput'] = {
+    const body: Schemas['PosOrderInput'] & { gift_overrides?: ReturnType<typeof toOverrides> } = {
       customer_id: customer?.id ?? null,
       items: lines.map((l) => ({ unit_id: l.unit_id, qty: l.qty, unit_price: l.price, discount_amount: Math.min(l.discount, l.price * l.qty) })),
       order_discount: totals.orderDiscount,
       payments: check.payments,
+      ...(hasGiftChoices ? { gift_overrides: toOverrides(giftChoices, giftTokenRef.current?.token || undefined) } : {}),
       ...(tokens.length === 1 ? { approval_token: tokens[0] } : {}),
       ...(tokens.length > 1 ? { approval_tokens: tokens } : {}),
       ...(session.note.trim() ? { note: session.note.trim() } : {}),
@@ -242,6 +254,7 @@ function PayForm({
         // Backend: meta.actions = các action còn thiếu token (một đơn có thể cần nhiều action).
         // Spec 0.6.1: meta.action (1 action); backend cũ trả meta.actions[] (giữ tương thích 1 phiên bản).
         const meta = err.problem?.meta
+        if (needsGiftApproval(meta)) giftTokenRef.current = { token: '', at: 0 }
         const legacy = Array.isArray(meta?.actions) ? (meta.actions as string[]) : undefined
         const wanted = (legacy ?? [meta?.action ?? (err.code === 'DEBT_LIMIT_EXCEEDED' ? 'DEBT_OVER_LIMIT' : 'DISCOUNT_OVER_LIMIT')]).filter(
           (a): a is ApprovalAction => a in APPROVAL_REASON,
@@ -271,6 +284,7 @@ function PayForm({
     const need: ApprovalAction[] = []
     if (discountOver && !hasApproval('DISCOUNT_OVER_LIMIT')) need.push('DISCOUNT_OVER_LIMIT')
     if (debtOver && !hasApproval('DEBT_OVER_LIMIT')) need.push('DEBT_OVER_LIMIT')
+    if (hasGiftChoices && !giftTokenFresh()) need.push('GIFT_REMOVE')
     if (need.length) {
       pendingActions.current = need.slice(1)
       setPin(need[0])
@@ -294,9 +308,12 @@ function PayForm({
 
   // Gọi submit sau khi state transferReceived đã cập nhật: BANK không cần chờ vì check.ok không phụ thuộc nó.
   function submitAfterConfirm() {
-    if (discountOver && !hasApproval('DISCOUNT_OVER_LIMIT')) {
-      pendingActions.current = []
-      setPin('DISCOUNT_OVER_LIMIT')
+    const need: ApprovalAction[] = []
+    if (discountOver && !hasApproval('DISCOUNT_OVER_LIMIT')) need.push('DISCOUNT_OVER_LIMIT')
+    if (hasGiftChoices && !giftTokenFresh()) need.push('GIFT_REMOVE')
+    if (need.length) {
+      pendingActions.current = need.slice(1)
+      setPin(need[0])
       return
     }
     void send(freshTokens())
@@ -346,6 +363,19 @@ function PayForm({
           <b data-testid="pay-total" className="text-3xl text-brand-800">{formatVND(total)}</b>
         </div>
       </div>
+
+      {(session.gifts?.length ?? 0) > 0 && (
+        <div data-testid="pay-gifts" className="rounded-[10px] border border-dashed border-emerald-400 bg-emerald-50 px-3 py-2 text-base text-emerald-900">
+          <b>Quà tặng kèm ({giftQtyGiven(session.gifts!)})</b>
+          <ul className="m-0 list-none p-0">
+            {session.gifts!.map((g) => (
+              <li key={g.key} className={g.state === 'REMOVED' ? 'text-muted line-through' : ''}>
+                {g.product_name} · {g.unit_name} × {g.qty}{g.state === 'REMOVED' ? ' (đã bỏ)' : g.state === 'SWAPPED' ? ' (đã đổi)' : ''}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div role="tablist" aria-label="Hình thức thanh toán" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {MODES.map((m) => (
@@ -503,7 +533,8 @@ function PayForm({
         action={pin}
         onCancel={() => setPin(null)}
         onApproved={(token) => {
-          if (pin) approvalRef.current.set(pin, { token, at: Date.now() })
+          if (pin === 'GIFT_REMOVE') giftTokenRef.current = { token, at: Date.now() }
+          else if (pin) approvalRef.current.set(pin, { token, at: Date.now() })
           const next = pendingActions.current.shift()
           if (next) {
             setPin(next)

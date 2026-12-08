@@ -174,3 +174,23 @@ func TestMoneyAndWrap(t *testing.T) {
 		}
 	}
 }
+
+// TASK-P-01: dòng quà in ở mục "QUÀ TẶNG" (giá 0), ảnh cao hơn bản không quà; phiếu đóng gói đánh dấu quà.
+func TestReceiptGiftSection(t *testing.T) {
+	d, shop := fixture()
+	base, err := RenderReceipt(d, shop, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Lines = append(d.Lines, ReceiptLine{Name: "Khăn xô sơ sinh", UnitName: "Cái", Qty: 2, IsGift: true})
+	withGift, err := RenderReceipt(d, shop, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withGift.Bounds().Dy() <= base.Bounds().Dy() {
+		t.Fatalf("gift section must add height: %d <= %d", withGift.Bounds().Dy(), base.Bounds().Dy())
+	}
+	if _, err := RenderPackingSlip(d, shop, 58); err != nil {
+		t.Fatal(err)
+	}
+}

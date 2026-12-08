@@ -5,7 +5,7 @@
  *   → `astro build` chạy được khi chưa có backend.
  */
 import { createApiClient, unwrap } from '@symai/api'
-import type { Schemas } from '@symai/api'
+import type { GiftPromoPublic, Schemas } from '@symai/api'
 import type { Facets, Flash, Label, Product } from './types'
 
 export type Promotion = Schemas['Promotion']
@@ -26,6 +26,17 @@ function normalizeFlash(f: Raw | null | undefined): Flash | null {
     qty_limit: Number(f.qty_limit ?? 0),
     server_now: String(f.server_now ?? new Date().toISOString()),
   }
+}
+
+function normalizeGiftPromos(v: unknown): GiftPromoPublic[] {
+  if (!Array.isArray(v)) return []
+  return (v as Raw[]).map((g) => ({
+    promotion_id: Number(g.promotion_id),
+    name: String(g.name ?? ''),
+    summary: String(g.summary ?? ''),
+    gifts: ((g.gifts as Raw[] | undefined) ?? []).map((x) => ({ name: String(x.name ?? ''), qty: Number(x.qty ?? 1), image_url: (x.image_url as string | null) ?? null })),
+    ends_at: (g.ends_at as string | null) ?? null,
+  }))
 }
 
 function normalize(p: Raw): Product {
@@ -57,6 +68,7 @@ function normalize(p: Raw): Product {
       color_key: (l.color_key as Label['color_key']) ?? 'brand',
     })),
     flash: normalizeFlash(p.flash as Raw | null | undefined),
+    gift_promos: normalizeGiftPromos(p.gift_promos),
   }
 }
 

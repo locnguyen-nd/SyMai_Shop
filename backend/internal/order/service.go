@@ -25,6 +25,7 @@ import (
 	"github.com/symaishop/symaishop/internal/orderref"
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
+	"github.com/symaishop/symaishop/internal/promo"
 )
 
 // Mã lỗi nghiệp vụ (openapi Problem.code).
@@ -102,6 +103,10 @@ type line struct {
 	itemID    int64
 
 	belowCost bool
+
+	// dòng quà tặng tự chèn (TASK-P-01): giá 0, bỏ qua kiểm tra dưới giá vốn và giảm giá
+	isGift  bool
+	promoID int64
 }
 
 type discountCheck struct {
@@ -215,6 +220,29 @@ func validate(in *PosOrderInput) error {
 	if in.OrderRef != "" && !refRe.MatchString(in.OrderRef) {
 		add("order_ref", "must look like SM + 10 digits")
 	}
+	if len(in.GiftOverrides) > 20 {
+		add("gift_overrides", "at most 20 entries")
+	}
+	seenPromo := map[int64]bool{}
+	for i, ov := range in.GiftOverrides {
+		f := fmt.Sprintf("gift_overrides[%d].", i)
+		if ov.PromotionID <= 0 || seenPromo[ov.PromotionID] {
+			add(f+"promotion_id", "required and unique")
+		}
+		seenPromo[ov.PromotionID] = true
+		switch ov.Action {
+		case "REMOVE":
+		case "SWAP":
+			if ov.UnitID <= 0 {
+				add(f+"unit_id", "required for SWAP")
+			}
+			if ov.Qty < 0 || ov.Qty > maxQty {
+				add(f+"qty", "out of range")
+			}
+		default:
+			add(f+"action", "must be REMOVE or SWAP")
+		}
+	}
 	if len(in.ApprovalTokens) > maxApprovalTokens {
 		add("approval_tokens", fmt.Sprintf("at most %d tokens", maxApprovalTokens))
 	}
@@ -239,7 +267,7 @@ func (s *Service) loadUnits(ctx context.Context, items []ItemInput) (map[int64]u
 		ids = append(ids, it.UnitID)
 	}
 	rows, err := s.pool.Query(ctx,
-		`SELECT u.id, u.product_id, u.name, u.factor, u.price, u.is_sellable, p.name, p.is_active
+		`SELECT u.id, u.product_id, u.name, u.factor, u.price, u.is_sellable AND NOT p.is_gift_only, p.name, p.is_active
 		   FROM product_units u JOIN products p ON p.id = u.product_id WHERE u.id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
@@ -403,10 +431,35 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 	var orderApprover int64
 	var reasons []string
 
-	// 1. khóa product_stock tăng dần (trước khóa khách hàng để mọi TX cùng thứ tự)
+	// 1. khóa product_stock tăng dần (trước khóa khách hàng để mọi TX cùng thứ tự). Gồm cả SP quà ứng viên và SP đổi quà.
+	nReal := len(lines)
 	pids := make([]int64, 0, len(lines))
-	for _, l := range lines {
+	cart := make([]promo.CartLine, len(lines))
+	for i, l := range lines {
 		pids = append(pids, l.u.ProductID)
+		cart[i] = promo.CartLine{UnitID: l.u.ID, Qty: l.in.Qty, UnitPrice: l.price, Discount: l.in.DiscountAmount}
+	}
+	giftPids, err := promo.GiftProductIDs(ctx, tx, "POS", cart)
+	if err != nil {
+		return nil, err
+	}
+	pids = append(pids, giftPids...)
+	lockedSet := map[int64]bool{}
+	for _, id := range pids {
+		lockedSet[id] = true
+	}
+	swapUnits := map[int64]unitRow{}
+	for _, ov := range in.GiftOverrides {
+		if ov.Action != "SWAP" {
+			continue
+		}
+		u, err := loadSwapUnit(ctx, tx, ov.UnitID)
+		if err != nil {
+			return nil, err
+		}
+		swapUnits[ov.UnitID] = u
+		pids = append(pids, u.ProductID)
+		lockedSet[u.ProductID] = true
 	}
 	if err := inventory.LockProducts(ctx, tx, pids); err != nil {
 		return nil, err
@@ -414,6 +467,34 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 	if in.OrderRef != "" { // ref VietQR phải do chính thu ngân cấp, chưa dùng, chưa hết hạn (409 CONFLICT nếu sai)
 		if err := orderref.Claim(ctx, tx, p.UserID, in.OrderRef, s.now()); err != nil {
 			return nil, err
+		}
+	}
+
+	// 1b. quà tặng: server tự tính (khóa promotions id tăng dần sau product_stock), áp bỏ/đổi quà có duyệt, chèn dòng giá 0.
+	gres, err := promo.Apply(ctx, tx, "POS", cart, promo.WithLock(), promo.IgnoreReserved())
+	if err != nil {
+		return nil, err
+	}
+	gifts, applied, gaudits, err := s.applyGiftOverrides(ctx, tx, p, in, gres, swapUnits)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range gifts {
+		if !lockedSet[g.ProductID] { // KM đổi giữa chừng so với lần dò: thử lại để giữ đúng thứ tự khóa
+			return nil, httpx.Conflict(httpx.CodeConflict, "Khuyến mãi vừa thay đổi", "gift promotions changed during checkout, retry")
+		}
+		lines = append(lines, &line{in: ItemInput{UnitID: g.UnitID, Qty: g.Qty},
+			u:     unitRow{ID: g.UnitID, ProductID: g.ProductID, UnitName: g.UnitName, Factor: g.Factor, Price: g.RetailPrice, Sellable: true, Product: g.ProductName, Active: true},
+			price: 0, isGift: true, promoID: g.PromotionID})
+	}
+	if err := promo.Record(ctx, tx, applied); err != nil {
+		return nil, err
+	}
+	audits = append(audits, gaudits...)
+	for _, a := range gaudits {
+		if a.approver != 0 {
+			orderApprover = a.approver
+			reasons = append(reasons, ActionGiftRemove)
 		}
 	}
 
@@ -514,7 +595,7 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 	o.cogs = cogs
 
 	// 5b. duyệt: giảm quá hạn mức + bán dưới giá vốn lô FEFO (BR-18/O-04). Thiếu token -> 403 (rollback toàn bộ TX).
-	below := findBelowCost(lines, in.OrderDiscount, subtotal)
+	below := findBelowCost(lines[:nReal], in.OrderDiscount, subtotal)
 	var missing []string
 	if disc.need {
 		if ap, ok, err := aps.take(ctx, tx, ActionDiscountOverLimit); err != nil {
@@ -574,9 +655,13 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 	// 6. dòng đơn + lô đã xuất
 	b := &pgx.Batch{}
 	for _, l := range lines {
-		b.Queue(`INSERT INTO order_items (order_id, product_id, unit_id, product_name, unit_name, factor, qty, unit_price, discount_amount, line_total, cogs_amount, sold_below_cost)
-		         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-			o.ID, l.u.ProductID, l.u.ID, l.u.Product, l.u.UnitName, l.u.Factor, l.in.Qty, l.price, l.in.DiscountAmount, l.lineTotal, l.cogs, l.belowCost)
+		var promoID *int64
+		if l.isGift {
+			promoID = &l.promoID
+		}
+		b.Queue(`INSERT INTO order_items (order_id, product_id, unit_id, product_name, unit_name, factor, qty, unit_price, discount_amount, line_total, cogs_amount, sold_below_cost, is_gift, promotion_id)
+		         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+			o.ID, l.u.ProductID, l.u.ID, l.u.Product, l.u.UnitName, l.u.Factor, l.in.Qty, l.price, l.in.DiscountAmount, l.lineTotal, l.cogs, l.belowCost, l.isGift, promoID)
 	}
 	br := tx.SendBatch(ctx, b)
 	for _, l := range lines {
@@ -593,7 +678,7 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 	o.Items = make([]ItemOut, len(lines))
 	for i, l := range lines {
 		it := ItemOut{ID: l.itemID, ProductName: l.u.Product, UnitName: l.u.UnitName, Qty: l.in.Qty, UnitPrice: l.price,
-			DiscountAmount: l.in.DiscountAmount, LineTotal: l.lineTotal, Batches: make([]BatchOut, 0, len(l.allocs))}
+			DiscountAmount: l.in.DiscountAmount, LineTotal: l.lineTotal, IsGift: l.isGift, Batches: make([]BatchOut, 0, len(l.allocs))}
 		for _, a := range l.allocs {
 			oiIDs, bIDs, bQty, bCosts = append(oiIDs, l.itemID), append(bIDs, a.BatchID), append(bQty, int32(a.BaseQty)), append(bCosts, a.UnitCost)
 			var exp *string

@@ -22,6 +22,7 @@ import (
 	"github.com/symaishop/symaishop/internal/payment/vietqr"
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
+	giftpromo "github.com/symaishop/symaishop/internal/promo"
 )
 
 // Mã lỗi.
@@ -240,8 +241,8 @@ func buildQR(b vietqr.BankInfo, code string, amount int64, exp time.Time) (*viet
 		AccountName: b.AccountName, Amount: amount, Content: code}, nil
 }
 
-// createTx thứ tự khóa: advisory(phone, ip) -> product_stock (id tăng dần) -> promotion_items (id tăng dần) -> customers
-// -> daily_counters. Đặt hàng web chỉ giữ chỗ (qty_reserved), không đổi qty_on_hand (AC6).
+// createTx thứ tự khóa: advisory(phone, ip) -> product_stock (id tăng dần, gồm cả SP quà) -> promotion_items (id tăng dần)
+// -> promotions (quà, id tăng dần) -> customers -> daily_counters. Đặt hàng web chỉ giữ chỗ (qty_reserved), không đổi qty_on_hand (AC6).
 func (s *Service) createTx(ctx context.Context, tx pgx.Tx, in *OrderInput, phone string, items []OrderItemInput, ip string) (*OrderCreated, time.Time, error) {
 	now := s.now()
 	// 0. rate limit chính xác theo SĐT (khóa advisory) và IP
@@ -279,7 +280,7 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, in *OrderInput, phone
 	rows, err := tx.Query(ctx,
 		`SELECT u.id, u.product_id, u.name, u.factor, u.price, u.web_price, u.compare_at_price, p.name
 		   FROM product_units u JOIN products p ON p.id = u.product_id
-		  WHERE u.id = ANY($1) AND u.is_sellable AND u.is_web_visible AND p.is_active AND p.is_web_visible`, uids)
+		  WHERE u.id = ANY($1) AND u.is_sellable AND u.is_web_visible AND p.is_active AND p.is_web_visible AND NOT p.is_gift_only`, uids)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -322,6 +323,30 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, in *OrderInput, phone
 			pids = append(pids, l.unit.productID)
 		}
 		need[l.unit.productID] += l.in.Qty * l.unit.factor
+	}
+	// sản phẩm quà ứng viên (giá tạm tính không khóa) cũng phải khóa product_stock trước, đúng thứ tự id
+	pre, err := loadPromos(ctx, tx, uids, false)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	preCart := make([]giftpromo.CartLine, len(lines))
+	for i, l := range lines {
+		pr, _ := pickPrice(l.unit, pre[l.unit.id], l.in.Qty)
+		preCart[i] = giftpromo.CartLine{UnitID: l.unit.id, Qty: l.in.Qty, UnitPrice: pr}
+	}
+	giftPids, err := giftpromo.GiftProductIDs(ctx, tx, "WEB", preCart)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	locked := map[int64]bool{}
+	for _, id := range pids {
+		locked[id] = true
+	}
+	for _, id := range giftPids {
+		if !locked[id] {
+			locked[id] = true
+			pids = append(pids, id)
+		}
 	}
 	sort.Slice(pids, func(i, j int) bool { return pids[i] < pids[j] })
 	if err := inventory.LockProducts(ctx, tx, pids); err != nil {
@@ -386,6 +411,25 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, in *OrderInput, phone
 		}
 	}
 
+	// 3b. quà tặng (TASK-P-01): server tự tính, khóa promotions (id tăng dần) sau product_stock và promotion_items
+	cart := make([]giftpromo.CartLine, len(lines))
+	for i, l := range lines {
+		cart[i] = giftpromo.CartLine{UnitID: l.unit.id, Qty: l.in.Qty, UnitPrice: l.price}
+	}
+	gres, err := giftpromo.Apply(ctx, tx, "WEB", cart, giftpromo.WithLock())
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	for _, g := range gres.Gifts {
+		if !locked[g.ProductID] { // KM đổi giữa chừng so với lần dò: yêu cầu thử lại để giữ đúng thứ tự khóa
+			return nil, time.Time{}, httpx.Conflict(httpx.CodeConflict, "Khuyến mãi vừa thay đổi", "gift promotions changed during checkout, retry")
+		}
+		need[g.ProductID] += g.Qty * g.Factor
+	}
+	if err := giftpromo.Record(ctx, tx, gres.Applied); err != nil {
+		return nil, time.Time{}, err
+	}
+
 	// 4. khách theo SĐT chuẩn hóa
 	var custID int64
 	err = tx.QueryRow(ctx, `SELECT id FROM customers WHERE phone = $1`, phone).Scan(&custID)
@@ -435,6 +479,15 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, in *OrderInput, phone
 		}
 	}
 
+	for _, g := range gres.Gifts {
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO order_items (order_id, product_id, unit_id, product_name, unit_name, factor, qty, unit_price, discount_amount, line_total, promotion_id, is_gift)
+			 VALUES ($1,$2,$3,$4,$5,$6,$7,0,0,0,$8,true)`,
+			orderID, g.ProductID, g.UnitID, g.ProductName, g.UnitName, g.Factor, g.Qty, g.PromotionID); err != nil {
+			return nil, time.Time{}, err
+		}
+	}
+
 	// 6. reservation (không đổi qty_on_hand)
 	hours := auth.SettingInt(ctx, tx, "reservation_hours")
 	if hours <= 0 {
@@ -442,6 +495,9 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, in *OrderInput, phone
 	}
 	expires := now.Add(time.Duration(hours) * time.Hour)
 	for _, pid := range pids {
+		if need[pid] <= 0 {
+			continue
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO stock_reservations (order_id, product_id, base_qty, expires_at) VALUES ($1,$2,$3,$4)`, orderID, pid, need[pid], expires); err != nil {
 			return nil, time.Time{}, err
 		}
@@ -454,7 +510,7 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, in *OrderInput, phone
 	}
 
 	// 7. outbox order.created: 1 dòng mỗi kênh (I-02 xử lý/fan-out sau). Payload không chứa SĐT/địa chỉ.
-	payload, _ := json.Marshal(map[string]any{"order_id": orderID, "code": code, "total": subtotal, "item_count": len(lines),
+	payload, _ := json.Marshal(map[string]any{"order_id": orderID, "code": code, "total": subtotal, "item_count": len(lines) + len(gres.Gifts),
 		"fulfillment": in.Fulfillment, "payment_method": in.PaymentMethod, "utm": cleanUTM(in.UTM)})
 	for _, ch := range []string{"zalo_bot", "webpush", "sse"} {
 		if _, err := tx.Exec(ctx, `INSERT INTO outbox_events (event_type, channel, payload) VALUES ('order.created',$1,$2::jsonb)`, ch, payload); err != nil {
@@ -512,7 +568,7 @@ func (s *Service) handleLookup(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT product_name, unit_name, qty, unit_price, line_total FROM order_items WHERE order_id = $1 ORDER BY id`, id)
+	rows, err := s.pool.Query(ctx, `SELECT product_name, unit_name, qty, unit_price, line_total, is_gift FROM order_items WHERE order_id = $1 ORDER BY id`, id)
 	if err != nil {
 		return err
 	}
@@ -523,12 +579,13 @@ func (s *Service) handleLookup(w http.ResponseWriter, r *http.Request) error {
 		Qty         int64  `json:"qty"`
 		UnitPrice   int64  `json:"unit_price"`
 		LineTotal   int64  `json:"line_total"`
+		IsGift      bool   `json:"is_gift"`
 	}
 	items := []item{}
 	for rows.Next() {
 		var it item
 		var qty int32
-		if err := rows.Scan(&it.ProductName, &it.UnitName, &qty, &it.UnitPrice, &it.LineTotal); err != nil {
+		if err := rows.Scan(&it.ProductName, &it.UnitName, &qty, &it.UnitPrice, &it.LineTotal, &it.IsGift); err != nil {
 			return err
 		}
 		it.Qty = int64(qty)

@@ -11,6 +11,12 @@ import { useMinWidth } from '../../lib/useMediaQuery'
 import { CartLineRow } from './CartLineRow'
 import { selectActive, useCart, type CartLine } from './cartStore'
 import { CustomerBox } from './CustomerBox'
+import { GiftLineRow, GiftNotices } from './GiftLines'
+import { GiftSwapDialog } from './GiftSwapDialog'
+import { displayGifts, giftQtyGiven, pruneChoices, type DisplayGift, type GiftChoices } from './giftLogic'
+import { useGiftChoices } from './giftStore'
+import { usePosQuote } from './usePosQuote'
+import { PinDialog } from './PinDialog'
 import { DiscountDialog, type DiscountTarget } from './DiscountDialog'
 import { calcTotals } from './money'
 import { PaymentModal, type PayMode, type PaySession } from './PaymentModal'
@@ -34,10 +40,21 @@ export function PosPage() {
   const scanRef = useRef<HTMLInputElement>(null)
   const customerRef = useRef<HTMLInputElement>(null)
 
+  // ---------- Quà tặng (chương trình C): server tính qua /pos/quote, thu ngân bỏ/đổi cần PIN OWNER ----------
+  const { quote, failed: quoteFailed } = usePosQuote(tab.lines)
+  const rawChoices = useGiftChoices((s) => s.byTab[tab.id])
+  const choices: GiftChoices = useMemo(() => pruneChoices(rawChoices ?? {}, quote.gifts), [rawChoices, quote.gifts])
+  const gifts = useMemo(() => displayGifts(quote.gifts, choices), [quote.gifts, choices])
+  const [giftPin, setGiftPin] = useState<{ gift: DisplayGift; swap?: { unit: Schemas['SellableUnit']; qty: number } } | null>(null)
+  const [swapTarget, setSwapTarget] = useState<DisplayGift | null>(null)
+  useEffect(() => {
+    if (!quoteFailed) useGiftChoices.getState().prune(tab.id, quote.gifts)
+  }, [tab.id, quote.gifts, quoteFailed])
+
   const totals = useMemo(() => calcTotals(tab.lines, tab.orderDiscount), [tab.lines, tab.orderDiscount])
   const itemCount = tab.lines.reduce((s, l) => s + l.qty, 0)
   const selectedLine = tab.lines.find((l) => l.lid === selected) ?? tab.lines[tab.lines.length - 1]
-  const modalOpen = pay !== null || discountTarget !== null
+  const modalOpen = pay !== null || discountTarget !== null || giftPin !== null || swapTarget !== null
 
   const focusScan = useCallback(() => {
     if (desktop) scanRef.current?.focus()
@@ -92,6 +109,8 @@ export function PosPage() {
       orderDiscount: tab.orderDiscount,
       note: tab.note,
       totals,
+      giftChoices: choices,
+      gifts,
     })
   }
 
@@ -262,13 +281,24 @@ export function PosPage() {
                   }}
                 />
               ))}
+              {gifts.map((g) => (
+                <GiftLineRow
+                  key={g.key}
+                  gift={g}
+                  onRemove={() => setGiftPin({ gift: g })}
+                  onSwap={() => setSwapTarget(g)}
+                  onRestore={() => useGiftChoices.getState().restore(tab.id, g.promotion_id)}
+                />
+              ))}
             </ul>
           )}
+          {!empty && <div className="mt-2"><GiftNotices hints={quote.hints} warnings={quote.warnings} /></div>}
         </div>
 
         <aside aria-label="Tổng tiền" className="flex flex-col gap-3 xl:sticky xl:top-4 xl:col-start-2 xl:row-start-2 xl:self-start">
           <Card className="flex flex-col gap-2 text-base">
             <div className="flex justify-between"><span>Tạm tính</span><span data-testid="subtotal">{formatVND(totals.subtotal)}</span></div>
+            {giftQtyGiven(gifts) > 0 && <div className="flex justify-between text-emerald-800" data-testid="gift-summary"><span>Quà tặng kèm</span><span>{giftQtyGiven(gifts)} món · 0</span></div>}
             <div className="flex items-center justify-between gap-2">
               <button type="button" onClick={() => setDiscountTarget({ kind: 'order' })} className="min-h-11 rounded-[10px] border border-dashed border-brand-600 px-3 text-base font-medium text-brand-800">
                 Giảm giá đơn {desktop && '(F6)'}
@@ -318,10 +348,38 @@ export function PosPage() {
         }}
       />
 
+      <GiftSwapDialog
+        gift={swapTarget}
+        onClose={() => setSwapTarget(null)}
+        onPick={(unit, qty) => {
+          if (swapTarget) setGiftPin({ gift: swapTarget, swap: { unit, qty } })
+          setSwapTarget(null)
+        }}
+      />
+
+      <PinDialog
+        action={giftPin ? 'GIFT_REMOVE' : null}
+        onCancel={() => setGiftPin(null)}
+        onApproved={(token) => {
+          if (giftPin) {
+            const { gift, swap } = giftPin
+            useGiftChoices.getState().choose(tab.id, {
+              promotion_id: gift.promotion_id,
+              action: swap ? 'SWAP' : 'REMOVE',
+              ...(swap ? { unit_id: swap.unit.unit_id, product_name: swap.unit.product_name, unit_name: swap.unit.unit_name, qty: swap.qty } : {}),
+              approval_token: token,
+              at: Date.now(),
+            })
+          }
+          setGiftPin(null)
+        }}
+      />
+
       <PaymentModal
         session={pay}
         onClose={() => setPay(null)}
         onPaid={() => {
+          useGiftChoices.getState().clear(tab.id)
           cart().finishActive()
           setSelected(null)
           void qc.invalidateQueries({ queryKey: ['products'] })

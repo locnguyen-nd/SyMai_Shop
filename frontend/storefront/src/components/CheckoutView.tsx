@@ -7,6 +7,9 @@ import { formatVND, isValidVnPhone, normalizePhone } from '../lib/format'
 import { ApiError, createOrder, validateVoucher, getTurnstileToken, preloadTurnstile, newIdempotencyKey, shortagesOf, type OrderPayload } from '../lib/api'
 import { loadContact, loadRedeem, loadSavedVouchers, saveContact, saveLastOrder, type RedeemSession } from '../lib/storage'
 import { FLAGS } from '../lib/flags'
+import { useQuote } from '../lib/useQuote'
+import { mergeGifts } from '../lib/gifts'
+import { CartGiftLines, GiftNotices } from './GiftPromo'
 
 type Errors = Partial<Record<'name' | 'phone' | 'address' | 'form', string>>
 
@@ -30,6 +33,9 @@ export default function CheckoutView() {
   const [redeem, setRedeem] = useState<RedeemSession | null>(null)
   const [points, setPoints] = useState(0)
   const keyRef = useRef<{ sig: string; key: string } | null>(null)
+  // Quà tặng kèm: server tính, client chỉ hiển thị (debounce theo giỏ).
+  const { quote } = useQuote(lines, ready)
+  const gifts = mergeGifts(quote.gifts)
 
   useEffect(() => {
     const c = loadContact()
@@ -119,7 +125,7 @@ export default function CheckoutView() {
     try {
       const res = await createOrder(body, keyRef.current.key)
       saveContact({ name: body.name, phone: body.phone, address, fulfillment, payment })
-      saveLastOrder({ ...res, customer_name: body.name })
+      saveLastOrder({ ...res, customer_name: body.name, quoted_gifts: gifts })
       track('purchase', { value: res.total ?? 0 })
       clearCart()
       location.assign('/dat-hang-thanh-cong')
@@ -132,6 +138,8 @@ export default function CheckoutView() {
         setVoucherRes(null)
         setPoints(0)
         setErrors({ form: err.message + '. Vui lòng kiểm tra lại mã giảm giá / điểm đổi.' })
+      } else if (err instanceof ApiError && (err.code as string) === 'GIFT_OUT_OF_STOCK') {
+        setErrors({ form: 'Quà tặng kèm của chương trình vừa hết nên chưa đặt được đơn này. Vui lòng bỏ sản phẩm áp dụng quà hoặc nhắn Zalo cho shop.' })
       } else if (err instanceof ApiError && err.status === 422) {
         const fe = err.fieldErrors
         setErrors({ name: fe.name, phone: fe.phone, address: fe.address, form: Object.keys(fe).length ? undefined : err.message })
@@ -171,6 +179,7 @@ export default function CheckoutView() {
 
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-3 md:grid md:grid-cols-[1fr_380px] md:items-start md:gap-6">
+      <div className="flex flex-col gap-3">
       <ul className="m-0 flex list-none flex-col gap-2 rounded-xl border border-line-soft bg-white p-3" aria-label="Giỏ hàng">
         {lines.map((l) => (
           <li key={l.unit_id} className="flex flex-col gap-1.5 border-b border-line-soft pb-2 last:border-0 last:pb-0" data-oos={l.oos ? 'true' : undefined}>
@@ -200,6 +209,9 @@ export default function CheckoutView() {
           </li>
         ))}
       </ul>
+      <CartGiftLines gifts={gifts} />
+      <GiftNotices hints={quote.hints} warnings={quote.warnings} />
+      </div>
 
       <div className="flex flex-col gap-3">
         <label className="flex flex-col gap-1 text-sm text-muted">

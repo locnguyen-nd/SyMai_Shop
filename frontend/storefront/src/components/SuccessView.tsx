@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { StoreOrderResult } from '../lib/types'
 import { formatVND } from '../lib/format'
 import { loadLastOrder } from '../lib/storage'
+import { orderGifts } from '../lib/gifts'
+import { OrderGifts } from './GiftPromo'
 
 const BANKS: Record<string, string> = { '970436': 'Vietcombank', '970422': 'MB Bank', '970415': 'VietinBank', '970418': 'BIDV', '970407': 'Techcombank' }
 
@@ -63,6 +65,8 @@ export default function SuccessView() {
       <p className="m-0 text-muted">
         Tổng thanh toán: <b className="text-brand-800">{formatVND(order.total)}</b> (miễn phí giao hàng)
       </p>
+
+      <OrderGifts gifts={orderGifts(order)} />
 
       {qr ? (
         <section aria-label="Chuyển khoản" className="flex w-full flex-col items-center gap-2.5 rounded-2xl border border-line-soft bg-white p-4">

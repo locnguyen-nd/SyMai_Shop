@@ -129,7 +129,7 @@ cand AS (
     LEFT JOIN LATERAL (
         SELECT sum(qty_on_hand - qty_reserved) AS avail FROM product_stock WHERE product_id = p.id
     ) ps ON true
-    WHERE cardinality(tk.a) > 0 AND p.is_active AND u.is_base AND u.is_sellable
+    WHERE cardinality(tk.a) > 0 AND p.is_active AND u.is_base AND u.is_sellable AND NOT p.is_gift_only
       AND p.search_text ~ ALL (tk.a)
     ORDER BY in_stock DESC, exact DESC, sold DESC, sim DESC, p.id
     LIMIT 20
@@ -148,7 +148,7 @@ ORDER BY c.in_stock DESC, c.exact DESC, c.sold DESC, c.sim DESC, p.id`
 
 const barcodeSQL = lookupSelect + `
 JOIN barcodes b ON b.unit_id = u.id
-WHERE b.code = $1 AND p.is_active AND u.is_sellable`
+WHERE b.code = $1 AND p.is_active AND u.is_sellable AND NOT p.is_gift_only`
 
 func (s *LookupStore) scan(rows pgx.Rows) ([]SellableUnit, error) {
 	defer rows.Close()

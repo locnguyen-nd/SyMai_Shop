@@ -20,6 +20,7 @@ import (
 	"github.com/symaishop/symaishop/internal/orderref"
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
+	"github.com/symaishop/symaishop/internal/promo"
 )
 
 // Hành động duyệt trả quá hạn (openapi /auth/verify-pin).
@@ -45,6 +46,8 @@ type ReturnInput struct {
 	RefundMethod  string            `json:"refund_method"`
 	Reason        string            `json:"reason"`
 	ApprovalToken string            `json:"approval_token"`
+	// GiftNotReturned: id dòng quà khách không trả; giá bán lẻ của quà bị trừ vào tiền hoàn (TASK-P-01).
+	GiftNotReturned []int64 `json:"gift_not_returned"`
 }
 
 // ReturnItemOut là dòng của phiếu trả. Không có giá vốn.
@@ -62,6 +65,7 @@ type OrderReturn struct {
 	RefundMethod   string          `json:"refund_method"`
 	RefundAmount   int64           `json:"refund_amount"`
 	PointsReversed int64           `json:"points_reversed"`
+	GiftDeduction  int64           `json:"gift_deduction"`
 	Reason         *string         `json:"reason"`
 	CreatedAt      string          `json:"created_at"`
 	Items          []ReturnItemOut `json:"items"`
@@ -92,6 +96,12 @@ type returnLine struct {
 	baseQty    int64
 	refund     int64
 	finalAfter bool
+
+	isGift      bool
+	promoID     *int64
+	unitID      int64
+	productName string
+	unitName    string
 }
 
 // proportional = floor(total*num/den) không tràn.
@@ -243,7 +253,8 @@ func (s *Service) returnTx(ctx context.Context, tx pgx.Tx, p auth.Principal, ord
 	// 3. dòng đơn + đã trả trước đó
 	rows, err := tx.Query(ctx,
 		`SELECT oi.id, oi.product_id, oi.qty, oi.factor, oi.line_total,
-		        COALESCE(SUM(ri.qty),0)::bigint, COALESCE(SUM(ri.refund_amount),0)::bigint
+		        COALESCE(SUM(ri.qty),0)::bigint, COALESCE(SUM(ri.refund_amount),0)::bigint,
+		        oi.is_gift, oi.promotion_id, oi.unit_id, oi.product_name, oi.unit_name
 		   FROM order_items oi LEFT JOIN order_return_items ri ON ri.order_item_id = oi.id
 		  WHERE oi.order_id=$1 GROUP BY oi.id ORDER BY oi.id`, orderID)
 	if err != nil {
@@ -254,7 +265,8 @@ func (s *Service) returnTx(ctx context.Context, tx pgx.Tx, p auth.Principal, ord
 	for rows.Next() {
 		var l returnLine
 		var qty, factor int32
-		if err := rows.Scan(&l.itemID, &l.productID, &qty, &factor, &l.lineTotal, &l.retQty, &l.retAmount); err != nil {
+		if err := rows.Scan(&l.itemID, &l.productID, &qty, &factor, &l.lineTotal, &l.retQty, &l.retAmount,
+			&l.isGift, &l.promoID, &l.unitID, &l.productName, &l.unitName); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -291,6 +303,12 @@ func (s *Service) returnTx(ctx context.Context, tx pgx.Tx, p auth.Principal, ord
 		e := httpx.Conflict(CodeReturnExceeds, "Số lượng trả vượt số đã mua", "return quantity exceeds the remaining returnable quantity")
 		e.Meta = map[string]any{"lines": exceeded}
 		return nil, e
+	}
+
+	// 3b. quà tặng: trả hàng làm đơn mất điều kiện KM thì phải trả cả quà, hoặc trừ giá bán lẻ quà vào tiền hoàn
+	giftDeduction, err := s.giftReturnRule(ctx, tx, order, in.GiftNotReturned)
+	if err != nil {
+		return nil, err
 	}
 
 	// 4. hoàn kho đúng lô (ngược FEFO)
@@ -340,6 +358,8 @@ func (s *Service) returnTx(ctx context.Context, tx pgx.Tx, p auth.Principal, ord
 	for _, l := range lines {
 		total += l.refund
 	}
+	giftDeduction = min(giftDeduction, total)
+	total -= giftDeduction
 	var shiftID *int64
 	if err := tx.QueryRow(ctx, `SELECT id FROM shifts WHERE user_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR SHARE`, p.UserID).Scan(&shiftID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
@@ -351,12 +371,12 @@ func (s *Service) returnTx(ctx context.Context, tx pgx.Tx, p auth.Principal, ord
 	if r := strings.TrimSpace(in.Reason); r != "" {
 		reason = &r
 	}
-	out := &OrderReturn{OrderID: orderID, RefundMethod: in.RefundMethod, RefundAmount: total, Reason: reason}
+	out := &OrderReturn{OrderID: orderID, RefundMethod: in.RefundMethod, RefundAmount: total, GiftDeduction: giftDeduction, Reason: reason}
 	var created time.Time
 	if err := tx.QueryRow(ctx,
-		`INSERT INTO order_returns (code, order_id, refund_method, refund_amount, reason, approved_by, created_by, shift_id)
-		 VALUES ('TMP' || gen_random_uuid()::text, $1, $2::payment_method, $3, $4, $5, $6, $7) RETURNING id, created_at`,
-		orderID, in.RefundMethod, total, reason, approvedBy, p.UserID, shiftID).Scan(&out.ID, &created); err != nil {
+		`INSERT INTO order_returns (code, order_id, refund_method, refund_amount, reason, approved_by, created_by, shift_id, gift_deduction)
+		 VALUES ('TMP' || gen_random_uuid()::text, $1, $2::payment_method, $3, $4, $5, $6, $7, $8) RETURNING id, created_at`,
+		orderID, in.RefundMethod, total, reason, approvedBy, p.UserID, shiftID, giftDeduction).Scan(&out.ID, &created); err != nil {
 		return nil, err
 	}
 	if err := inventory.RestoreToBatches(ctx, tx, s.today(), restore, "return", out.ID, p.UserID); err != nil {
@@ -398,6 +418,9 @@ func (s *Service) returnTx(ctx context.Context, tx pgx.Tx, p auth.Principal, ord
 	// 7. trạng thái đơn
 	full := true
 	for _, l := range order {
+		if l.isGift { // quà đã bắt buộc trả hoặc trừ tiền ở trên: trạng thái đơn chỉ phụ thuộc hàng chính
+			continue
+		}
 		if l.retQty+l.reqQty != l.qty {
 			full = false
 			break
@@ -456,7 +479,7 @@ func (s *Service) ListReturns(ctx context.Context, orderID int64) ([]OrderReturn
 		return nil, httpx.NotFound("order not found")
 	}
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, code, order_id, refund_method::text, refund_amount, points_reversed, reason, created_at
+		`SELECT id, code, order_id, refund_method::text, refund_amount, points_reversed, reason, created_at, gift_deduction
 		   FROM order_returns WHERE order_id=$1 ORDER BY id`, orderID)
 	if err != nil {
 		return nil, err
@@ -466,7 +489,7 @@ func (s *Service) ListReturns(ctx context.Context, orderID int64) ([]OrderReturn
 	for rows.Next() {
 		var r OrderReturn
 		var ts time.Time
-		if err := rows.Scan(&r.ID, &r.Code, &r.OrderID, &r.RefundMethod, &r.RefundAmount, &r.PointsReversed, &r.Reason, &ts); err != nil {
+		if err := rows.Scan(&r.ID, &r.Code, &r.OrderID, &r.RefundMethod, &r.RefundAmount, &r.PointsReversed, &r.Reason, &ts, &r.GiftDeduction); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -533,4 +556,123 @@ func (h *Handler) ListReturns(w http.ResponseWriter, r *http.Request) error {
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
+}
+
+// giftReturnRule kiểm quà sau lần trả này. Trả về số tiền trừ (giá bán lẻ hiện hành của quà khách không trả).
+// Quà còn lại hợp lệ = floor(qty quà × k_mới / k_cũ), k tính lại từ hàng chính còn lại bằng điều kiện KM hiện hành.
+// Phần quà phải trả mà không có trong gift_not_returned -> 409 GIFT_RETURN_REQUIRED (meta.gifts[]).
+func (s *Service) giftReturnRule(ctx context.Context, tx pgx.Tx, lines []*returnLine, notReturned []int64) (int64, error) {
+	byPromo := map[int64][]*returnLine{}
+	var promoIDs []int64
+	for _, l := range lines {
+		if l.isGift && l.promoID != nil {
+			if _, ok := byPromo[*l.promoID]; !ok {
+				promoIDs = append(promoIDs, *l.promoID)
+			}
+			byPromo[*l.promoID] = append(byPromo[*l.promoID], l)
+		}
+	}
+	waived := map[int64]bool{}
+	giftIDs := map[int64]bool{}
+	for _, l := range lines {
+		if l.isGift {
+			giftIDs[l.itemID] = true
+		}
+	}
+	for _, id := range notReturned {
+		if !giftIDs[id] {
+			return 0, fieldErr("gift_not_returned", fmt.Sprintf("order item %d is not a gift line of this order", id))
+		}
+		waived[id] = true
+	}
+	if len(promoIDs) == 0 {
+		return 0, nil
+	}
+	sort.Slice(promoIDs, func(i, j int) bool { return promoIDs[i] < promoIDs[j] })
+
+	mk := func(remaining bool) []promo.CartLine {
+		var cart []promo.CartLine
+		for _, l := range lines {
+			if l.isGift {
+				continue
+			}
+			q, amount := l.qty, l.lineTotal
+			if remaining {
+				q = l.qty - l.retQty - l.reqQty
+				amount = l.lineTotal - l.retAmount - l.refund
+			}
+			if q <= 0 {
+				continue
+			}
+			price := (amount + q - 1) / q
+			cart = append(cart, promo.CartLine{UnitID: l.unitID, Qty: q, UnitPrice: price, Discount: price*q - amount})
+		}
+		return cart
+	}
+	before, after := mk(false), mk(true)
+
+	type miss struct {
+		l   *returnLine
+		qty int64
+	}
+	var missing []miss
+	for _, pid := range promoIDs {
+		kOld, err := promo.RepeatCount(ctx, tx, pid, before)
+		if err != nil {
+			return 0, err
+		}
+		kNew, err := promo.RepeatCount(ctx, tx, pid, after)
+		if err != nil {
+			return 0, err
+		}
+		if kOld <= 0 || kNew >= kOld {
+			continue
+		}
+		for _, g := range byPromo[pid] {
+			allowed := g.qty * kNew / kOld
+			if n := g.qty - g.retQty - g.reqQty - allowed; n > 0 {
+				missing = append(missing, miss{g, n})
+			}
+		}
+	}
+	if len(missing) == 0 {
+		return 0, nil
+	}
+	uids := make([]int64, len(missing))
+	for i, m := range missing {
+		uids[i] = m.l.unitID
+	}
+	rows, err := tx.Query(ctx, `SELECT id, price FROM product_units WHERE id = ANY($1)`, uids)
+	if err != nil {
+		return 0, err
+	}
+	price := map[int64]int64{}
+	for rows.Next() {
+		var id, pr int64
+		if err := rows.Scan(&id, &pr); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		price[id] = pr
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	var deduction int64
+	var must []map[string]any
+	for _, m := range missing {
+		if waived[m.l.itemID] {
+			deduction += m.qty * price[m.l.unitID]
+			continue
+		}
+		must = append(must, map[string]any{"order_item_id": m.l.itemID, "product_name": m.l.productName, "unit_name": m.l.unitName,
+			"qty": m.qty, "retail_value": m.qty * price[m.l.unitID]})
+	}
+	if len(must) > 0 {
+		e := httpx.Conflict(CodeGiftReturnRequired, "Phải trả cả quà tặng", "returning these items voids the gift promotion: return the gifts too or send gift_not_returned")
+		e.Meta = map[string]any{"gifts": must}
+		return 0, e
+	}
+	return deduction, nil
 }

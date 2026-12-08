@@ -154,7 +154,7 @@ func (s *Service) fillChildren(ctx context.Context, orders []*Order, withBatches
 		byID[o.ID] = o
 	}
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, order_id, product_name, unit_name, qty, unit_price, discount_amount, line_total
+		`SELECT id, order_id, product_name, unit_name, qty, unit_price, discount_amount, line_total, is_gift, promotion_id
 		   FROM order_items WHERE order_id = ANY($1) ORDER BY id`, ids)
 	if err != nil {
 		return err
@@ -163,7 +163,7 @@ func (s *Service) fillChildren(ctx context.Context, orders []*Order, withBatches
 	for rows.Next() {
 		var oid int64
 		var it ItemOut
-		if err := rows.Scan(&it.ID, &oid, &it.ProductName, &it.UnitName, &it.Qty, &it.UnitPrice, &it.DiscountAmount, &it.LineTotal); err != nil {
+		if err := rows.Scan(&it.ID, &oid, &it.ProductName, &it.UnitName, &it.Qty, &it.UnitPrice, &it.DiscountAmount, &it.LineTotal, &it.IsGift, &it.PromotionID); err != nil {
 			rows.Close()
 			return err
 		}

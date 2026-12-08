@@ -28,7 +28,7 @@ var pinRe = regexp.MustCompile(`^[0-9]{4,6}$`)
 // Các hành động duyệt hợp lệ của /auth/verify-pin.
 var approvalActions = map[string]struct{}{
 	"DISCOUNT_OVER_LIMIT": {}, "DEBT_OVER_LIMIT": {}, "CANCEL_PAID_ORDER": {},
-	"BELOW_COST": {}, "RETURN_OVER_WINDOW": {},
+	"BELOW_COST": {}, "RETURN_OVER_WINDOW": {}, "GIFT_REMOVE": {},
 }
 
 // maxReasonLen: độ dài tối đa của lý do duyệt (openapi /auth/verify-pin).

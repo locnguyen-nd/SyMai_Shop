@@ -9,6 +9,7 @@ import { Badge, Card, CardHeader, ErrorState, PageHeader, Spinner } from '../../
 import { Button } from '../../components/Button'
 import { FormGrid, SelectField, TextField } from '../../components/Field'
 import { LabelPicker } from '../labels/LabelPicker'
+import { ProductGiftFlags } from '../gifts/ProductGiftFlags'
 import { BatchesSection, ImagesSection } from './ProductExtras'
 import { UnitsEditor } from './UnitsEditor'
 import { IMAGE_SIZES, resizeToWebp } from './image'
@@ -203,6 +204,7 @@ function ProductForm({ product, notice }: { product?: Product; notice?: string }
         </fieldset>
       </form>
       <div className="mt-4 md:mt-5"><LabelPicker product={product} /></div>
+      {product?.id && <div className="mt-4 md:mt-5"><ProductGiftFlags key={`${product.id}-${String((product as { promo_excluded?: boolean }).promo_excluded)}-${String((product as { is_gift_only?: boolean }).is_gift_only)}`} product={product} editable={editable} /></div>}
     </>
   )
 }

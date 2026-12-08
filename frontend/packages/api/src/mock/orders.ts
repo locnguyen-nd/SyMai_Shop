@@ -1,6 +1,6 @@
 import { http, HttpResponse, delay, type JsonBodyType } from 'msw'
 import type { components } from '../schema'
-import { fold } from './data'
+import { fold, products } from './data'
 import { API, problem, requireAuth } from './util'
 
 type S = components['schemas']
@@ -83,6 +83,13 @@ export const orders: MockOrder[] = [
   build(115, 'POS', 'COMPLETED', 24 * 45, nam, [{ ...MEIJI0, qty: 1 }, { ...MEIJI9, qty: 1 }]),
   build(116, 'POS', 'COMPLETED', 24 * 2, minh, [{ ...APTA, qty: 1 }, { ...ML, qty: 1 }]),
 ]
+// Đơn 117: mua 2 lon Meiji số 0 → tự tặng 1 hộp sữa nước Meiji (KM tặng quà #1) — để thử trả hàng GIFT_RETURN_REQUIRED.
+const o117 = build(117, 'POS', 'COMPLETED', 5, hoa, [{ ...MEIJI0, qty: 2 }])
+o117.items.push({
+  id: 1173, product_name: 'Sữa nước Meiji 180ml', unit_name: 'Hộp', qty: 1, unit_price: 0, discount_amount: 0, line_total: 0, returned_qty: 0,
+  batches: [{ batch_code: 'ML2601', expiry_date: exp(75), base_qty: 1 }], is_gift: true, promotion_id: 1,
+} as MockItem)
+orders.push(o117)
 // đơn 113 ghi nợ một phần để có sổ công nợ
 const o113 = orders.find((o) => o.id === 113)!
 o113.paid_amount = 400000
@@ -90,6 +97,11 @@ o113.payments = [{ method: 'CASH', amount: 400000 }, { method: 'DEBT', amount: (
 
 const replay = new Map<string, { sig: string; body: JsonBodyType }>()
 let returnSeq = 0
+
+/** Giá bán lẻ 1 đơn vị của dòng quà (tra theo tên SP + ĐVT; để trừ vào tiền hoàn). */
+function retailOf(it: { product_name?: string; unit_name?: string }): number {
+  return products.find((p) => p.name === it.product_name)?.units?.find((u) => u.name === it.unit_name)?.price ?? 0
+}
 
 export interface ReturnLineIn { order_item_id: number; qty: number }
 
@@ -199,7 +211,7 @@ export const ordersHandlers = [
       if (prev.sig !== raw) return problem(409, 'IDEMPOTENCY_CONFLICT', 'Idempotency-Key đã dùng cho yêu cầu khác')
       return HttpResponse.json(prev.body, { status: 201 })
     }
-    const body = JSON.parse(raw) as { items?: ReturnLineIn[]; refund_method?: string; reason?: string; approval_token?: string }
+    const body = JSON.parse(raw) as { items?: ReturnLineIn[]; refund_method?: string; reason?: string; approval_token?: string; gift_not_returned?: number[] }
     const days = Math.floor((NOW - new Date(o.created_at ?? '').getTime()) / 86400_000)
     if (days > 30 && !body.approval_token) return problem(403, 'APPROVAL_REQUIRED', 'Đơn quá hạn đổi trả 30 ngày, cần PIN chủ shop')
     if (!body.items?.length) return problem(422, 'VALIDATION_ERROR', 'Chưa chọn dòng hàng trả')
@@ -213,6 +225,15 @@ export const ordersHandlers = [
       refund += r
       lines.push({ order_item_id: l.order_item_id, qty: l.qty, refund: r, batches: it.batches })
     }
+    // Chương trình C: trả hàng chính làm mất điều kiện quà → phải trả cả quà hoặc trừ giá bán lẻ quà vào tiền hoàn.
+    const giftLines = o.items.filter((i) => (i as { is_gift?: boolean }).is_gift && (i.qty ?? 0) > i.returned_qty)
+    const returnsMain = body.items.some((l) => !(o.items.find((i) => i.id === l.order_item_id) as { is_gift?: boolean }).is_gift)
+    const pending = giftLines.filter((g) => !body.items!.some((l) => l.order_item_id === g.id) && !(body.gift_not_returned ?? []).includes(g.id!))
+    if (returnsMain && pending.length)
+      return problem(409, 'GIFT_RETURN_REQUIRED' as S['Problem']['code'], 'Đơn có quà tặng kèm: cần trả cả quà hoặc trừ giá bán lẻ quà vào tiền hoàn', {
+        meta: { gifts: pending.map((g) => ({ order_item_id: g.id, product_name: g.product_name, unit_name: g.unit_name, qty: (g.qty ?? 0) - g.returned_qty, retail_price: retailOf(g) })) } as never,
+      })
+    if (returnsMain) for (const g of giftLines.filter((x) => (body.gift_not_returned ?? []).includes(x.id!))) refund = Math.max(0, refund - retailOf(g) * ((g.qty ?? 0) - g.returned_qty))
     for (const l of body.items) o.items.find((i) => i.id === l.order_item_id)!.returned_qty += l.qty
     if (o.items.every((i) => i.returned_qty >= (i.qty ?? 0))) o.status = 'RETURNED'
     o.updated_at = new Date().toISOString()

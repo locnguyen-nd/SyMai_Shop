@@ -7,6 +7,8 @@ export interface ReceiptData {
   cashier: string
   customerName: string | null
   lines: { name: string; unit: string; qty: number; unitPrice: number; discount: number; lineTotal: number }[]
+  /** Dòng quà tặng (is_gift): in ở mục "QUÀ TẶNG", số tiền 0. */
+  gifts?: { name: string; unit: string; qty: number }[]
   subtotal: number
   discount: number
   total: number
@@ -20,6 +22,9 @@ export interface ReceiptData {
   debtAfter: number | null
 }
 
+/** Dòng quà tặng của đơn (hợp đồng mục 12: items[].is_gift). */
+const isGift = (i: object) => (i as { is_gift?: boolean }).is_gift === true
+
 export function buildReceiptData(
   order: Schemas['Order'],
   extra: { cashier: string; cashReceived: number | null; debtBefore: number | null },
@@ -31,7 +36,7 @@ export function buildReceiptData(
     createdAt: order.created_at ?? new Date().toISOString(),
     cashier: extra.cashier,
     customerName: order.customer?.name ?? null,
-    lines: (order.items ?? []).map((i) => ({
+    lines: (order.items ?? []).filter((i) => !isGift(i)).map((i) => ({
       name: i.product_name ?? '',
       unit: i.unit_name ?? '',
       qty: i.qty ?? 0,
@@ -39,6 +44,7 @@ export function buildReceiptData(
       discount: i.discount_amount ?? 0,
       lineTotal: i.line_total ?? 0,
     })),
+    gifts: (order.items ?? []).filter(isGift).map((i) => ({ name: i.product_name ?? '', unit: i.unit_name ?? '', qty: i.qty ?? 0 })),
     subtotal: order.subtotal ?? 0,
     discount: order.discount_amount ?? 0,
     total: order.total ?? 0,

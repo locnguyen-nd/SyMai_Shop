@@ -15,6 +15,13 @@ let seq = 12
 
 type StoreOrderBody = S['StoreOrderInput']
 
+// Đơn mẫu có quà tặng để thử tra cứu (mã SM2612080099, 4 số cuối SĐT 5678): 2 lon Meiji số 0 → tặng 1 hộp sữa nước Meiji.
+orders.set('SM2612080099', {
+  body: { name: 'Chị Hoa', phone: '0912345678', fulfillment: 'PICKUP', payment_method: 'COD', items: [{ unit_id: 101, qty: 2 }], turnstile_token: 'seed' } as StoreOrderBody,
+  res: { code: 'SM2612080099', total: 1040000 },
+  gifts: [{ promotion_id: 1, promotion_name: 'Mua 2 lon Meiji số 0 tặng 1 hộp sữa nước Meiji', product_id: 8, product_name: 'Sữa nước Meiji 180ml', unit_id: 111, unit_name: 'Hộp', qty: 1, image_url: null }],
+})
+
 const BANK = { bank_bin: '970436', account_no: '0123456789', account_name: 'SY MAI SHOP' }
 
 function newCode() {

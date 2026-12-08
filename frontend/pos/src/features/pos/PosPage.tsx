@@ -48,7 +48,7 @@ export function PosPage() {
   const [giftPin, setGiftPin] = useState<{ gift: DisplayGift; swap?: { unit: Schemas['SellableUnit']; qty: number } } | null>(null)
   const [swapTarget, setSwapTarget] = useState<DisplayGift | null>(null)
   useEffect(() => {
-    if (!quoteFailed && quote.lines.length >= 0) useGiftChoices.getState().prune(tab.id, quote.gifts)
+    if (!quoteFailed) useGiftChoices.getState().prune(tab.id, quote.gifts)
   }, [tab.id, quote.gifts, quoteFailed])
 
   const totals = useMemo(() => calcTotals(tab.lines, tab.orderDiscount), [tab.lines, tab.orderDiscount])

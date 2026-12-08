@@ -41,7 +41,7 @@ export const giftPromotions: GiftPromotion[] = [
   }),
   mk({
     id: 2, name: 'Hóa đơn từ 1.000.000đ tặng 1 bịch bỉm Bobby', channels: ['WEB', 'POS'],
-    min_order_amount: 1_000_000, gift_quota: 5, gift_given: 4, on_gift_out: 'SKIP',
+    min_order_amount: 1_000_000, repeatable: true, max_repeat: 3, gift_quota: 5, gift_given: 4, on_gift_out: 'SKIP',
     gifts: [{ unit_id: 110, qty: 1 }],
   }),
   mk({

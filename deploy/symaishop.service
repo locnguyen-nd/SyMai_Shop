@@ -1,0 +1,22 @@
+[Unit]
+Description=Sy Mai Shop backend
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=locnd
+Group=locnd
+WorkingDirectory=/opt/symaishop/current
+EnvironmentFile=/etc/symaishop/env
+ExecStart=/opt/symaishop/current/symaishop
+Restart=always
+RestartSec=3
+MemoryMax=768M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/symaishop
+
+[Install]
+WantedBy=multi-user.target

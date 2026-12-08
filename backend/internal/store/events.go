@@ -25,9 +25,8 @@ const (
 )
 
 var (
-	eventNames   = map[string]bool{"view_item": true, "add_to_cart": true, "begin_checkout": true, "purchase": true}
-	orderCodeRe  = regexp.MustCompile(`^SM[0-9]{10}$`)
-	errBodyLarge = errors.New("body too large")
+	eventNames  = map[string]bool{"view_item": true, "add_to_cart": true, "begin_checkout": true, "purchase": true}
+	orderCodeRe = regexp.MustCompile(`^SM[0-9]{10}$`)
 )
 
 type eventIn struct {

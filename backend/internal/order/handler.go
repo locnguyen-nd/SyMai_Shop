@@ -35,6 +35,7 @@ func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.
 	r.Group(func(g chi.Router) {
 		g.Use(auth.Authenticate(tm), auth.RequireRole(auth.RoleOwner, auth.RoleStaff))
 		g.Get("/orders", httpx.Handle(h.List))
+		g.Get("/orders/lookup", httpx.Handle(h.Lookup))
 		g.Get("/orders/{id}", httpx.Handle(h.Get))
 	})
 }

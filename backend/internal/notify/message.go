@@ -82,6 +82,9 @@ func Compose(ctx context.Context, q querier, posBaseURL string, ev outbox.Event)
 		}
 		txt += "\nXem: " + orderURL(posBaseURL, code)
 		return Message{Title: "Đã nhận CK " + FormatVND(amount) + "đ", Text: truncateRunes(txt, MaxTextRunes), URL: "/orders/" + code}
+	case "ocr.quota":
+		txt := fmt.Sprintf("📷 Đọc phiếu NCC bằng AI đã dùng %s/%s ảnh hôm nay", numStr(p["used"]), numStr(p["limit"]))
+		return Message{Title: "Hạn mức đọc phiếu", Text: txt, URL: "/inventory/receipts"}
 	case "shift.closed":
 		txt := fmt.Sprintf("🔒 Đã chốt ca #%s – tiền mặt %sđ, chênh lệch %sđ", numStr(p["shift_id"]), FormatVND(num(p["closing_cash"])), FormatVND(num(p["variance"])))
 		return Message{Title: "Chốt ca", Text: txt, URL: "/shifts"}

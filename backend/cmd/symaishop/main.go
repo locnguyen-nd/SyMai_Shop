@@ -16,7 +16,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/symaishop/symaishop/internal/cash"
 	"github.com/symaishop/symaishop/internal/catalog"
+	"github.com/symaishop/symaishop/internal/label"
 	"github.com/symaishop/symaishop/internal/notify"
 	"github.com/symaishop/symaishop/internal/order"
 	"github.com/symaishop/symaishop/internal/outbox"
@@ -27,6 +29,7 @@ import (
 	"github.com/symaishop/symaishop/internal/platform/logger"
 	"github.com/symaishop/symaishop/internal/platform/server"
 	"github.com/symaishop/symaishop/internal/printing"
+	"github.com/symaishop/symaishop/internal/receiptscan"
 	"github.com/symaishop/symaishop/internal/store"
 	"github.com/symaishop/symaishop/internal/worker"
 )
@@ -195,6 +198,16 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	go worker.RunReservationExpiry(ctx, order.NewService(pool), 5*time.Minute, time.Now,
 		func(err error) { log.Warn("reservation expiry failed", "err", err) },
 		func(n int) { log.Info("reservations expired", "orders", n) })
+
+	// B-25: chi định kỳ sinh phiếu lúc 06:00 (và sinh bù khi khởi động)
+	go cash.NewService(pool).RunDaily(ctx, time.Now, func(err error) { log.Warn("recurring expenses failed", "err", err) },
+		func(n int) { log.Info("recurring expenses posted", "entries", n) })
+
+	// S-01: nhãn AUTO "Date xa" tính lại mỗi 15 phút
+	go label.NewService(pool).RunAuto(ctx, 15*time.Minute, func(err error) { log.Warn("auto labels failed", "err", err) })
+
+	// B-23: worker đọc phiếu NCC bằng AI (chỉ làm việc khi cờ ocr_receipt bật và có scan PENDING)
+	go receiptscan.NewService(pool, receiptscan.R2Fetcher{Cfg: catalog.R2FromEnv(os.Getenv)}).Run(ctx)
 
 	go outbox.New(pool, log, notifySvc.Notifiers()...).Run(ctx) // I-02: dispatcher outbox
 

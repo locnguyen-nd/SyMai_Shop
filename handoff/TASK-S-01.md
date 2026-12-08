@@ -5,7 +5,7 @@ Status: PLANNED | Owner: code | Sprint: W2-W3 | Spec version: v0.5 (chờ luồn
 Cho chủ shop cấu hình icon nhãn (Date xa, Tặng quà, Giá thùng…) có CRUD và gán cho sản phẩm; store API trả `labels[]` và `flash` cho card.
 
 ## Phạm vi file
-backend/migrations/0180_product_labels.sql, backend/internal/catalog/label*.go (hoặc package `label`), backend/queries/*.sql, store handler catalog/home/product/promotions, backend/internal/worker (job AUTO).
+backend/migrations/0192_product_labels.sql, backend/internal/catalog/label*.go (hoặc package `label`), backend/queries/*.sql, store handler catalog/home/product/promotions, backend/internal/worker (job AUTO).
 
 ## Acceptance Criteria
 - AC1: Given OWNER When POST /admin/labels {code:'sale_hot',name:'Hot',icon_key:'flame',color_key:'rose'} Then 201, xuất hiện cuối GET /admin/labels; icon_key không có trong thư viện → 422 ICON_UNKNOWN; code trùng → 409 LABEL_CODE_EXISTS.

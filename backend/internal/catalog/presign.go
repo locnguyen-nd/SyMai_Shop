@@ -121,3 +121,35 @@ func uriEncode(s string, encodeSlash bool) string {
 	}
 	return b.String()
 }
+
+// PresignGet tạo URL GET ký SigV4 để backend tải ảnh riêng tư (vd ảnh phiếu NCC cho OCR), ký host.
+func (c R2Config) PresignGet(key string, now time.Time, ttl time.Duration) (string, error) {
+	if !c.Configured() {
+		return "", errors.New("r2 not configured")
+	}
+	u, err := url.Parse(c.endpoint())
+	if err != nil || u.Host == "" {
+		return "", errors.New("invalid r2 endpoint")
+	}
+	now = now.UTC()
+	date := now.Format("20060102")
+	stamp := now.Format("20060102T150405Z")
+	scope := date + "/auto/s3/aws4_request"
+	path := "/" + uriEncode(c.Bucket, false) + "/" + uriEncode(key, false)
+	q := map[string]string{
+		"X-Amz-Algorithm":     "AWS4-HMAC-SHA256",
+		"X-Amz-Credential":    c.AccessKeyID + "/" + scope,
+		"X-Amz-Date":          stamp,
+		"X-Amz-Expires":       strconv.Itoa(int(ttl.Seconds())),
+		"X-Amz-SignedHeaders": "host",
+	}
+	canonQuery := canonicalQuery(q)
+	canonReq := strings.Join([]string{"GET", path, canonQuery, "host:" + u.Host + "\n", "host", "UNSIGNED-PAYLOAD"}, "\n")
+	sum := sha256.Sum256([]byte(canonReq))
+	toSign := "AWS4-HMAC-SHA256\n" + stamp + "\n" + scope + "\n" + hex.EncodeToString(sum[:])
+	k := hmacSHA256([]byte("AWS4"+c.SecretKey), date)
+	k = hmacSHA256(k, "auto")
+	k = hmacSHA256(k, "s3")
+	k = hmacSHA256(k, "aws4_request")
+	return u.Scheme + "://" + u.Host + path + "?" + canonQuery + "&X-Amz-Signature=" + hex.EncodeToString(hmacSHA256(k, toSign)), nil
+}

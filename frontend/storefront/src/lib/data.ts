@@ -114,9 +114,18 @@ export async function fetchPromotions(): Promise<{ promotions: Promotion[]; vouc
 }
 
 export async function fetchPosts(): Promise<{ posts: PostSummary[]; categories: { slug: string; name: string }[] }> {
-  const posts: PostSummary[] = !api
-    ? ((await MOCK()).postSummaries().items as PostSummary[])
-    : ((await unwrap(api.GET('/store/posts', { params: { query: { limit: 200 } } }))).items ?? [])
+  const posts: PostSummary[] = []
+  if (!api) {
+    posts.push(...((await MOCK()).postSummaries().items as PostSummary[]))
+  } else {
+    // API giới hạn limit tối đa 50 nên phân trang theo cursor
+    let cursor: string | undefined
+    do {
+      const r = await unwrap(api.GET('/store/posts', { params: { query: { limit: 50, cursor } } }))
+      posts.push(...((r.items ?? []) as PostSummary[]))
+      cursor = r.next_cursor ?? undefined
+    } while (cursor)
+  }
   const seen = new Map<string, string>()
   for (const p of posts) if (p.category?.slug) seen.set(p.category.slug, p.category.name ?? p.category.slug)
   return { posts, categories: [...seen].map(([slug, name]) => ({ slug, name })) }

@@ -10,19 +10,19 @@ const iso = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString()
 const IMG = 'https://mock-r2.symaishop.test/'
 
 const banners: Row[] = [
-  { id: 1, title: 'Sữa Meiji giảm 10%', subtitle: 'Tuần lễ mẹ và bé', image_url: IMG + 'banner-1.webp', link_url: '/khuyen-mai', placement: 'HOME_HERO', starts_at: iso(-3), ends_at: iso(10) },
-  { id: 2, title: 'Miễn phí giao nội thành', subtitle: null, image_url: IMG + 'banner-2.webp', link_url: null, placement: 'HOME_STRIP', starts_at: null, ends_at: null },
+  { id: 1, title: 'Sữa Meiji giảm 10%', subtitle: 'Tuần lễ mẹ và bé', image_key: 'banners/banner-1.webp', image_url: IMG + 'banners/banner-1.webp', sort_order: 0, is_active: true, link_url: '/khuyen-mai', placement: 'HOME_HERO', starts_at: iso(-3), ends_at: iso(10) },
+  { id: 2, title: 'Miễn phí giao nội thành', subtitle: null, image_key: 'banners/banner-2.webp', image_url: IMG + 'banners/banner-2.webp', sort_order: 1, is_active: true, link_url: null, placement: 'HOME_STRIP', starts_at: null, ends_at: null },
 ]
 const promotions: Row[] = [
   { id: 1, slug: 'meiji-giam-10', name: 'Meiji giảm 10%', type: 'ITEM_PRICE', description: 'Giá KM theo đơn vị', cover_url: null, starts_at: iso(-3), ends_at: iso(10), items: [{ unit_id: 101, product_name: 'Sữa Meiji số 0 800g', unit_name: 'Hộp', price: 480000, sale_price: 432000, qty_limit: null, sold_qty: 4, gift: null }] },
   { id: 2, slug: 'flash-12-12', name: 'Flash sale 12.12', type: 'FLASH_SALE', description: null, cover_url: null, starts_at: iso(0.5), ends_at: iso(0.75), items: [{ unit_id: 102, product_name: 'Sữa nước Meiji 180ml', unit_name: 'Lốc', price: 132000, sale_price: 99000, qty_limit: 30, sold_qty: 0, gift: null }] },
 ]
 const vouchers: Row[] = [
-  { id: 1, code: 'MOI50', name: 'Khách mới giảm 50k', kind: 'AMOUNT', value: 50000, max_discount: null, min_order: 300000, remaining: 100, used: 12, ends_at: iso(30) },
+  { id: 1, code: 'MOI50', name: 'Khách mới giảm 50k', kind: 'AMOUNT', value: 50000, max_discount: null, min_order: 300000, total_limit: 112, used_count: 12, remaining: 100, per_phone_limit: 1, new_customer_only: true, is_public: true, is_active: true, starts_at: iso(-1), ends_at: iso(30) },
 ]
 const posts: Row[] = [
-  { id: 1, slug: 'cach-pha-sua-dung-cach', title: 'Cách pha sữa đúng cách', excerpt: 'Nhiệt độ nước và tỉ lệ pha.', cover_url: null, category: { slug: 'cham-soc', name: 'Chăm sóc bé' }, status: 'PUBLISHED', published_at: iso(-5), body_md: '# Cách pha sữa\n\nDùng nước **ấm 40–50°C**.\n\n- Rửa tay\n- Đong đúng tỉ lệ\n\nXem [sữa Meiji](/san-pham/meiji-0).', product_ids: [1] },
-  { id: 2, slug: 'nhap-khau-chinh-hang', title: 'Hàng nhập khẩu chính hãng', excerpt: null, cover_url: null, category: { slug: 'tin-tuc', name: 'Tin tức' }, status: 'DRAFT', published_at: null, body_md: 'Đang soạn…', product_ids: [] },
+  { id: 1, slug: 'cach-pha-sua-dung-cach', title: 'Cách pha sữa đúng cách', excerpt: 'Nhiệt độ nước và tỉ lệ pha.', cover_key: null, cover_url: null, status: 'PUBLISHED', published_at: iso(-5), body_md: '# Cách pha sữa\n\nDùng nước **ấm 40–50°C**.\n\n- Rửa tay\n- Đong đúng tỉ lệ\n\nXem [sữa Meiji](/san-pham/meiji-0).', product_ids: [1] },
+  { id: 2, slug: 'nhap-khau-chinh-hang', title: 'Hàng nhập khẩu chính hãng', excerpt: null, cover_key: null, cover_url: null, status: 'DRAFT', published_at: null, body_md: 'Đang soạn…', product_ids: [] },
 ]
 const pages: Row[] = [
   { slug: 'gioi-thieu', title: 'Giới thiệu', body_md: 'Sỹ Mai Shop — cửa hàng mẹ và bé.', updated_at: iso(-20) },
@@ -76,7 +76,7 @@ const need = (b: Row, field: string, label: string) =>
     : null
 
 export const marketingHandlers = [
-  ...crud('banners', banners, 'id', (b) => need(b, 'title', 'Tiêu đề') ?? need(b, 'image_url', 'Ảnh') ?? b),
+  ...crud('banners', banners, 'id', (b) => need(b, 'title', 'Tiêu đề') ?? need(b, 'image_key', 'Ảnh') ?? b),
   ...crud('promotions', promotions, 'id', (b) => {
     const e = need(b, 'name', 'Tên chương trình')
     if (e) return e
@@ -91,16 +91,29 @@ export const marketingHandlers = [
     if (!Array.isArray(b.items) || b.items.length === 0) return problem(422, 'VALIDATION_ERROR', 'Cần ít nhất 1 sản phẩm', { errors: [{ field: 'items', message: 'Chọn sản phẩm' }] })
     return { slug: String(b.name).toLowerCase().replace(/\s+/g, '-'), ...b, type: 'FLASH_SALE' }
   }, 'id', (r) => r.type === 'FLASH_SALE'),
-  ...crud('vouchers', vouchers, 'code', (b, creating) => {
+  ...crud('vouchers', vouchers, 'id', (b, creating) => {
     const e = need(b, 'code', 'Mã') ?? need(b, 'name', 'Tên')
     if (e) return e
-    return { used: 0, ...b, code: String(b.code).trim().toUpperCase(), ...(creating ? { used: 0 } : {}) }
+    const total = (b.total_limit as number | null) ?? null
+    const used = creating ? 0 : Number(b.used_count ?? 0)
+    return { ...b, code: String(b.code).trim().toUpperCase(), used_count: used, remaining: total == null ? null : total - used }
   }),
-  ...crud('posts', posts, 'slug', (b) => {
+  ...crud('posts', posts, 'id', (b) => {
     const e = need(b, 'title', 'Tiêu đề') ?? need(b, 'slug', 'Slug')
     if (e) return e
     if (b.status === 'SCHEDULED' && !b.published_at) return problem(422, 'VALIDATION_ERROR', 'Cần giờ lên lịch', { errors: [{ field: 'published_at', message: 'Chọn giờ đăng' }] })
     return { ...b, published_at: b.status === 'PUBLISHED' && !b.published_at ? new Date().toISOString() : b.published_at ?? null }
+  }),
+  http.post(`${API}/admin/posts/:id/publish`, async ({ request, params }) => {
+    const a = requireAuth(request, ['OWNER'])
+    if (a.error) return a.error
+    const p = posts.find((x) => String(x.id) === params.id)
+    if (!p) return problem(404, 'NOT_FOUND', 'Không tìm thấy')
+    const at = ((await request.json().catch(() => ({}))) as { publish_at?: string }).publish_at
+    const future = at && at > new Date().toISOString()
+    p.status = future ? 'SCHEDULED' : 'PUBLISHED'
+    p.published_at = at ?? new Date().toISOString()
+    return HttpResponse.json(p)
   }),
   http.get(`${API}/admin/pages`, ({ request }) => {
     const a = requireAuth(request, ['OWNER'])

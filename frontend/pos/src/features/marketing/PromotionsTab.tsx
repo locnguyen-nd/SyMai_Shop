@@ -14,6 +14,7 @@ interface Item {
   price: number
   sale_price: number | null
   qty_limit: number | null
+  per_order_limit?: number | null
   sold_qty: number
   gift: { unit_id: number; name: string; qty: number } | null
 }
@@ -22,11 +23,35 @@ interface Promo extends Record<string, unknown> {
   name: string
   type: 'ITEM_PRICE' | 'FLASH_SALE' | 'GIFT' | 'BUNDLE'
   description: string | null
+  slug?: string
+  priority?: number
+  is_active?: boolean
+  status?: 'SCHEDULED' | 'ACTIVE' | 'ENDED' | 'DISABLED'
+  has_orders?: boolean
   starts_at: string
   ends_at: string
   items: Item[]
 }
 const TYPE = { ITEM_PRICE: 'Giá khuyến mãi', GIFT: 'Tặng quà', BUNDLE: 'Combo', FLASH_SALE: 'Flash sale' }
+
+const STATUS_LABEL = { SCHEDULED: 'Sắp diễn ra', ACTIVE: 'Đang chạy', ENDED: 'Đã kết thúc', DISABLED: 'Đã tắt' } as const
+
+/** Body theo schema input (backend cấm trường lạ như id/status/product_name). */
+function toInput(v: Promo, flash: boolean) {
+  if (flash) {
+    return {
+      name: v.name.trim(), starts_at: v.starts_at, ends_at: v.ends_at,
+      items: v.items.map((i) => ({ unit_id: i.unit_id, sale_price: i.sale_price, qty_limit: i.qty_limit, ...(i.per_order_limit ? { per_customer_limit: i.per_order_limit } : {}) })),
+    }
+  }
+  return {
+    name: v.name.trim(), type: v.type, description: v.description, starts_at: v.starts_at, ends_at: v.ends_at,
+    ...(v.priority != null ? { priority: v.priority } : {}), is_active: v.is_active ?? true,
+    items: v.items.map((i) => (v.type === 'GIFT'
+      ? { unit_id: i.unit_id, qty_limit: i.qty_limit, per_order_limit: i.per_order_limit ?? null, gift_unit_id: i.gift?.unit_id, gift_qty: i.gift?.qty ?? 1 }
+      : { unit_id: i.unit_id, sale_price: i.sale_price, qty_limit: i.qty_limit, per_order_limit: i.per_order_limit ?? null })),
+  }
+}
 
 const toItem = (o: UnitOption): Item => ({ unit_id: o.unit_id, product_name: o.product_name, unit_name: o.unit_name, price: o.price, sale_price: null, qty_limit: null, sold_qty: 0, gift: null })
 
@@ -42,6 +67,7 @@ function UnitSelect({ label, value, options, onPick }: { label: string; value: n
 const columns = (flash: boolean): Column<Promo>[] => [
   { key: 'n', header: 'Chương trình', card: 'title', cell: (r) => r.name },
   { key: 't', header: 'Loại', card: 'aside', cell: (r) => <Badge tone={r.type === 'FLASH_SALE' ? 'danger' : 'brand'}>{TYPE[r.type]}</Badge> },
+  { key: 's', header: 'Trạng thái', cell: (r) => (r.status ? <Badge tone={r.status === 'ACTIVE' ? 'success' : r.status === 'DISABLED' || r.status === 'ENDED' ? 'neutral' : 'warning'}>{STATUS_LABEL[r.status]}</Badge> : '—') },
   { key: 'w', header: 'Thời gian', card: 'subtitle', cell: (r) => `${formatDateTime(r.starts_at)} → ${formatDateTime(r.ends_at)}` },
   { key: 'i', header: flash ? 'Sản phẩm / suất' : 'Số mục', cell: (r) => (flash ? `${r.items[0]?.product_name ?? '—'} · ${r.items[0]?.sold_qty ?? 0}/${r.items[0]?.qty_limit ?? '∞'}` : r.items.length) },
 ]
@@ -57,9 +83,9 @@ export function PromotionsTab({ flash }: { flash: boolean }) {
     <CrudTab<Promo>
       key={flash ? 'flash' : 'promo'}
       name={flash ? 'flash-sales' : 'promotions'} title={flash ? 'Flash sale' : 'Khuyến mãi'} idKey="id" wide addLabel={flash ? 'Thêm flash sale' : 'Thêm khuyến mãi'}
-      columns={columns(flash)} blank={blank}
+      columns={columns(flash)} blank={blank} toInput={(v) => toInput(v, flash)}
       filter={(r) => (flash ? r.type === 'FLASH_SALE' : r.type !== 'FLASH_SALE')}
-      canSave={(v) => !!v.name.trim() && v.items.length > 0 && v.items.every((i) => i.sale_price != null && i.sale_price > 0 && i.sale_price < i.price) && v.ends_at > v.starts_at && (!flash || (v.items[0].qty_limit ?? 0) > 0)}
+      canSave={(v) => !!v.name.trim() && v.items.length > 0 && v.items.every((i) => (v.type === 'GIFT' ? !!i.gift : i.sale_price != null && i.sale_price >= 0 && i.sale_price < i.price)) && v.ends_at > v.starts_at && (!flash || (v.items[0].qty_limit ?? 0) > 0)}
       form={({ value: v, set }) => {
         const setItem = (i: number, p: Partial<Item>) => set({ items: v.items.map((it, j) => (j === i ? { ...it, ...p } : it)) })
         return (

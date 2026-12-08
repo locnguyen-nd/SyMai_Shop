@@ -50,3 +50,13 @@ export function ImageField({ label, value, onChange, required }: { label: string
     </div>
   )
 }
+
+/** Khóa ảnh R2 (image_key/cover_key). Chưa có API upload ảnh chung nên nhập khóa đã có (vd. từ bảng media) — xem trước bằng URL backend trả về. */
+export function ImageKeyField({ label, value, previewUrl, onChange, required }: { label: string; value: string | null | undefined; previewUrl?: string | null; onChange: (v: string) => void; required?: boolean }) {
+  return (
+    <div className="flex flex-col gap-2 sm:col-span-full">
+      <TextField label={label} required={required} value={value ?? ''} onChange={(e) => onChange(e.target.value.trim())} placeholder="banners/ten-anh.webp" hint="Khóa tệp trên R2 (chưa có API tải ảnh lên cho banner/bài viết)" />
+      {previewUrl && <img src={previewUrl} alt="" className="max-h-24 w-auto self-start rounded-lg border border-line" />}
+    </div>
+  )
+}

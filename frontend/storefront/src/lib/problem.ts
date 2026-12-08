@@ -39,6 +39,7 @@ export interface LookupItem {
   qty: number
   unit_price?: number
   line_total?: number
+  is_gift?: boolean
 }
 export interface LookupResult {
   code: string
@@ -71,6 +72,7 @@ export function normalizeLookup(raw: unknown): LookupResult {
       qty: Number(i.qty ?? 0),
       unit_price: (i.unit_price ?? i.price) as number | undefined,
       line_total: i.line_total as number | undefined,
+      is_gift: i.is_gift === true ? true : undefined,
     })),
   }
 }

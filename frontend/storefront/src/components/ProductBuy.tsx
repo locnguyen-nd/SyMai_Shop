@@ -4,6 +4,7 @@ import { formatVND } from '../lib/format'
 import { addToCart } from '../lib/cart'
 import { useFresh } from '../lib/fresh'
 import { track } from '../lib/analytics'
+import { GiftPromoBox } from './GiftPromo'
 import { FREE_SHIP_TEXT, messengerAskLink, zaloAskLink } from '../lib/config'
 
 /** Island chi tiết SP: chọn đơn vị (Lon/Thùng), số lượng, thêm giỏ, hỏi Zalo/Messenger. */
@@ -33,6 +34,8 @@ export default function ProductBuy({ product }: { product: Product }) {
         </b>
         {saving > 0 && <s className="text-muted">{formatVND(unit.compare_at_price!)}</s>}
       </div>
+
+      <GiftPromoBox promos={p.gift_promos ?? []} />
 
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
         <legend className="mb-1.5 text-sm text-muted">Chọn quy cách</legend>

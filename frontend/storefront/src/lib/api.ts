@@ -1,9 +1,10 @@
-import { createApiClient, newIdempotencyKey, unwrap, ApiError } from '@symai/api'
+import { createApiClient, createGiftApi, newIdempotencyKey, unwrap, ApiError, type CartQuote } from '@symai/api'
 import { API_URL } from './config'
 import type { StoreOrderResult } from './types'
 import { normalizeLookup, shortagesOf, type LookupResult } from './problem'
 
 const client = createApiClient({ baseUrl: API_URL })
+const giftApi = createGiftApi(client)
 let mockReady: Promise<void> | null = null
 
 /** Trình duyệt + MODE=mock: bật MSW service worker (Vite loại bỏ khối này khỏi bản build thật). */
@@ -35,6 +36,12 @@ export async function createOrder(body: OrderPayload, idempotencyKey: string): P
   return (await unwrap(
     client.POST('/store/orders', { body, params: { header: { 'Idempotency-Key': idempotencyKey } } }),
   )) as StoreOrderResult
+}
+
+/** POST /store/cart/quote: quà, gợi ý, cảnh báo cho giỏ hiện tại (không cần đăng nhập). */
+export async function quoteCart(items: { unit_id: number; qty: number }[], signal?: AbortSignal): Promise<CartQuote> {
+  await ensureMock()
+  return giftApi.storeQuote(items, signal)
 }
 
 export async function lookupOrder(code: string, phoneLast4: string): Promise<LookupResult> {

@@ -1,4 +1,4 @@
-import type { Schemas } from '@symai/api'
+import type { GiftPromoPublic, QuoteGift, Schemas } from '@symai/api'
 
 /** StoreProduct đã chuẩn hoá (schema OpenAPI để mọi field optional). */
 export interface StoreUnit {
@@ -37,6 +37,8 @@ export interface Product {
   far_expiry_label: string | null
   labels: Label[]
   flash: Flash | null
+  /** Chương trình tặng quà (C): rỗng nếu không có. */
+  gift_promos: GiftPromoPublic[]
 }
 export interface Facets {
   brands: { slug: string; name: string; count: number }[]
@@ -49,4 +51,8 @@ export type StoreOrderResult = {
   vietqr: Schemas['VietQR'] | null
   zalo_link: string
   messenger_link: string
+  /** Dòng hàng của đơn (BE trả kèm is_gift); có thể thiếu ở BE cũ. */
+  items?: { product_name: string; unit_name?: string; qty: number; unit_price?: number; line_total?: number; is_gift?: boolean }[]
+  /** Quà đã báo ở giỏ lúc đặt (dự phòng khi response chưa có items[]). */
+  quoted_gifts?: QuoteGift[]
 }

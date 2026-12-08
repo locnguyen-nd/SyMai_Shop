@@ -21,6 +21,7 @@ import (
 	"github.com/symaishop/symaishop/internal/inventory"
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
+	"github.com/symaishop/symaishop/internal/promo"
 )
 
 // Mã lỗi/trạng thái của transition.
@@ -227,6 +228,9 @@ func (s *Service) autoPrintPacking(ctx context.Context, tx pgx.Tx, orderID int64
 // cancelTx hủy đơn NEW/CONFIRMED: giải phóng giữ chỗ, không đụng tồn thực (AC3).
 func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, o *orderRow, now time.Time, reason, releaseReason string) error {
 	if _, err := inventory.ReleaseReservations(ctx, tx, o.id, releaseReason); err != nil {
+		return err
+	}
+	if err := promo.Release(ctx, tx, o.id); err != nil { // trả lại quota quà đã giữ cho đơn này
 		return err
 	}
 	var r *string

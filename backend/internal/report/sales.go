@@ -41,6 +41,7 @@ func Mount(r chi.Router, svc *Service, tm *auth.TokenManager) {
 		g.Get("/reports/store-funnel", httpx.Handle(svc.handleFunnel))
 		g.Get("/reports/batch-profit", httpx.Handle(svc.handleBatchProfit))
 		g.Get("/reports/stock-value", httpx.Handle(svc.handleStockValue))
+		g.Get("/reports/gift-cost", httpx.Handle(svc.handleGiftCost))
 	})
 }
 

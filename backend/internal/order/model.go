@@ -27,8 +27,19 @@ type PosOrderInput struct {
 	VoucherCode    string   `json:"voucher_code"`
 	PointsRedeem   int64    `json:"points_redeem"`
 	Note           string   `json:"note"`
+	// GiftOverrides: bỏ/đổi quà tự chèn (TASK-P-01); mỗi mục cần approval_token action GIFT_REMOVE.
+	GiftOverrides []GiftOverride `json:"gift_overrides"`
 	// OrderRef: mã đơn đã cấp ở POST /pos/vietqr (BR-08); server dùng làm orders.code.
 	OrderRef string `json:"order_ref"`
+}
+
+// GiftOverride là một thao tác của thu ngân lên quà tự chèn: REMOVE (bỏ quà) hoặc SWAP (đổi sang quà khác cùng giá trị bán lẻ).
+type GiftOverride struct {
+	PromotionID   int64  `json:"promotion_id"`
+	Action        string `json:"action"`
+	UnitID        int64  `json:"unit_id"`
+	Qty           int64  `json:"qty"` // SWAP: số lượng quà mới (bỏ trống = tự tính theo giá trị)
+	ApprovalToken string `json:"approval_token"`
 }
 
 // BatchOut là lô đã xuất cho 1 dòng.
@@ -48,6 +59,8 @@ type ItemOut struct {
 	DiscountAmount int64      `json:"discount_amount"`
 	LineTotal      int64      `json:"line_total"`
 	ReturnedQty    int64      `json:"returned_qty"`
+	IsGift         bool       `json:"is_gift"`
+	PromotionID    *int64     `json:"promotion_id,omitempty"`
 	Batches        []BatchOut `json:"batches"`
 }
 

@@ -27,6 +27,7 @@ import (
 	"github.com/symaishop/symaishop/internal/platform/httpx"
 	"github.com/symaishop/symaishop/internal/platform/idempotency"
 	"github.com/symaishop/symaishop/internal/printing"
+	"github.com/symaishop/symaishop/internal/promo"
 	"github.com/symaishop/symaishop/internal/purchasing"
 	"github.com/symaishop/symaishop/internal/receiptscan"
 	"github.com/symaishop/symaishop/internal/report"
@@ -142,6 +143,7 @@ func New(d Deps) *chi.Mux {
 		marketing.Mount(v1, marketing.NewService(d.Pool), d.Tokens)
 		inventory.MountSuggestions(v1, inventory.NewSuggester(d.Pool), d.Tokens)
 		printing.Mount(v1, printing.NewService(d.Pool), d.Tokens)
+		promo.Mount(v1, promo.NewService(d.Pool), d.Tokens) // TASK-P-01: /pos/quote, /admin/gift-promotions
 		store.Mount(v1, d.Store, d.Idempotency)
 		notify.Mount(v1, d.Notify, d.Tokens)
 	})

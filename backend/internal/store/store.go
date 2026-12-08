@@ -61,6 +61,7 @@ type Service struct {
 
 	lookupLim *limiter
 	eventsLim *limiter
+	quoteLim  *limiter
 
 	evOnce sync.Once
 	evCh   chan []eventRow
@@ -94,7 +95,7 @@ func NewService(pool *pgxpool.Pool, log *slog.Logger, cfg Config) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{pool: pool, log: log, cfg: cfg, now: time.Now, lookupLim: newLimiter(), eventsLim: newLimiter()}
+	return &Service{pool: pool, log: log, cfg: cfg, now: time.Now, lookupLim: newLimiter(), eventsLim: newLimiter(), quoteLim: newLimiter()}
 }
 
 // SetClock thay đồng hồ (test).
@@ -116,6 +117,7 @@ func Mount(r chi.Router, svc *Service, idem *idempotency.Store) {
 	r.With(c, idem.Middleware("store.order")).Post("/store/orders", httpx.Handle(svc.handleCreateOrder))
 	r.With(c).Post("/store/events", httpx.Handle(svc.handleEvents))
 	r.With(c).Post("/store/loyalty/lookup", httpx.Handle(svc.handleLoyaltyLookup))
+	r.With(c).Post("/store/cart/quote", httpx.Handle(svc.handleQuote))
 	r.Options("/store/*", svc.preflight)
 }
 

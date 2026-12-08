@@ -185,10 +185,11 @@ func (s *Store) Create(ctx context.Context, in ProductInput) (int64, error) {
 		web := in.IsWebVisible == nil || *in.IsWebVisible
 		if err := tx.QueryRow(ctx,
 			`INSERT INTO products (sku, name, slug, brand_id, category_id, age_ranges, size_label, base_unit_name,
-			        description, tags, min_stock, track_expiry, is_active, is_web_visible)
-			 VALUES ($1,$2,$3,$4,$5,$6::age_range[],$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+			        description, tags, min_stock, track_expiry, is_active, is_web_visible, promo_excluded, is_gift_only)
+			 VALUES ($1,$2,$3,$4,$5,$6::age_range[],$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
 			in.SKU, in.Name, slug, in.BrandID, in.CategoryID, in.AgeRanges, in.SizeLabel, in.BaseUnitName,
-			in.Description, in.Tags, in.MinStock, track, active, web).Scan(&id); err != nil {
+			in.Description, in.Tags, in.MinStock, track, active, web,
+			in.PromoExcluded != nil && *in.PromoExcluded, in.IsGiftOnly != nil && *in.IsGiftOnly).Scan(&id); err != nil {
 			return err
 		}
 		for i, u := range in.Units {
@@ -220,10 +221,11 @@ func (s *Store) Update(ctx context.Context, id int64, in ProductInput) error {
 			`UPDATE products SET sku=$2, name=$3, brand_id=$4, category_id=$5, age_ranges=$6::age_range[], size_label=$7,
 			        base_unit_name=$8, description=$9, tags=$10, min_stock=$11,
 			        track_expiry=COALESCE($12, track_expiry), is_active=COALESCE($13, is_active),
-			        is_web_visible=COALESCE($14, is_web_visible), updated_at=now()
+			        is_web_visible=COALESCE($14, is_web_visible), promo_excluded=COALESCE($15, promo_excluded),
+			        is_gift_only=COALESCE($16, is_gift_only), updated_at=now()
 			 WHERE id=$1`,
 			id, in.SKU, in.Name, in.BrandID, in.CategoryID, in.AgeRanges, in.SizeLabel, in.BaseUnitName,
-			in.Description, in.Tags, in.MinStock, in.TrackExpiry, in.IsActive, in.IsWebVisible); err != nil {
+			in.Description, in.Tags, in.MinStock, in.TrackExpiry, in.IsActive, in.IsWebVisible, in.PromoExcluded, in.IsGiftOnly); err != nil {
 			return err
 		}
 
@@ -382,7 +384,7 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Product, int64, error) {
 	}
 	sql := `SELECT p.id, p.sku, p.name, p.slug, p.brand_id, b.name, p.category_id, c.name, p.age_ranges::text[],
 	               p.size_label, p.base_unit_name, p.description, p.tags, p.images, p.min_stock, p.track_expiry,
-	               p.is_active, p.is_web_visible, COALESCE(st.on_hand,0), COALESCE(st.reserved,0)
+	               p.is_active, p.is_web_visible, p.promo_excluded, p.is_gift_only, COALESCE(st.on_hand,0), COALESCE(st.reserved,0)
 	        FROM products p
 	        LEFT JOIN brands b ON b.id = p.brand_id
 	        LEFT JOIN categories c ON c.id = p.category_id
@@ -410,7 +412,7 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Product, int64, error) {
 		)
 		if err := rows.Scan(&p.ID, &p.SKU, &p.Name, &p.Slug, &brandID, &brandNm, &catID, &catNm, &p.AgeRanges,
 			&p.SizeLabel, &p.BaseUnitName, &p.Description, &p.Tags, &imagesJS, &p.MinStock, &p.TrackExpiry,
-			&p.IsActive, &p.IsWebVisible, &p.Stock.OnHand, &p.Stock.Reserved); err != nil {
+			&p.IsActive, &p.IsWebVisible, &p.PromoExcluded, &p.IsGiftOnly, &p.Stock.OnHand, &p.Stock.Reserved); err != nil {
 			return nil, 0, err
 		}
 		if brandID != nil && brandNm != nil {
@@ -528,4 +530,36 @@ func (s *Store) ProductExists(ctx context.Context, id int64) (bool, error) {
 	var ok bool
 	err := s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM products WHERE id=$1)", id).Scan(&ok)
 	return ok, err
+}
+
+// PatchFlags cập nhật một phần các cờ khuyến mại. Bật promo_excluded (ND100) khi SP đang là điều kiện/quà của KM quà
+// đang hoạt động -> 409 để chủ shop gỡ khỏi KM trước (tránh KM tặng/ưu đãi cho SP bị cấm).
+func (s *Store) PatchFlags(ctx context.Context, id int64, in ProductFlagsPatch) error {
+	return s.withTx(ctx, func(tx pgx.Tx) error {
+		var locked int64
+		if err := tx.QueryRow(ctx, "SELECT id FROM products WHERE id = $1 FOR UPDATE", id).Scan(&locked); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return httpx.NotFound("product not found")
+			}
+			return err
+		}
+		if in.PromoExcluded != nil && *in.PromoExcluded {
+			var inUse bool
+			if err := tx.QueryRow(ctx,
+				`SELECT EXISTS (
+				   SELECT 1 FROM promotions pr
+				    WHERE pr.type = 'GIFT' AND pr.is_active AND pr.ends_at > now()
+				      AND (EXISTS (SELECT 1 FROM promotion_buy_conditions c JOIN product_units u ON u.id = c.unit_id WHERE c.promotion_id = pr.id AND u.product_id = $1)
+				        OR EXISTS (SELECT 1 FROM promotion_gifts g JOIN product_units u ON u.id = g.unit_id WHERE g.promotion_id = pr.id AND u.product_id = $1)))`, id).Scan(&inUse); err != nil {
+				return err
+			}
+			if inUse {
+				return httpx.Conflict(httpx.CodeConflict, "Sản phẩm đang nằm trong khuyến mãi tặng quà", "remove the product from active gift promotions before setting promo_excluded")
+			}
+		}
+		_, err := tx.Exec(ctx,
+			`UPDATE products SET promo_excluded = COALESCE($2, promo_excluded), is_gift_only = COALESCE($3, is_gift_only), updated_at = now() WHERE id = $1`,
+			id, in.PromoExcluded, in.IsGiftOnly)
+		return err
+	})
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/symaishop/symaishop/internal/catalog"
+	"github.com/symaishop/symaishop/internal/outbox"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
 )
 
@@ -438,8 +439,18 @@ func (s *Service) publishPost(w http.ResponseWriter, r *http.Request) error {
 
 // RunPublishScheduled chuyển SCHEDULED đến hạn sang PUBLISHED; trả số bài. Idempotent.
 func (s *Service) RunPublishScheduled(ctx context.Context) (int64, error) {
-	ct, err := s.pool.Exec(ctx, `UPDATE posts SET status='PUBLISHED', updated_at=now() WHERE status='SCHEDULED' AND published_at <= $1`, s.Now().UTC())
-	return ct.RowsAffected(), err
+	var n int64
+	err := s.withTx(ctx, func(tx pgx.Tx) error {
+		ct, err := tx.Exec(ctx, `UPDATE posts SET status='PUBLISHED', updated_at=now() WHERE status='SCHEDULED' AND published_at <= $1`, s.Now().UTC())
+		if err != nil {
+			return err
+		}
+		if n = ct.RowsAffected(); n > 0 {
+			return outbox.EnqueueSiteRebuild(ctx, tx, "post.scheduled_publish")
+		}
+		return nil
+	})
+	return n, err
 }
 
 // RunScheduler gọi RunPublishScheduled định kỳ đến khi ctx hủy.

@@ -233,6 +233,11 @@ func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, o *orderRow, now time
 	if err := promo.Release(ctx, tx, o.id); err != nil { // trả lại quota quà đã giữ cho đơn này
 		return err
 	}
+	for _, h := range s.AfterCancel {
+		if err := h(ctx, tx, o.id, o.customerID); err != nil {
+			return err
+		}
+	}
 	var r *string
 	if reason != "" {
 		r = &reason

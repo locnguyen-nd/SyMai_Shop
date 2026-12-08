@@ -36,6 +36,7 @@ func (h *Handler) Mount(r chi.Router, tm *auth.TokenManager) {
 			Post("/adjustments/{id}/complete", httpx.Handle(h.CompleteAdjustment))
 		h.mountStocktakes(inv)
 	})
+	h.mountSupplierReturns(r, tm)
 }
 
 func principal(r *http.Request) (auth.Principal, error) {

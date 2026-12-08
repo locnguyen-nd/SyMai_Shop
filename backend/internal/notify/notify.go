@@ -80,7 +80,7 @@ func NewService(pool *pgxpool.Pool, log *slog.Logger, cfg Config) *Service {
 
 // Notifiers trả các Notifier để đăng ký vào Dispatcher.
 func (s *Service) Notifiers() []outbox.Notifier {
-	return []outbox.Notifier{s.Zalo, s.Push, s.SSE}
+	return []outbox.Notifier{s.Zalo, s.Push, s.SSE, &SiteDeploy{Pool: s.Pool, HTTP: &http.Client{Timeout: 10 * time.Second}}}
 }
 
 // ---- helper dùng chung ----

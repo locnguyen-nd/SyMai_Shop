@@ -131,6 +131,7 @@ func New(d Deps) *chi.Mux {
 		})
 		orderSvc.AfterComplete = append(orderSvc.AfterComplete, loyalty.EarnHook(time.Now))
 		orderSvc.AfterReturn = append(orderSvc.AfterReturn, loyalty.ReverseHook())
+		orderSvc.AfterCancel = append(orderSvc.AfterCancel, loyalty.CancelHook())
 		order.Mount(v1, orderSvc, d.Tokens, d.Idempotency)
 		shift.Mount(v1, shift.NewService(d.Pool), d.Tokens, d.Idempotency)
 		report.Mount(v1, report.NewService(d.Pool), d.Tokens)

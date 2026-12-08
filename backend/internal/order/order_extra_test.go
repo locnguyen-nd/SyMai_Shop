@@ -199,7 +199,7 @@ func TestMoreValidationAndErrors(t *testing.T) {
 		{"qty too big", one(p.lon, 100001, cash(25000)), 422, "VALIDATION_ERROR"},
 		{"neg order discount", fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1}],"order_discount":-5,"payments":%s}`, p.lon, cash(25000)), 422, "VALIDATION_ERROR"},
 		{"order discount > subtotal", fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1}],"order_discount":30000,"payments":%s}`, p.lon, cash(1)), 422, "VALIDATION_ERROR"},
-		{"points unsupported", fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1}],"points_redeem":5,"payments":%s}`, p.lon, cash(25000)), 422, "VALIDATION_ERROR"},
+		{"points without customer", fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1}],"points_redeem":5,"payments":%s}`, p.lon, cash(25000)), 422, "VALIDATION_ERROR"},
 		{"note too long", fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1}],"note":"%s","payments":%s}`, p.lon, string(make([]byte, 0))+repeat("x", 501), cash(25000)), 422, "VALIDATION_ERROR"},
 		{"money overflow", fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":1,"discount_amount":%d}],"payments":%s}`, p.lon, big, cash(1)), 422, "VALIDATION_ERROR"},
 		{"debt unknown customer", fmt.Sprintf(`{"customer_id":999999,"items":[{"unit_id":%d,"qty":1}],"payments":[{"method":"DEBT","amount":25000}]}`, p.lon), 422, "VALIDATION_ERROR"},

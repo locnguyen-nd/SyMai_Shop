@@ -18,6 +18,7 @@ import (
 
 	"github.com/symaishop/symaishop/internal/customer"
 	"github.com/symaishop/symaishop/internal/inventory"
+	"github.com/symaishop/symaishop/internal/loyalty/redeem"
 	"github.com/symaishop/symaishop/internal/orderref"
 	"github.com/symaishop/symaishop/internal/payment/vietqr"
 	"github.com/symaishop/symaishop/internal/platform/auth"
@@ -116,8 +117,15 @@ func (s *Service) validateOrder(in *OrderInput) (string, []OrderItemInput, error
 	if len([]rune(in.Note)) > 500 {
 		bad("note", "max 500 characters")
 	}
-	if in.VoucherCode != "" || in.PointsRedeem != 0 || in.RedeemToken != "" {
-		bad("voucher_code", "voucher / points redemption are not supported yet")
+	if in.VoucherCode != "" {
+		bad("voucher_code", "voucher is not supported yet")
+	}
+	if in.PointsRedeem < 0 || in.PointsRedeem > redeem.MaxPoints {
+		bad("points_redeem", "must be between 0 and 10000000")
+	} else if in.PointsRedeem > 0 {
+		if cid, ok := s.VerifyRedeemToken(in.RedeemToken); !ok || cid <= 0 {
+			bad("redeem_token", "required, valid and not expired when points_redeem is used")
+		}
 	}
 	if len(in.Items) < 1 || len(in.Items) > 50 {
 		bad("items", "1..50 items required")
@@ -446,6 +454,27 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, in *OrderInput, phone
 		return nil, time.Time{}, err
 	}
 
+	// 4b. đổi điểm (I-03): token phải thuộc đúng khách theo SĐT; khóa khách + kiểm số dư trước daily_counters
+	var plan redeem.Plan
+	if in.PointsRedeem > 0 {
+		if tokCID, ok := s.VerifyRedeemToken(in.RedeemToken); !ok || tokCID != custID {
+			return nil, time.Time{}, fieldErr("redeem_token", "does not match this phone number")
+		}
+		if !s.webRedeemEnabled(ctx, tx) {
+			return nil, time.Time{}, fieldErr("points_redeem", "points redemption on web is disabled")
+		}
+		if plan, err = redeem.Quote(ctx, tx, in.PointsRedeem, subtotal); err != nil {
+			return nil, time.Time{}, err
+		}
+		if plan.Discount >= subtotal {
+			return nil, time.Time{}, fieldErr("points_redeem", "must leave an amount to pay")
+		}
+		if err := redeem.Reserve(ctx, tx, custID, plan); err != nil {
+			return nil, time.Time{}, err
+		}
+	}
+	total := subtotal - plan.Discount
+
 	// 5. đơn + dòng (shipping_fee luôn 0: BR-25)
 	code, err := orderref.NextCode(ctx, tx, orderref.Day(now))
 	if err != nil {
@@ -462,9 +491,14 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, in *OrderInput, phone
 	if err := tx.QueryRow(ctx,
 		`INSERT INTO orders (code, channel, status, payment_status, fulfillment, customer_id, customer_name, customer_phone, shipping_address,
 		                     subtotal, discount_amount, shipping_fee, total, note, client_ip, created_at, updated_at)
-		 VALUES ($1,'WEB','NEW','UNPAID',$2::fulfillment_type,$3,$4,$5,$6,$7,0,0,$7,$8,$9::inet,$10,$10) RETURNING id`,
-		code, in.Fulfillment, custID, in.Name, phone, addr, subtotal, note, ipArg, now).Scan(&orderID); err != nil {
+		 VALUES ($1,'WEB','NEW','UNPAID',$2::fulfillment_type,$3,$4,$5,$6,$7,$11,0,$12,$8,$9::inet,$10,$10) RETURNING id`,
+		code, in.Fulfillment, custID, in.Name, phone, addr, subtotal, note, ipArg, now, plan.Discount, total).Scan(&orderID); err != nil {
 		return nil, time.Time{}, err
+	}
+	if plan.Active() {
+		if err := redeem.Record(ctx, tx, custID, orderID, plan, nil); err != nil {
+			return nil, time.Time{}, err
+		}
 	}
 	for _, l := range lines {
 		var promoID *int64
@@ -510,14 +544,24 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, in *OrderInput, phone
 	}
 
 	// 7. outbox order.created: 1 dòng mỗi kênh (I-02 xử lý/fan-out sau). Payload không chứa SĐT/địa chỉ.
-	payload, _ := json.Marshal(map[string]any{"order_id": orderID, "code": code, "total": subtotal, "item_count": len(lines) + len(gres.Gifts),
+	payload, _ := json.Marshal(map[string]any{"order_id": orderID, "code": code, "total": total, "item_count": len(lines) + len(gres.Gifts),
 		"fulfillment": in.Fulfillment, "payment_method": in.PaymentMethod, "utm": cleanUTM(in.UTM)})
 	for _, ch := range []string{"zalo_bot", "webpush", "sse"} {
 		if _, err := tx.Exec(ctx, `INSERT INTO outbox_events (event_type, channel, payload) VALUES ('order.created',$1,$2::jsonb)`, ch, payload); err != nil {
 			return nil, time.Time{}, err
 		}
 	}
-	return &OrderCreated{Code: code, Total: subtotal, Status: "NEW"}, expires, nil
+	return &OrderCreated{Code: code, Total: total, Status: "NEW"}, expires, nil
+}
+
+// webRedeemEnabled đọc cờ feature_flags.web_redeem trong TX (chưa đặt = tắt).
+func (s *Service) webRedeemEnabled(ctx context.Context, tx pgx.Tx) bool {
+	var raw []byte
+	if err := tx.QueryRow(ctx, `SELECT value FROM settings WHERE key = 'feature_flags'`).Scan(&raw); err != nil {
+		return false
+	}
+	var m map[string]bool
+	return json.Unmarshal(raw, &m) == nil && m["web_redeem"]
 }
 
 // ---- tra cứu đơn ----

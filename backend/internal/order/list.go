@@ -35,7 +35,8 @@ func likeEscape(s string) string {
 const orderCols = `o.id, o.code, o.channel::text, o.status::text, o.payment_status::text, o.fulfillment::text,
 	o.customer_id, o.customer_name, o.customer_phone, o.shipping_address,
 	o.subtotal, o.discount_amount, o.shipping_fee, o.total, o.paid_amount,
-	COALESCE((SELECT SUM(p.change_amount) FROM payments p WHERE p.order_id = o.id), 0), o.created_at, o.updated_at`
+	COALESCE((SELECT SUM(p.change_amount) FROM payments p WHERE p.order_id = o.id), 0), o.created_at, o.updated_at,
+	o.points_redeemed, o.points_discount, o.points_earned`
 
 func scanOrder(row pgx.Row) (*Order, error) {
 	var o Order
@@ -43,7 +44,8 @@ func scanOrder(row pgx.Row) (*Order, error) {
 	var cname, cphone *string
 	var created, updated time.Time
 	if err := row.Scan(&o.ID, &o.Code, &o.Channel, &o.Status, &o.PaymentStatus, &o.Fulfillment, &cid, &cname, &cphone, &o.ShippingAddress,
-		&o.Subtotal, &o.DiscountAmount, &o.ShippingFee, &o.Total, &o.PaidAmount, &o.ChangeAmount, &created, &updated); err != nil {
+		&o.Subtotal, &o.DiscountAmount, &o.ShippingFee, &o.Total, &o.PaidAmount, &o.ChangeAmount, &created, &updated,
+		&o.PointsRedeemed, &o.PointsDiscount, &o.PointsEarned); err != nil {
 		return nil, err
 	}
 	if cid != nil || cname != nil || cphone != nil {

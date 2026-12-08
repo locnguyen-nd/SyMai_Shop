@@ -57,6 +57,9 @@ type Product struct {
 	Stock        Stock    `json:"stock"`
 	IsActive     bool     `json:"is_active"`
 	IsWebVisible bool     `json:"is_web_visible"`
+	// PromoExcluded: SP bị loại khỏi mọi khuyến mại/quà (ND100). IsGiftOnly: hàng quà, không bán lẻ.
+	PromoExcluded bool `json:"promo_excluded"`
+	IsGiftOnly    bool `json:"is_gift_only"`
 }
 
 // UnitInput theo openapi ProductInput.units[].
@@ -73,20 +76,29 @@ type UnitInput struct {
 
 // ProductInput theo openapi ProductInput (+ is_active/is_web_visible, xem Spec issue).
 type ProductInput struct {
-	SKU          string      `json:"sku"`
-	Name         string      `json:"name"`
-	BrandID      *int        `json:"brand_id"`
-	CategoryID   *int        `json:"category_id"`
-	AgeRanges    []string    `json:"age_ranges"`
-	SizeLabel    *string     `json:"size_label"`
-	BaseUnitName string      `json:"base_unit_name"`
-	Description  *string     `json:"description"`
-	Tags         []string    `json:"tags"`
-	MinStock     int         `json:"min_stock"`
-	TrackExpiry  *bool       `json:"track_expiry"`
-	IsActive     *bool       `json:"is_active"`
-	IsWebVisible *bool       `json:"is_web_visible"`
-	Units        []UnitInput `json:"units"`
+	SKU          string   `json:"sku"`
+	Name         string   `json:"name"`
+	BrandID      *int     `json:"brand_id"`
+	CategoryID   *int     `json:"category_id"`
+	AgeRanges    []string `json:"age_ranges"`
+	SizeLabel    *string  `json:"size_label"`
+	BaseUnitName string   `json:"base_unit_name"`
+	Description  *string  `json:"description"`
+	Tags         []string `json:"tags"`
+	MinStock     int      `json:"min_stock"`
+	TrackExpiry  *bool    `json:"track_expiry"`
+	IsActive     *bool    `json:"is_active"`
+	IsWebVisible *bool    `json:"is_web_visible"`
+	// PromoExcluded / IsGiftOnly: bỏ trống = giữ nguyên.
+	PromoExcluded *bool       `json:"promo_excluded"`
+	IsGiftOnly    *bool       `json:"is_gift_only"`
+	Units         []UnitInput `json:"units"`
+}
+
+// ProductFlagsPatch là body PATCH /products/{id} (một phần): chỉ các cờ khuyến mại.
+type ProductFlagsPatch struct {
+	PromoExcluded *bool `json:"promo_excluded"`
+	IsGiftOnly    *bool `json:"is_gift_only"`
 }
 
 var (

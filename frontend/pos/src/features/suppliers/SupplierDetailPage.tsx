@@ -8,9 +8,10 @@ import { FormGrid, SelectField, TextField } from '../../components/Field'
 import { formatDateTime, formatVND } from '../../lib/format'
 import { Modal } from '../pos/Modal'
 import { call, errMsg } from '../admin/http'
+import { isMissingEndpoint } from '../../lib/apiState'
 import { Notice, toNum } from '../admin/ui'
 import { createKeyHolder } from '../receipts/idempotency'
-import { ENTRY_LABEL, type DebtDetail, type LedgerEntry } from './types'
+import { ENTRY_LABEL, type DebtDetail, type SupplierRow, type LedgerEntry } from './types'
 
 interface BatchRow {
   id: number
@@ -34,6 +35,12 @@ export function SupplierDetailPage() {
   const [mode, setMode] = useState<'pay' | 'return' | null>(null)
   const [msg, setMsg] = useState<string>()
   const q = useQuery({ queryKey: ['supplier-debt', id], queryFn: () => call<DebtDetail>('GET', `/suppliers/${id}/debt`) })
+  // Response /suppliers/{id}/debt không kèm thông tin NCC → lấy từ danh sách.
+  const info = useQuery({
+    queryKey: ['suppliers', 'info'],
+    queryFn: () => call<{ items: SupplierRow[] } | SupplierRow[]>('GET', '/suppliers').then((r) => (Array.isArray(r) ? r : r.items)),
+  })
+  const sup = info.data?.find((x) => x.id === id) ?? q.data?.supplier
   const d = q.data
   const done = (text: string) => {
     setMode(null)
@@ -46,8 +53,8 @@ export function SupplierDetailPage() {
     <div>
       <Link to="/suppliers" className="mb-2 inline-flex min-h-11 items-center text-brand-700 no-underline">← Nhà cung cấp</Link>
       <PageHeader
-        title={d?.supplier.name ?? 'Nhà cung cấp'}
-        subtitle={d ? `${d.supplier.code}${d.supplier.phone ? ' · ' + d.supplier.phone : ''}` : undefined}
+        title={sup?.name ?? 'Nhà cung cấp'}
+        subtitle={sup ? `${sup.code}${sup.phone ? ' · ' + sup.phone : ''}` : undefined}
         actions={d && <>
           <Button variant="secondary" onClick={() => setMode('return')}>Trả hàng NCC</Button>
           <Button onClick={() => setMode('pay')} disabled={d.balance <= 0}>Trả nợ</Button>
@@ -142,7 +149,7 @@ function ReturnDialog({ open, id, onClose, onDone }: { open: boolean; id: number
           <TextField label="Giá vốn / đơn vị" readOnly value={batch ? formatVND(batch.unit_cost, true) : ''} hint="Theo giá nhập của lô" />
           <TextField label="Lý do" full value={reason} onChange={(e) => setReason(e.target.value)} />
         </FormGrid>
-        {m.error && <Notice tone="error">{errMsg(m.error)}</Notice>}
+        {m.error && <Notice tone="error">{isMissingEndpoint(m.error) ? 'Máy chủ chưa hỗ trợ trả hàng NCC (backend chưa có /suppliers/returns).' : errMsg(m.error)}</Notice>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Hủy</Button>
           <Button type="submit" loading={m.isPending} disabled={!!bad}>Xác nhận trả hàng</Button>

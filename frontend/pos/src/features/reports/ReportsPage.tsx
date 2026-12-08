@@ -11,7 +11,7 @@ import { call } from '../admin/http'
 import { downloadText, toCsv, toExcelHtml } from '../admin/csv'
 import { Tabs } from '../admin/ui'
 import { BarChart, HBars } from './Charts'
-import { GROUP_LABEL, isNegative, negativeCount, type GroupBy, type ProfitRow } from './profit'
+import { GROUP_LABEL, isNegative, negativeCount, rowLabel, type GroupBy, type ProfitRow } from './profit'
 
 type Tab = 'revenue' | 'profit' | 'top' | 'stock'
 const TABS = [
@@ -107,7 +107,7 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
   const neg = negativeCount(all)
   const t = q.data?.totals
   const cols: Column<ProfitRow>[] = [
-    { key: 'k', header: GROUP_LABEL[groupBy], card: 'title', cell: (r) => r.key },
+    { key: 'k', header: GROUP_LABEL[groupBy], card: 'title', cell: (r) => rowLabel(r) },
     ...(groupBy === 'batch'
       ? [
           { key: 'b', header: 'Lô', card: 'subtitle' as const, cell: (r: ProfitRow) => r.batch_code ?? '—' },
@@ -120,7 +120,7 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
     { key: 'g', header: 'Lãi gộp', align: 'right', card: 'aside', cell: (r) => <b className={isNegative(r) ? 'text-red-700' : 'text-emerald-700'}>{formatVND(r.gross_profit)}</b> },
     { key: 'm', header: 'Biên', align: 'right', cell: (r) => (isNegative(r) ? <Badge tone="danger">{r.margin_pct}% — âm</Badge> : `${r.margin_pct}%`) },
   ]
-  const csvRows = rows.map((r) => [r.key, r.batch_code ?? '', r.expiry_date ?? '', r.qty_sold_base, r.revenue, r.cogs, r.gross_profit, r.margin_pct])
+  const csvRows = rows.map((r) => [rowLabel(r), r.batch_code ?? '', r.expiry_date ?? '', r.qty_sold_base, r.revenue, r.cogs, r.gross_profit, r.margin_pct])
   return (
     <Card>
       <CardHeader title="Lãi gộp theo lô" actions={rows.length > 0 && <ExportButtons name={`lai-gop-${groupBy}-${from}_${to}`} headers={[GROUP_LABEL[groupBy], 'Lô', 'HSD', 'SL bán (gốc)', 'Doanh thu', 'Giá vốn', 'Lãi gộp', 'Biên %']} rows={csvRows} />} />
@@ -175,9 +175,19 @@ function TopTab({ from, to }: { from: string; to: string }) {
 type StockGroup = 'category' | 'brand' | 'supplier' | 'expiry_bucket'
 const STOCK_GROUP: Record<StockGroup, string> = { category: 'Ngành hàng', brand: 'Thương hiệu', supplier: 'Nhà cung cấp', expiry_bucket: 'Nhóm hạn dùng' }
 
+/** Spec 0.7.0 chưa khai slow_items (backend có) — plan bổ sung. */
+interface SlowItem { product_id: number; product_name: string; qty_base: number; value: number; days_idle: number }
+const slowCols: Column<SlowItem>[] = [
+  { key: 'n', header: 'Sản phẩm', card: 'title', cell: (r) => r.product_name },
+  { key: 'q', header: 'Tồn (gốc)', align: 'right', cell: (r) => r.qty_base },
+  { key: 'v', header: 'Giá trị tồn', align: 'right', card: 'aside', cell: (r) => formatVND(r.value) },
+  { key: 'd', header: 'Số ngày chưa bán', align: 'right', cell: (r) => r.days_idle },
+]
+
 function StockTab() {
   const [groupBy, setGroupBy] = useState<StockGroup>('category')
   const q = useQuery({ queryKey: ['reports', 'stock-value', groupBy], queryFn: () => unwrap(api.GET('/reports/stock-value', { params: { query: { group_by: groupBy } } })) })
+  const slow = ((q.data as { slow_items?: SlowItem[] } | undefined)?.slow_items) ?? []
   const rows = (q.data?.rows ?? []).map((r) => ({ label: r.label ?? r.key ?? '—', qty: r.qty_base ?? 0, value: r.value ?? 0 }))
   return (
     <Card>
@@ -186,6 +196,17 @@ function StockTab() {
         {(Object.keys(STOCK_GROUP) as StockGroup[]).map((g) => <option key={g} value={g}>{STOCK_GROUP[g]}</option>)}
       </SelectField></div>
       {q.isLoading ? <p className="text-muted">Đang tải…</p> : <HBars rows={rows.map((r) => ({ label: `${r.label} (${formatVND(r.qty)} sp)`, value: r.value, text: formatVND(r.value, true) }))} />}
+      {slow.length > 0 && (
+        <div className="mt-4">
+          <h3 className="mb-2 mt-0 text-base font-semibold">Hàng tồn lâu chưa bán</h3>
+          <DataTable
+            label="Hàng tồn lâu"
+            rows={slow}
+            columns={slowCols}
+            rowKey={(r) => String(r.product_id)}
+          />
+        </div>
+      )}
       <p className="mt-3 text-sm text-muted">Không tính lô bị chặn (hết hạn / hỏng).</p>
     </Card>
   )

@@ -134,6 +134,6 @@ export const reportsHandlers = [
       m.set(key, r)
     }
     const rows = [...m.values()].sort((x, y) => y.value - x.value)
-    return HttpResponse.json({ total_value: rows.reduce((s, r) => s + r.value, 0), rows })
+    return HttpResponse.json({ as_of: new Date().toISOString().slice(0, 10), total_value: rows.reduce((s, r) => s + r.value, 0), rows, slow_items: [] })
   }),
 ]

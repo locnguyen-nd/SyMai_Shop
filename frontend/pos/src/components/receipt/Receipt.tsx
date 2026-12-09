@@ -63,6 +63,15 @@ export function Receipt({ data, paper = 'K80', className }: { data: ReceiptData;
           {l.discount > 0 && <ReceiptRow small={small} l="  Giảm" r={`-${formatVND(l.discount)}`} />}
         </div>
       ))}
+      {(data.gifts?.length ?? 0) > 0 && (
+        <div data-testid="receipt-gifts">
+          {hr}
+          <div className="font-semibold">QUÀ TẶNG</div>
+          {data.gifts!.map((g, i) => (
+            <ReceiptRow key={i} small={small} l={`  ${g.qty} x ${g.name} (${g.unit})`} r="0" />
+          ))}
+        </div>
+      )}
       {hr}
       <ReceiptRow small={small} l="Tạm tính" r={formatVND(data.subtotal)} />
       {data.discount > 0 && <ReceiptRow small={small} l="Giảm giá" r={`-${formatVND(data.discount)}`} />}

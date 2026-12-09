@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { categoriesFor, monthStartVN, recurringLabel, summarize, todayVN, toRecurringInput, validateEntry, withRunningBalance } from './cashLogic'
+import { categoriesFor, monthStartVN, recurringLabel, todayVN, toRecurringInput, validateEntry } from './cashLogic'
 import { listOf } from '../../lib/listOf'
-import type { CashCategory, LedgerRow } from './types'
+import type { CashCategory } from './types'
 
-const row = (direction: 'IN' | 'OUT', amount: number): LedgerRow => ({ at: '2026-12-01', account: 'CASH', direction, amount, source: 'SALE', ref_id: 1 })
 const cats: CashCategory[] = [
   { id: 1, name: 'Tiền điện', direction: 'OUT', kind: 'RECURRING', is_opex: true },
   { id: 2, name: 'Thu khác', direction: 'IN', kind: 'VARIABLE', is_opex: true },
@@ -11,13 +10,6 @@ const cats: CashCategory[] = [
 ]
 
 describe('sổ quỹ', () => {
-  it('số dư chạy và cuối kỳ = đầu kỳ + thu − chi', () => {
-    const rows = [row('IN', 1_000_000), row('OUT', 300_000), row('IN', 50_000)]
-    const v = withRunningBalance(5_000_000, rows)
-    expect(v.map((r) => r.balance)).toEqual([6_000_000, 5_700_000, 5_750_000])
-    expect(summarize(5_000_000, rows)).toEqual({ totalIn: 1_050_000, totalOut: 300_000, closing: 5_750_000 })
-    expect(summarize(5_000_000, [])).toEqual({ totalIn: 0, totalOut: 0, closing: 5_000_000 })
-  })
   it('ngày theo giờ VN (UTC+7) qua nửa đêm', () => {
     const t = Date.parse('2026-12-31T20:00:00Z') // 03:00 01/01/2027 VN
     expect(todayVN(t)).toBe('2027-01-01')

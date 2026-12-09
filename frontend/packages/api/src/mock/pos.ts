@@ -1,10 +1,12 @@
 import { http, HttpResponse, delay } from 'msw'
 import type { components } from '../schema'
+import type { GiftOverride } from '../gifts'
 import { batches, customers, daysLeft, fold, products } from './data'
+import { applyPromotions, commitGifts, unitInfo } from './gifts-data'
 import { API, problem, requireAuth } from './util'
 
 type S = components['schemas']
-type Input = S['PosOrderInput']
+type Input = S['PosOrderInput'] & { gift_overrides?: GiftOverride[] }
 
 /** Mock POS: tạo đơn FEFO giả (trừ lô HSD gần nhất trong mockData.batches), idempotency theo key, VietQR giả. */
 
@@ -159,6 +161,26 @@ export const posHandlers = [
     }
     if (shortages.length) return problem(409, 'INSUFFICIENT_STOCK', 'Không đủ tồn kho', { meta: { product_id: shortages[0].product_id, requested: shortages[0].requested, available: shortages[0].available } })
 
+    // 2b. Chương trình C: server tự chèn quà; thu ngân bỏ/đổi quà cần token PIN OWNER (GIFT_REMOVE).
+    const giftRes = applyPromotions('POS', rows.map((r) => ({ unit_id: r.u.id!, qty: r.qty, unit_price: r.u.price ?? 0 })))
+    if (giftRes.blocked.length) return problem(409, 'GIFT_OUT_OF_STOCK' as S['Problem']['code'], `Quà tặng của chương trình "${giftRes.blocked[0].name}" đã hết`)
+    let gifts = giftRes.gifts
+    for (const ov of body.gift_overrides ?? []) {
+      const mine = gifts.filter((g) => g.promotion_id === ov.promotion_id)
+      if (!mine.length) continue
+      if (!ov.approval_token?.startsWith(`${MOCK_PIN_TOKEN_PREFIX}GIFT_REMOVE.`))
+        return problem(403, 'APPROVAL_REQUIRED', 'Bỏ/đổi quà cần chủ shop duyệt', { meta: { action: 'GIFT_REMOVE', actions: ['GIFT_REMOVE'] } as never })
+      gifts = gifts.filter((g) => g.promotion_id !== ov.promotion_id)
+      if (ov.action === 'SWAP') {
+        const to = unitInfo(ov.unit_id)
+        const oldValue = mine.reduce((s, g) => s + (unitInfo(g.unit_id)?.price ?? 0) * g.qty, 0)
+        if (!to || !to.price || oldValue % to.price !== 0 || to.excluded)
+          return problem(422, 'VALIDATION_ERROR', 'Quà đổi phải cùng giá trị bán lẻ với quà gốc', { errors: [{ field: 'gift_overrides', message: 'Không cùng giá trị' }] })
+        if (to.available_qty < oldValue / to.price) return problem(409, 'GIFT_OUT_OF_STOCK' as S['Problem']['code'], 'Quà đổi đã hết hàng')
+        gifts.push({ ...mine[0], product_id: to.product_id, product_name: to.product_name, unit_id: ov.unit_id, unit_name: to.unit_name, qty: oldValue / to.price })
+      }
+    }
+
     // 3. Tiền
     const subtotal = rows.reduce((s, r) => s + (r.u.price ?? 0) * r.qty, 0)
     const lineDiscount = rows.reduce((s, r) => s + Math.min(r.discount, (r.u.price ?? 0) * r.qty), 0)
@@ -202,6 +224,22 @@ export const posHandlers = [
       const disc = Math.min(r.discount, gross)
       items.push({ id: id++, product_name: r.p.name, unit_name: r.u.name, qty: r.qty, unit_price: r.u.price, discount_amount: disc, line_total: gross - disc, batches: taken })
     }
+
+    for (const g of gifts) {
+      const base = g.qty * (unitInfo(g.unit_id)?.factor ?? 1)
+      const plan = fefoPlan(g.product_id, base)
+      const taken: { batch_code?: string; expiry_date?: string | null; base_qty?: number }[] = []
+      if (plan.ok) {
+        for (const t of plan.takes) {
+          t.batch.qty_on_hand = (t.batch.qty_on_hand ?? 0) - t.qty
+          taken.push({ batch_code: t.batch.batch_code, expiry_date: t.batch.expiry_date, base_qty: t.qty })
+        }
+        const gp = products.find((x) => x.id === g.product_id)
+        if (gp?.stock) gp.stock.on_hand = (gp.stock.on_hand ?? 0) - base
+      }
+      items.push({ id: id++, product_name: g.product_name, unit_name: g.unit_name, qty: g.qty, unit_price: 0, discount_amount: 0, line_total: 0, batches: taken, is_gift: true, promotion_id: g.promotion_id } as (typeof items)[number])
+    }
+    commitGifts({ ...giftRes, applied: giftRes.applied.filter((a) => gifts.some((g) => g.promotion_id === a.promotion_id)) })
 
     const cashReceived = body.payments.filter((p) => p.method === 'CASH').reduce((s, p) => s + (p.cash_received ?? p.amount), 0)
     const cashAmount = body.payments.filter((p) => p.method === 'CASH').reduce((s, p) => s + p.amount, 0)

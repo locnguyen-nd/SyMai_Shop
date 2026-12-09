@@ -7,6 +7,7 @@ import { addToCart, cart, setQty } from '../lib/cart'
 import { showToast } from '../lib/toast'
 import { useFresh } from '../lib/fresh'
 import { LabelGlyph, LabelIcon } from './LabelIcon'
+import { CardGiftStrip } from './GiftPromo'
 
 export { isSoldOut }
 
@@ -229,6 +230,7 @@ export function ProductCard({ product, eager, onAdd }: Props) {
             {hasDiscount && unit?.compare_at_price && <s className="text-[13px] text-[#7a7381]">{formatVND(unit.compare_at_price)}</s>}
             {hasDiscount && save && <span className="rounded-full bg-mint-50 px-2 text-[11px] font-semibold leading-5 text-mint-800">Tiết kiệm {save}</span>}
           </span>
+          <CardGiftStrip promos={p.gift_promos ?? []} />
         </a>
         <CartControl p={p} onAdd={onAdd} />
       </div>

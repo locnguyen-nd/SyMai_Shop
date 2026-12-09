@@ -93,7 +93,7 @@ paths:
         OWNER nhập PIN trên máy của nhân viên để duyệt thao tác vượt quyền. Server so PIN với các OWNER đang hoạt động;
         sai tính vào bộ đếm của người đang đăng nhập (5 lần → 423 LOCKED 15 phút, BR-20). Trả approval_token dùng 1 lần, TTL 2 phút,
         gắn đúng `action` (token DISCOUNT_OVER_LIMIT không dùng được cho BELOW_COST). Ghi audit: người duyệt, người xin, lý do.
-        `BELOW_COST` và `RETURN_OVER_WINDOW` bắt buộc `reason`.
+        `BELOW_COST` và `RETURN_OVER_WINDOW` bắt buộc `reason`. `GIFT_REMOVE`: bỏ/đổi quà tặng tự chèn ở POS (v0.7.0).
       requestBody:
         content:
           application/json:
@@ -168,6 +168,23 @@ paths:
             schema: { $ref: '#/components/schemas/ProductInput' }
       responses:
         '200': { description: OK }
+    patch:
+      tags: [catalog]
+      description: OWNER. Cập nhật một phần cờ khuyến mại (v0.7.0). `promo_excluded` bật khi SP đang nằm trong KM quà hoạt động -> 409.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                promo_excluded: { type: boolean, description: 'ND100: loại khỏi mọi khuyến mại/quà' }
+                is_gift_only: { type: boolean, description: 'Hàng quà: ẩn khỏi POS lookup bán lẻ và storefront' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Product' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
   /products/{id}/images/presign:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     post:
@@ -1358,7 +1375,8 @@ paths:
         Giảm giá cấp đơn được phân bổ theo tỉ lệ giá trị dòng (BR-26), tổng hoàn không vượt số khách đã trả.
         Lỗi: 409 RETURN_QTY_EXCEEDED (vượt SL còn trả được), 409 ORDER_NOT_RETURNABLE (đơn chưa hoàn tất/đã hủy/đã trả hết),
         409 NO_OPEN_SHIFT (hoàn tiền mặt khi chưa mở ca), 422 VALIDATION_ERROR (DEBT mà đơn không có khách),
-        403 APPROVAL_REQUIRED (quá hạn đổi trả, thiếu approval_token RETURN_OVER_WINDOW).
+        403 APPROVAL_REQUIRED (quá hạn đổi trả, thiếu approval_token RETURN_OVER_WINDOW),
+        409 GIFT_RETURN_REQUIRED (trả hàng làm đơn mất điều kiện KM tặng quà: meta.gifts[] liệt kê quà phải trả; trả thêm quà hoặc gửi gift_not_returned).
       parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
       requestBody:
         content:
@@ -1372,6 +1390,7 @@ paths:
                 refund_method: { type: string, enum: [CASH, BANK_TRANSFER, DEBT] }
                 reason: { type: string }
                 approval_token: { type: string, description: 'Action RETURN_OVER_WINDOW khi quá return_window_days' }
+                gift_not_returned: { type: array, items: { type: integer }, description: 'v0.7.0: order_item_id dòng quà khách không trả; giá bán lẻ quà bị trừ vào tiền hoàn' }
       responses:
         '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/OrderReturn' } } } }
         '403': { $ref: '#/components/responses/Problem' }
@@ -2021,6 +2040,145 @@ paths:
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/StoreProduct' } } } }
         '404': { $ref: '#/components/responses/Problem' }
+  /store/cart/quote:
+    post:
+      tags: [store]
+      security: []
+      description: |
+        Báo giá giỏ + quà tặng tự tính (kênh WEB). Không đăng nhập, Cache-Control no-store, rate limit 60 yêu cầu/phút/IP.
+        409 GIFT_OUT_OF_STOCK khi KM `on_gift_out=BLOCK` mà hết quà; KM SKIP hết quà -> warnings[GIFT_OUT].
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CartQuoteInput' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CartQuote' } } } }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /pos/quote:
+    post:
+      tags: [pos]
+      description: Như /store/cart/quote nhưng kênh POS, giá bán tại quầy, không trừ hàng giữ chỗ khi kiểm tồn quà.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CartQuoteInput' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CartQuote' } } } }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /admin/gift-promotions:
+    get:
+      tags: [marketing]
+      description: OWNER. KM tặng quà (promotions.type=GIFT). Lọc `status` ACTIVE|PAUSED|SCHEDULED|ENDED, `q` theo tên/slug.
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [ACTIVE, PAUSED, SCHEDULED, ENDED] } }
+        - { name: q, in: query, schema: { type: string } }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/GiftPromotion' } }
+                  next_cursor: { type: [string, 'null'] }
+    post:
+      tags: [marketing]
+      description: |
+        OWNER. Tạo KM quà. 422: không có quà, không có điều kiện (buy_conditions rỗng và min_order_amount=0), đơn vị không tồn tại;
+        422 PROMO_EXCLUDED_PRODUCT nếu SP điều kiện hoặc quà có promo_excluded.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GiftPromotionInput' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/GiftPromotion' } } } }
+        '422': { $ref: '#/components/responses/Problem' }
+  /admin/gift-promotions/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [marketing]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/GiftPromotion' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+    put:
+      tags: [marketing]
+      description: Thay toàn bộ cấu hình (kèm điều kiện, quà). Giữ nguyên gift_given.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GiftPromotionInput' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/GiftPromotion' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [marketing]
+      description: Xóa; 409 PROMOTION_IN_USE nếu đã có dòng quà trên đơn (chỉ được pause).
+      responses:
+        '204': { description: Deleted }
+        '409': { $ref: '#/components/responses/Problem' }
+  /admin/gift-promotions/{id}/pause:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [marketing]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/GiftPromotion' } } } }
+  /admin/gift-promotions/{id}/resume:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [marketing]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/GiftPromotion' } } } }
+  /admin/gift-promotions/{id}/stats:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [marketing]
+      description: gift_given = số bộ quà đã tặng; cost_vnd = giá vốn FEFO quà đã xuất (trừ phần trả về kho); orders_count = số đơn (không tính đơn hủy).
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  gift_given: { type: integer }
+                  cost_vnd: { type: integer }
+                  orders_count: { type: integer }
+  /reports/gift-cost:
+    get:
+      tags: [reports]
+      description: OWNER. Chi phí quà theo chương trình trong khoảng ngày (đơn COMPLETED, giá vốn FEFO quà trừ phần đã trả).
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        promotion_id: { type: integer }
+                        promotion_name: { type: string }
+                        orders: { type: integer }
+                        cost_vnd: { type: integer }
   /store/orders:
     post:
       tags: [store]
@@ -2527,12 +2685,13 @@ components:
         refund_method: { type: string, enum: [CASH, BANK_TRANSFER, DEBT] }
         refund_amount: { type: integer }
         points_reversed: { type: integer }
+        gift_deduction: { type: integer, description: 'v0.7.0: giá bán lẻ quà khách không trả, đã trừ khỏi refund_amount' }
         reason: { type: [string, 'null'] }
         created_at: { type: string, format: date-time }
         items: { type: array, items: { type: object, properties: { order_item_id: { type: integer }, qty: { type: integer }, refund_amount: { type: integer }, order_discount_share: { type: integer, description: 'Phần giảm giá cấp đơn đã phân bổ cho lần trả này' } } } }
     ApprovalAction:
       type: string
-      enum: [DISCOUNT_OVER_LIMIT, DEBT_OVER_LIMIT, CANCEL_PAID_ORDER, BELOW_COST, RETURN_OVER_WINDOW]
+      enum: [DISCOUNT_OVER_LIMIT, DEBT_OVER_LIMIT, CANCEL_PAID_ORDER, BELOW_COST, RETURN_OVER_WINDOW, GIFT_REMOVE]
     ProblemLine:
       type: object
       description: Một dòng lỗi của đơn; mảng này liệt kê TẤT CẢ dòng lỗi, không chỉ dòng đầu tiên.
@@ -3109,6 +3268,8 @@ components:
         stock: { type: object, properties: { on_hand: { type: integer }, reserved: { type: integer } } }
         is_active: { type: boolean }
         is_web_visible: { type: boolean }
+        promo_excluded: { type: boolean, description: 'v0.7.0 ND100: loại khỏi mọi khuyến mại/quà' }
+        is_gift_only: { type: boolean, description: 'v0.7.0 hàng quà, không bán lẻ' }
     ProductInput:
       type: object
       required: [sku, name, base_unit_name, units]
@@ -3183,6 +3344,110 @@ components:
     OrderStatus:
       type: string
       enum: [NEW, CONFIRMED, PACKING, SHIPPING, READY_PICKUP, COMPLETED, CANCELLED, RETURNED]
+    CartQuoteInput:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { type: object, required: [unit_id, qty], properties: { unit_id: { type: integer }, qty: { type: integer, minimum: 1 } } }
+    CartQuote:
+      type: object
+      properties:
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              unit_id: { type: integer }
+              qty: { type: integer }
+              unit_price: { type: integer }
+              line_total: { type: integer }
+              promotion_id: { type: [integer, 'null'], description: 'KM giá (flash/giá KM) đang áp cho dòng' }
+        gifts:
+          type: array
+          items:
+            type: object
+            properties:
+              promotion_id: { type: integer }
+              promotion_name: { type: string }
+              product_id: { type: integer }
+              product_name: { type: string }
+              unit_id: { type: integer }
+              unit_name: { type: string }
+              qty: { type: integer }
+              image_url: { type: [string, 'null'] }
+        hints:
+          type: array
+          items:
+            type: object
+            properties:
+              promotion_id: { type: integer }
+              promotion_name: { type: string }
+              message: { type: string }
+              missing_qty: { type: [integer, 'null'] }
+              missing_amount: { type: [integer, 'null'] }
+              unit_id: { type: [integer, 'null'] }
+        warnings:
+          type: array
+          items: { type: object, properties: { code: { type: string, enum: [GIFT_OUT] }, promotion_id: { type: integer }, message: { type: string } } }
+        subtotal: { type: integer }
+        discount_amount: { type: integer }
+        total: { type: integer }
+    GiftPromotionInput:
+      type: object
+      required: [name, starts_at, ends_at, gifts]
+      properties:
+        slug: { type: string, description: 'Bỏ trống: sinh từ tên' }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        channels: { type: array, items: { type: string, enum: [WEB, POS] }, default: [WEB, POS] }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        priority: { type: integer, default: 0 }
+        is_active: { type: boolean, default: true }
+        min_order_amount: { type: integer, default: 0 }
+        repeatable: { type: boolean, default: false }
+        max_repeat: { type: integer, minimum: 1, maximum: 100, default: 1 }
+        gift_quota: { type: [integer, 'null'], description: 'Tổng số bộ quà được tặng; null = không giới hạn' }
+        on_gift_out: { type: string, enum: [SKIP, BLOCK], default: SKIP }
+        stackable: { type: boolean, default: false }
+        buy_conditions: { type: array, items: { type: object, required: [unit_id, min_qty], properties: { unit_id: { type: integer }, min_qty: { type: integer, minimum: 1 } } } }
+        gifts: { type: array, minItems: 1, items: { type: object, required: [unit_id, qty], properties: { unit_id: { type: integer }, qty: { type: integer, minimum: 1 } } } }
+    GiftPromotion:
+      type: object
+      properties:
+        id: { type: integer }
+        slug: { type: string }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        channels: { type: array, items: { type: string, enum: [WEB, POS] } }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        priority: { type: integer }
+        is_active: { type: boolean }
+        min_order_amount: { type: integer }
+        repeatable: { type: boolean }
+        max_repeat: { type: integer }
+        gift_quota: { type: [integer, 'null'] }
+        gift_given: { type: integer }
+        on_gift_out: { type: string, enum: [SKIP, BLOCK] }
+        stackable: { type: boolean }
+        buy_conditions: { type: array, items: { type: object, properties: { unit_id: { type: integer }, min_qty: { type: integer }, product_name: { type: string }, unit_name: { type: string } } } }
+        gifts: { type: array, items: { type: object, properties: { unit_id: { type: integer }, qty: { type: integer }, product_name: { type: string }, unit_name: { type: string }, available_qty: { type: integer, description: 'Tồn khả dụng theo đơn vị quà' } } } }
+        warnings: { type: array, items: { type: string, enum: [GIFT_VALUE_OVER_50PCT] } }
+    GiftOverride:
+      type: object
+      required: [promotion_id, action]
+      description: 'Thu ngân bỏ/đổi quà tự chèn. Cần approval_token action GIFT_REMOVE (OWNER tự duyệt). SWAP: tổng giá bán lẻ phải bằng quà gốc (422 GIFT_SWAP_VALUE_MISMATCH).'
+      properties:
+        promotion_id: { type: integer }
+        action: { type: string, enum: [REMOVE, SWAP] }
+        unit_id: { type: integer, description: 'SWAP: đơn vị quà thay thế' }
+        qty: { type: integer, description: 'SWAP: số lượng quà mới; bỏ trống = tự tính theo giá trị' }
+        approval_token: { type: string }
     PosOrderInput:
       type: object
       required: [items, payments]
@@ -3214,6 +3479,7 @@ components:
         approval_tokens: { type: array, items: { type: string }, description: 'Mỗi token ứng với một action cần duyệt (vd BELOW_COST + DISCOUNT_OVER_LIMIT)' }
         approval_token: { type: string, deprecated: true, description: 'v0.5, dùng approval_tokens' }
         voucher_code: { type: string }
+        gift_overrides: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/GiftOverride' }, description: 'v0.7.0: bỏ/đổi quà tặng tự chèn (server tự chèn dòng quà is_gift=true, giá 0, bỏ qua kiểm tra dưới giá vốn/PIN giảm giá)' }
         points_redeem: { type: integer, minimum: 0, description: 'Số điểm đổi (BR-14, BR-15)' }
         note: { type: string }
     Order:
@@ -3240,6 +3506,8 @@ components:
               discount_amount: { type: integer }
               line_total: { type: integer }
               returned_qty: { type: integer, description: 'Tổng SL đã trả của dòng, theo đơn vị bán của dòng' }
+              is_gift: { type: boolean, description: 'Dòng quà tặng (giá 0)' }
+              promotion_id: { type: [integer, 'null'] }
               batches:
                 type: array
                 items: { type: object, properties: { batch_code: { type: string }, expiry_date: { type: [string, 'null'] }, base_qty: { type: integer } } }
@@ -3305,6 +3573,17 @@ components:
         updated_at: { type: string, format: date-time, description: 'Cho lastmod sitemap' }
         labels: { type: array, description: 'Nhãn đang bật, theo sort_order (S-01)', items: { $ref: '#/components/schemas/LabelPublic' } }
         flash: { $ref: '#/components/schemas/FlashInfo' }
+        gift_promos:
+          type: array
+          description: 'v0.7.0: KM mua X tặng Y đang chạy mà SP này là điều kiện mua ([] nếu không có)'
+          items:
+            type: object
+            properties:
+              promotion_id: { type: integer }
+              name: { type: string }
+              summary: { type: string, example: 'Mua 2 thùng tặng 1 khăn' }
+              gifts: { type: array, items: { type: object, properties: { name: { type: string }, qty: { type: integer }, image_url: { type: [string, 'null'] } } } }
+              ends_at: { type: string, format: date-time }
     StoreAvailabilityItem:
       type: object
       description: Phần dữ liệu thay đổi nhanh của SP để overlay lên trang tĩnh.

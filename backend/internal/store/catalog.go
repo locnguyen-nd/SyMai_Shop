@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/symaishop/symaishop/internal/platform/httpx"
+	giftpromo "github.com/symaishop/symaishop/internal/promo"
 )
 
 type querier interface {
@@ -69,6 +70,8 @@ type StoreProduct struct {
 	UpdatedAt          time.Time     `json:"updated_at"`
 	Labels             []LabelPublic `json:"labels"`
 	Flash              *FlashInfo    `json:"flash"`
+	// GiftPromos: KM "mua X tặng Y" đang chạy mà SP này là điều kiện mua (TASK-P-01); [] nếu không có.
+	GiftPromos []giftpromo.PublicPromo `json:"gift_promos"`
 }
 
 // AvailUnit là đơn vị trong StoreAvailabilityItem.
@@ -129,6 +132,7 @@ type bundle struct {
 	promos   map[int64][]promo
 	labels   []LabelPublic
 	gtin     *string
+	gifts    []giftpromo.PublicPromo
 }
 
 func (u unitRow) base() int64 {
@@ -199,7 +203,7 @@ func (s *Service) loadBundles(ctx context.Context, q querier, ids []int64) (map[
 	rows, err := q.Query(ctx,
 		`SELECT p.id, p.sku, p.name, p.slug, br.name, p.size_label, p.age_ranges::text[], p.tags, p.images, p.description, p.updated_at
 		   FROM products p LEFT JOIN brands br ON br.id = p.brand_id
-		  WHERE p.id = ANY($1) AND p.is_active AND p.is_web_visible`, ids)
+		  WHERE p.id = ANY($1) AND p.is_active AND p.is_web_visible AND NOT p.is_gift_only`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -272,6 +276,22 @@ func (s *Service) loadBundles(ctx context.Context, q querier, ids []int64) (map[
 	for _, b := range out {
 		for _, u := range b.units {
 			b.promos[u.id] = ps[u.id]
+		}
+	}
+
+	gp, err := giftpromo.ForUnits(ctx, q, unitIDs, func(k string) string { return s.cfg.PublicBaseURL + "/" + k })
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range out {
+		seen := map[int64]bool{}
+		for _, u := range b.units {
+			for _, pp := range gp[u.id] {
+				if !seen[pp.PromotionID] {
+					seen[pp.PromotionID] = true
+					b.gifts = append(b.gifts, pp)
+				}
+			}
 		}
 	}
 
@@ -413,7 +433,10 @@ func (s *Service) toProduct(b *bundle, now time.Time) StoreProduct {
 	p := StoreProduct{
 		Slug: b.p.slug, Name: b.p.name, SizeLabel: b.p.size, AgeRanges: nz(b.p.age), Tags: nz(b.p.tags),
 		Images: images, Description: b.p.desc, SKU: b.p.sku, GTIN: b.gtin, UpdatedAt: b.p.updatedAt.UTC(),
-		Labels: b.labelsOut(), Flash: b.flash(now), Units: []StoreUnit{},
+		Labels: b.labelsOut(), Flash: b.flash(now), Units: []StoreUnit{}, GiftPromos: b.gifts,
+	}
+	if p.GiftPromos == nil {
+		p.GiftPromos = []giftpromo.PublicPromo{}
 	}
 	if b.p.brand != nil {
 		p.Brand = *b.p.brand
@@ -464,7 +487,7 @@ func (s *Service) decodeImages(raw []byte) []string {
 
 func (s *Service) handleProduct(w http.ResponseWriter, r *http.Request) error {
 	var id int64
-	err := s.pool.QueryRow(r.Context(), `SELECT id FROM products WHERE slug = $1 AND is_active AND is_web_visible`, chi.URLParam(r, "slug")).Scan(&id)
+	err := s.pool.QueryRow(r.Context(), `SELECT id FROM products WHERE slug = $1 AND is_active AND is_web_visible AND NOT is_gift_only`, chi.URLParam(r, "slug")).Scan(&id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpx.NotFound("product not found")
@@ -501,7 +524,7 @@ func (s *Service) handleAvailability(w http.ResponseWriter, r *http.Request) err
 	if len(slugs) > maxAvailSlugs {
 		return fieldErr("slugs", fmt.Sprintf("at most %d slugs", maxAvailSlugs))
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT id, slug FROM products WHERE slug = ANY($1) AND is_active AND is_web_visible`, slugs)
+	rows, err := s.pool.Query(r.Context(), `SELECT id, slug FROM products WHERE slug = ANY($1) AND is_active AND is_web_visible AND NOT is_gift_only`, slugs)
 	if err != nil {
 		return err
 	}
@@ -572,7 +595,7 @@ func (f *catalogFilter) where(skipBrand, skipSize bool) (string, []any) {
 	var args []any
 	arg := func(v any) string { args = append(args, v); return "$" + strconv.Itoa(len(args)) }
 	conds := []string{
-		"p.is_active", "p.is_web_visible",
+		"p.is_active", "p.is_web_visible", "NOT p.is_gift_only",
 		"EXISTS (SELECT 1 FROM product_units u WHERE u.product_id = p.id AND u.is_web_visible AND u.is_sellable)",
 	}
 	for _, t := range strings.Fields(f.q) {

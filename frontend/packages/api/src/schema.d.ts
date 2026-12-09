@@ -2344,7 +2344,22 @@ export interface paths {
                         "application/json": components["schemas"]["ReceiptScan"];
                     };
                 };
-                429: components["responses"]["Problem"];
+                /** @description Cờ ocr_receipt đang tắt */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description OCR_DAILY_LIMIT: hết hạn mức ảnh/ngày (meta.used, meta.limit) */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -2466,7 +2481,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["CashCategory"][];
+                    };
                 };
             };
         };
@@ -2497,14 +2514,89 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["CashCategory"];
+                    };
                 };
+                409: components["responses"]["Problem"];
             };
         };
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/cash/categories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description OWNER. Chỉ xóa được danh mục chưa có phiếu/chi định kỳ; đã dùng → 409 `CATEGORY_IN_USE` (hãy tắt is_active). */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Problem"];
+                409: components["responses"]["Problem"];
+            };
+        };
+        options?: never;
+        head?: never;
+        /** @description OWNER. Sửa tên / is_opex / is_active (direction và kind cố định). Trùng tên → 409. */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        name?: string;
+                        is_opex?: boolean;
+                        is_active?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CashCategory"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                409: components["responses"]["Problem"];
+            };
+        };
         trace?: never;
     };
     "/cash/entries": {
@@ -2618,6 +2710,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cash/entries/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description OWNER. Hủy phiếu POSTED hoặc PENDING → CANCELLED (không sửa/xóa phiếu đã ghi), ghi audit `cash.cancel`.
+         *     Phiếu đã CANCELLED → 409.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CashEntry"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                409: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cash/recurring": {
         parameters: {
             query?: never;
@@ -2639,7 +2776,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["RecurringExpense"][];
+                    };
                 };
             };
         };
@@ -2663,7 +2802,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["RecurringExpense"];
+                    };
                 };
             };
         };
@@ -2708,7 +2849,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["RecurringExpense"];
+                    };
                 };
             };
         };
@@ -2721,7 +2864,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description OWNER. Sổ quỹ từ v_cashbook theo tài khoản CASH/BANK, số dư đầu/cuối kỳ. */
+        /**
+         * @description OWNER. Sổ quỹ từ v_cashbook theo tài khoản CASH/BANK, số dư đầu/cuối kỳ.
+         *     Response: `{from, to, accounts:[{account, opening, total_in, total_out, closing}], by_source:[{source, total_in, total_out}]}`;
+         *     source ∈ SALE, DEBT_PAYMENT, SUPPLIER_PAYMENT, CASH_ENTRY (trả NCC vào quỹ nhưng không vào chi phí).
+         */
         get: {
             parameters: {
                 query: {
@@ -2740,7 +2887,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["CashbookReport"];
+                    };
                 };
             };
         };
@@ -2759,7 +2908,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description OWNER. Lãi thực theo tháng từ v_net_profit_month (lãi gộp theo lô + thu khác − chi phí). */
+        /**
+         * @description OWNER. Lãi thực theo tháng từ v_net_profit_month (lãi gộp theo lô + thu khác − chi phí; danh mục is_opex=false và phiếu CANCELLED không tính).
+         *     Response: mảng `{month, gross_profit, other_income, opex, net_profit}`.
+         */
         get: {
             parameters: {
                 query?: {
@@ -2777,7 +2929,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["NetProfitMonth"][];
+                    };
                 };
             };
         };
@@ -2812,11 +2966,14 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["PurchaseOrder"][];
+                    };
                 };
             };
         };
         put?: never;
+        /** @description OWNER. Tạo đơn DRAFT. */
         post: {
             parameters: {
                 query?: never;
@@ -2835,7 +2992,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["PurchaseOrder"];
+                    };
                 };
             };
         };
@@ -2856,7 +3015,7 @@ export interface paths {
         put?: never;
         /**
          * @description O-15. Từ danh sách sắp hết: nhóm theo NCC gần nhất, gợi ý SL = tốc độ bán 30 ngày × cover_days − tồn − đang đặt (BR-22).
-         *     Trả nhiều PO DRAFT (mỗi NCC một đơn) để xem trước.
+         *     Tạo ngay các PO DRAFT (mỗi NCC một đơn); sản phẩm chưa có NCC nằm ở `unassigned`.
          */
         post: {
             parameters: {
@@ -2881,7 +3040,16 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            orders?: components["schemas"]["PurchaseOrder"][];
+                            unassigned?: {
+                                product_id?: number;
+                                name?: string;
+                                suggested_qty?: number;
+                            }[];
+                        };
+                    };
                 };
             };
         };
@@ -2916,7 +3084,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["PurchaseOrder"];
+                    };
                 };
             };
         };
@@ -2925,6 +3095,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** @description OWNER. Chỉ sửa được đơn DRAFT. */
         patch: {
             parameters: {
                 query?: never;
@@ -2945,8 +3116,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["PurchaseOrder"];
+                    };
                 };
+                409: components["responses"]["Problem"];
             };
         };
         trace?: never;
@@ -2962,7 +3136,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Chuyển DRAFT → SENT, trả văn bản sẵn sàng dán Zalo và link PDF. */
+        /** @description Chuyển DRAFT → SENT, trả văn bản sẵn sàng dán Zalo; `pdf_url` hiện luôn null (chưa có PDF). */
         post: {
             parameters: {
                 query?: never;
@@ -2981,8 +3155,10 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            status?: string;
                             text?: string;
-                            pdf_url?: string;
+                            pdf_url?: string | null;
+                            order?: components["schemas"]["PurchaseOrder"];
                         };
                     };
                 };
@@ -3005,7 +3181,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Nhận hàng → tạo phiếu nhập DRAFT điền sẵn từ đơn (po_id, po_item_id); SL thực nhận/lô/HSD nhập ở phiếu nhập. */
+        /**
+         * @description OWNER+STAFF. Nhận hàng → tạo phiếu nhập DRAFT điền sẵn phần còn thiếu của đơn (po_id, po_item_id); SL thực nhận/lô/HSD nhập ở phiếu nhập.
+         *     Hoàn tất phiếu nhập (POST /inventory/receipts/{id}/complete) cộng received_base_qty: thiếu → PARTIAL, đủ → RECEIVED.
+         *     Đơn không ở SENT/PARTIAL hoặc không còn gì để nhận → 409. STAFF không thấy unit_cost/est_unit_cost.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -3024,6 +3204,48 @@ export interface paths {
                     };
                     content?: never;
                 };
+                409: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-orders/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description OWNER. Hủy đơn DRAFT/SENT/PARTIAL khi chưa có phiếu nhập COMPLETED (409 nếu đã nhận); phiếu nhập nháp gắn đơn bị hủy theo. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PurchaseOrder"];
+                    };
+                };
+                409: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -5308,6 +5530,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             discount?: number;
+                            /**
+                             * @deprecated
+                             * @description Không dùng: shop không tính phí ship (BR-25). Backend không trả trường này; sẽ xóa ở bản sau.
+                             */
+                            free_shipping?: boolean;
                         };
                     };
                 };
@@ -7246,17 +7473,33 @@ export interface components {
             id?: number;
             /** @enum {string} */
             status?: "PENDING" | "PROCESSING" | "DONE" | "FAILED";
-            /** @description Phiếu nhập DRAFT đã tạo */
+            /** @description Chọn tay hoặc đoán từ tên NCC trên phiếu */
+            supplier_id?: number | null;
+            /** @description Phiếu nhập DRAFT đã tạo (không bao giờ COMPLETED) */
             receipt_id?: number | null;
+            provider?: string | null;
+            model?: string | null;
+            error?: string | null;
+            image_count?: number;
+            /** Format: date-time */
+            created_at?: string;
             lines?: {
                 line_no?: number;
                 raw_name?: string;
+                barcode?: string | null;
                 qty?: number;
+                unit_text?: string | null;
                 unit_cost?: number;
+                batch_code?: string | null;
+                /** Format: date */
+                expiry_date?: string | null;
                 product_id?: number | null;
+                product_name?: string | null;
+                unit_id?: number | null;
                 match_score?: number;
                 /** @enum {string} */
                 status?: "MATCHED" | "UNMATCHED" | "CONFIRMED" | "SKIPPED";
+                warnings?: ("PRICE_VARIANCE" | "QTY_ABNORMAL" | "QTY_FRACTION" | "EXPIRY_SUGGESTED")[];
             }[];
         };
         CashEntryInput: {
@@ -7289,6 +7532,78 @@ export interface components {
             weekday?: number;
             auto_post?: boolean;
             is_active?: boolean;
+        };
+        CashCategory: {
+            id?: number;
+            name?: string;
+            /** @enum {string} */
+            direction?: "IN" | "OUT";
+            /** @enum {string} */
+            kind?: "RECURRING" | "VARIABLE";
+            is_opex?: boolean;
+            is_active?: boolean;
+        };
+        RecurringExpense: components["schemas"]["RecurringExpenseInput"] & {
+            id?: number;
+            /** Format: date */
+            next_run_date?: string;
+            day_of_month?: number | null;
+            weekday?: number | null;
+        };
+        CashbookReport: {
+            /** Format: date */
+            from?: string;
+            /** Format: date */
+            to?: string;
+            accounts?: {
+                /** @enum {string} */
+                account?: "CASH" | "BANK";
+                opening?: number;
+                total_in?: number;
+                total_out?: number;
+                closing?: number;
+            }[];
+            by_source?: {
+                /** @enum {string} */
+                source?: "SALE" | "DEBT_PAYMENT" | "SUPPLIER_PAYMENT" | "CASH_ENTRY";
+                total_in?: number;
+                total_out?: number;
+            }[];
+        };
+        NetProfitMonth: {
+            /** Format: date */
+            month?: string;
+            gross_profit?: number;
+            other_income?: number;
+            opex?: number;
+            net_profit?: number;
+        };
+        PurchaseOrder: {
+            id?: number;
+            code?: string;
+            supplier_id?: number;
+            supplier_name?: string;
+            /** @enum {string} */
+            status?: "DRAFT" | "SENT" | "PARTIAL" | "RECEIVED" | "CANCELLED";
+            /** Format: date */
+            expected_date?: string | null;
+            note?: string | null;
+            /** Format: date-time */
+            sent_at?: string | null;
+            /** Format: date-time */
+            created_at?: string;
+            items?: {
+                id?: number;
+                product_id?: number;
+                product_name?: string;
+                unit_id?: number;
+                unit_name?: string;
+                qty?: number;
+                base_qty?: number;
+                /** @description OWNER mới thấy */
+                est_unit_cost?: number | null;
+                received_base_qty?: number;
+            }[];
         };
         PurchaseOrderInput: {
             supplier_id?: number;

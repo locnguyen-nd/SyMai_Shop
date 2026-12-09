@@ -27,8 +27,8 @@ const TABS: { key: TabKey; label: string }[] = [
 ]
 
 /**
- * Sổ quỹ (O-13, OWNER). MOCK: backend chưa có /cash/*, /reports/cashbook, /reports/net-profit —
- * dựng trên MSW bám docs/04-api/openapi.yaml; hình dạng response ngoài CashEntry xem ./types.ts.
+ * Sổ quỹ (O-13, OWNER) — API thật (/cash/*, /reports/cashbook, /reports/net-profit); mock MSW bám cùng spec.
+ * Kiểu response xem ./types.ts.
  */
 export function CashbookPage() {
   const [tab, setTab] = useState<TabKey>('entries')
@@ -71,6 +71,12 @@ function EntriesTab({ onDone }: { onDone: (m: string) => void }) {
       return listOf(await call<CashEntry[] | { items: CashEntry[] }>('GET', `/cash/entries?${p}`))
     },
   })
+  const qc = useQueryClient()
+  const cancel = useMutation({
+    mutationFn: (id: number) => call('POST', `/cash/entries/${id}/cancel`),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['cash'] }); qc.invalidateQueries({ queryKey: ['cashbook'] }); qc.invalidateQueries({ queryKey: ['net-profit'] }); onDone('Đã hủy phiếu') },
+    onError: (e) => onDone(errMsg(e)),
+  })
   const catName = (id: number) => cats.data?.find((c) => c.id === id)?.name ?? `#${id}`
   const pending = (q.data ?? []).filter((e) => e.status === 'PENDING')
   const columns: Column<CashEntry>[] = [
@@ -108,7 +114,14 @@ function EntriesTab({ onDone }: { onDone: (m: string) => void }) {
         error={q.error}
         onRetry={() => void q.refetch()}
         empty="Chưa có phiếu thu/chi trong khoảng này"
-        actions={(e) => e.status === 'PENDING' ? <Button variant="secondary" onClick={() => setConfirming(e)}>Xác nhận</Button> : null}
+        actions={(e) => (
+          <div className="flex gap-2">
+            {e.status === 'PENDING' && <Button variant="secondary" onClick={() => setConfirming(e)}>Xác nhận</Button>}
+            {e.status !== 'CANCELLED' && (
+              <Button variant="ghost" loading={cancel.isPending && cancel.variables === e.id} onClick={() => { if (window.confirm('Hủy phiếu này? Số tiền sẽ không còn tính vào sổ quỹ.')) cancel.mutate(e.id as number) }}>Hủy phiếu</Button>
+            )}
+          </div>
+        )}
       />
       <ConfirmDialog entry={confirming} catName={confirming ? catName(confirming.category_id) : ''} onClose={() => setConfirming(null)} onDone={(t) => { setConfirming(null); onDone(t) }} />
     </ApiGate>

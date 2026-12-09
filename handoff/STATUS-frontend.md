@@ -1,6 +1,15 @@
-﻿# Trạng thái frontend (cập nhật 07/12/2026, cuối lô 2)
+# Trạng thái frontend (cập nhật 08/12/2026, cuối lô 6)
 
 Quy ước: tối đa 2 agent Sonnet 5.5; mock MSW bám `docs/04-api/openapi.yaml` (0.5.2); vai trò OWNER/STAFF; e2e 3 viewport chạy 1 lần cuối lô; commit chỉ `frontend\`; không sửa `backend/`, `docs/`, `deploy/`. Thread mới đọc file này rồi làm tiếp. Chạy/kiểm: `frontend\README.md`; trang: `frontend\PAGES.md`.
+
+## Lô 6 (08/12) — nối API thật lô 5–6 (nhánh feat/frontend-lot6, từ main có openapi 0.7.0)
+- **Sổ quỹ**: báo cáo `/reports/cashbook` dùng response thật (`accounts[]` đầu/thu/chi/cuối kỳ + `by_source[]`, chọn cả hai quỹ); thêm **hủy phiếu** (`POST /cash/entries/{id}/cancel`), **tắt/bật/xóa danh mục** (409 `CATEGORY_IN_USE` → báo tắt thay vì xóa). Bỏ số dư chạy theo dòng vì backend không trả dòng sổ.
+- **Đặt hàng NCC**: `from-low-stock` trả `{orders, unassigned}` (hiện cảnh báo SP chưa có NCC mặc định); **hủy đơn**; `pdf_url` null → ẩn nút "Mở PDF". `ReceiptsPage` vẫn chưa đọc `?draft=` vì spec chưa có `GET /inventory/receipts/{id}` (chuyển plan/backend).
+- **Marketing** (backend dùng `DisallowUnknownFields` nên mỗi tab có `toInput` gửi đúng schema input): banner dùng `image_key` + thứ tự + bật/tắt; khuyến mãi (GIFT dùng `gift_unit_id/gift_qty`, bỏ bắt buộc giá cho quà; trạng thái SCHEDULED/ACTIVE/ENDED/DISABLED); flash sale (`per_customer_limit`); voucher (`total_limit`, lượt/SĐT, khách mới, công khai, bắt đầu/hết hạn; bỏ FREESHIP); bài viết (lưu qua PUT + `/publish` khi lên lịch, bỏ chuyên mục vì chưa có API, bỏ chèn ảnh data-URL); trang tĩnh nhận cả mảng lẫn `{items}`. Mã lỗi nghiệp vụ lô 6 có thông báo tiếng Việt ở `features/admin/http.ts` (`CODE_MESSAGE`), dùng cả ở kiểm kho.
+- **Báo cáo**: lãi theo lô hiển thị `label` (backend trả `key` là id); giá trị tồn thêm bảng hàng tồn lâu (`slow_items`, spec chưa khai).
+- **Công nợ NCC**: `/suppliers/{id}/debt` không kèm thông tin NCC → lấy tên/mã/SĐT từ `GET /suppliers`; "Trả hàng NCC" báo "máy chủ chưa hỗ trợ" vì backend chưa có `/suppliers/returns`.
+- Đã khớp sẵn, không đổi: kiểm kho theo lô (list/scan/variance/submit/apply), tích điểm `customers/{id}/loyalty`, nhãn sản phẩm `/admin/labels`.
+- **Chưa làm / spec issue**: upload ảnh banner/bài viết (chưa có presign chung → nhập `image_key`); danh mục bài viết (chưa có endpoint); `slow_items` thiếu trong openapi; chưa chạy e2e 3 viewport và chưa chạy với backend :8081 (Docker hỏng image store) — việc đầu tiên khi Docker khỏe lại: chạy `real-api` và duyệt tay các màn lô 6 với dữ liệu thật; chưa thử thiết bị thật.
 
 ## Lô 3 (07/12) — trả hàng, in hóa đơn, e2e thật
 - Backend :8081 đã restart từ code hiện tại và chạy `migrate up` (0180–0200; dev DB trước đó thiếu). Types sinh lại từ openapi 0.6.7; sửa lỗi kiểu do spec mới (mock ship=0 theo BR-25, bỏ voucher FREESHIP ở mock, OCR provider thành select).

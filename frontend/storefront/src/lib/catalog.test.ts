@@ -17,6 +17,7 @@ const mk = (i: number, over: Partial<Product> = {}): Product => ({
   far_expiry_label: null,
   labels: [],
   flash: null,
+  gift_promos: [],
   ...over,
 })
 const items = Array.from({ length: 100 }, (_, i) => mk(i))

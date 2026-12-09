@@ -2,17 +2,25 @@ import { http, HttpResponse, delay } from 'msw'
 import type { components } from '../schema'
 import { catalogQuery, stock, storeProducts, unitIndex } from './store-data'
 import { homePayload, loyaltyLookup, pageBySlug, postSummaries, postsAll, promotions, redeemLimit, validateVoucher, vouchers } from './store-content'
+import { applyPromotions, commitGifts, type ApplyResult } from './gifts-data'
 import { API, problem } from './util'
 
 type S = components['schemas']
 
 /** Mock Storefront công khai (F-04): /store/catalog, /store/products/{slug}, /store/orders, /store/orders/lookup, /store/home. Dữ liệu ở ./store-data.ts */
 
-const orders = new Map<string, { body: StoreOrderBody; res: Record<string, unknown> }>()
+const orders = new Map<string, { body: StoreOrderBody; res: Record<string, unknown>; gifts: ApplyResult['gifts'] }>()
 const byKey = new Map<string, Record<string, unknown>>()
 let seq = 12
 
 type StoreOrderBody = S['StoreOrderInput']
+
+// Đơn mẫu có quà tặng để thử tra cứu (mã SM2612080099, 4 số cuối SĐT 5678): 2 lon Meiji số 0 → tặng 1 hộp sữa nước Meiji.
+orders.set('SM2612080099', {
+  body: { name: 'Chị Hoa', phone: '0912345678', fulfillment: 'PICKUP', payment_method: 'COD', items: [{ unit_id: 101, qty: 2 }], turnstile_token: 'seed' } as StoreOrderBody,
+  res: { code: 'SM2612080099', total: 1040000 },
+  gifts: [{ promotion_id: 1, promotion_name: 'Mua 2 lon Meiji số 0 tặng 1 hộp sữa nước Meiji', product_id: 8, product_name: 'Sữa nước Meiji 180ml', unit_id: 111, unit_name: 'Hộp', qty: 1, image_url: null }],
+})
 
 const BANK = { bank_bin: '970436', account_no: '0123456789', account_name: 'SY MAI SHOP' }
 
@@ -89,6 +97,10 @@ export const storeHandlers = [
     // Spec 0.6.x: meta.lines liệt kê MỌI dòng thiếu (ProblemLine)
     if (shortages.length) return problem(409, 'OUT_OF_STOCK', 'Hết hàng hoặc không đủ số lượng', { meta: { lines: shortages } })
 
+    // Chương trình C: server tự tính quà; BLOCK hết quà → 409.
+    const giftRes = applyPromotions('WEB', body.items.map((it) => ({ unit_id: it.unit_id, qty: it.qty, unit_price: unitIndex.get(it.unit_id)!.price })))
+    if (giftRes.blocked.length) return problem(409, 'GIFT_OUT_OF_STOCK' as S['Problem']['code'], `Quà tặng của chương trình "${giftRes.blocked[0].name}" đã hết`)
+
     if (body.voucher_code) {
       const v = validateVoucher(body.voucher_code, body.items)
       if (!v.ok) return problem(422, 'VOUCHER_INVALID', v.message, { meta: { reason: v.reason } })
@@ -99,9 +111,18 @@ export const storeHandlers = [
       total -= body.points_redeem * 100
     }
     const code = newCode()
+    commitGifts(giftRes)
     const res = {
       code,
       total,
+      items: [
+        ...body.items.map((i) => {
+          const u = unitIndex.get(i.unit_id)!
+          const prod = storeProducts().find((p) => p.units?.some((x) => x.unit_id === i.unit_id))
+          return { product_name: prod?.name ?? '', unit_name: u.name, qty: i.qty, unit_price: u.price, line_total: u.price * i.qty, is_gift: false as boolean, promotion_id: null as number | null }
+        }),
+        ...giftRes.gifts.map((g) => ({ product_name: g.product_name, unit_name: g.unit_name, qty: g.qty, unit_price: 0, line_total: 0, is_gift: true as boolean, promotion_id: g.promotion_id as number | null })),
+      ],
       status: 'NEW',
       vietqr:
         body.payment_method === 'BANK_TRANSFER'
@@ -111,7 +132,7 @@ export const storeHandlers = [
       messenger_link: `https://m.me/symaishop?ref=order_${code}`,
     }
     byKey.set(key, res)
-    orders.set(code, { body, res })
+    orders.set(code, { body, res, gifts: giftRes.gifts })
     return HttpResponse.json(res, { status: 201 })
   }),
 
@@ -124,8 +145,9 @@ export const storeHandlers = [
     const items = o.body.items.map((i) => {
       const u = unitIndex.get(i.unit_id)
       const prod = storeProducts().find((p) => p.units?.some((x) => x.unit_id === i.unit_id))
-      return { product_name: prod?.name ?? '', unit_name: u?.name ?? '', qty: i.qty, unit_price: u?.price ?? 0, line_total: (u?.price ?? 0) * i.qty }
+      return { product_name: prod?.name ?? '', unit_name: u?.name ?? '', qty: i.qty, unit_price: u?.price ?? 0, line_total: (u?.price ?? 0) * i.qty, is_gift: false }
     })
+    for (const g of o.gifts) items.push({ product_name: g.product_name, unit_name: g.unit_name, qty: g.qty, unit_price: 0, line_total: 0, is_gift: true })
     return HttpResponse.json({
       code,
       status: 'NEW',

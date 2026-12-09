@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError, unwrap, type Schemas } from '@symai/api'
+import { ApiError, unwrap, type GiftReturnMeta, type Schemas } from '@symai/api'
 import { api } from '../../lib/api'
 import { useAuth } from '../../auth/store'
 import { formatDate, formatDateTime, formatVND } from '../../lib/format'
@@ -13,6 +13,7 @@ import { Modal } from '../pos/Modal'
 import { useCart } from '../pos/cartStore'
 import { createKeyHolder } from '../receipts/idempotency'
 import { orderKeys, type Order, type OrderItem } from '../orders/api'
+import { giftDeduction, giftNotReturnedIds, parseGiftReturnMeta, withGiftsReturned } from './giftReturn'
 import { clampQty, daysSince, filterReturnable, isOverWindow, refundFor, refundTotal, returnableQty, selectedItems, RETURN_WINDOW_DAYS } from './logic'
 
 type Method = 'CASH' | 'BANK_TRANSFER' | 'DEBT'
@@ -76,6 +77,8 @@ export function ReturnsPage() {
   const [error, setError] = useState('')
   const [needPin, setNeedPin] = useState<null | boolean>(null) // boolean = exchange
   const [result, setResult] = useState<Result | null>(null)
+  // 409 GIFT_RETURN_REQUIRED: trả hàng chính làm đơn mất điều kiện KM → hỏi trả quà hay trừ giá bán lẻ quà.
+  const [giftPrompt, setGiftPrompt] = useState<{ gifts: GiftReturnMeta[]; exchange: boolean; token?: string } | null>(null)
   const keys = useRef(createKeyHolder())
 
   const found = useQuery({
@@ -106,8 +109,14 @@ export function ReturnsPage() {
   const over = isOverWindow(order?.created_at)
 
   const submit = useMutation({
-    mutationFn: async ({ exchange, token }: { exchange: boolean; token?: string }) => {
-      const body = { items, refund_method: method, reason: reason.trim() || undefined, ...(token ? { approval_token: token } : {}) }
+    mutationFn: async ({ exchange, token, returnGifts, keepGifts }: { exchange: boolean; token?: string; returnGifts?: GiftReturnMeta[]; keepGifts?: GiftReturnMeta[] }) => {
+      const body = {
+        items: returnGifts ? withGiftsReturned(items, returnGifts) : items,
+        refund_method: method,
+        reason: reason.trim() || undefined,
+        ...(keepGifts?.length ? { gift_not_returned: giftNotReturnedIds(keepGifts) } : {}),
+        ...(token ? { approval_token: token } : {}),
+      }
       const res = await unwrap(
         api.POST('/orders/{id}/returns', { params: { path: { id: order!.id! }, header: { 'Idempotency-Key': keys.current.keyFor(body) } }, body: body as never }),
       )
@@ -121,7 +130,7 @@ export function ReturnsPage() {
       const done: Result = {
         refund_total: res.refund_amount ?? total,
         code: res.code,
-        lines: items.map((i) => ({ order_item_id: i.order_item_id, qty: i.qty, refund: res.items?.find((x) => x.order_item_id === i.order_item_id)?.refund_amount ?? 0 })),
+        lines: (res.items?.length ? res.items.map((i) => ({ order_item_id: i.order_item_id!, qty: i.qty ?? 0 })) : items).map((i) => ({ order_item_id: i.order_item_id, qty: i.qty, refund: res.items?.find((x) => x.order_item_id === i.order_item_id)?.refund_amount ?? 0 })),
         exchange,
         order: order!,
       }
@@ -135,8 +144,12 @@ export function ReturnsPage() {
       }
       setResult(done)
     },
-    onError: (e) => {
+    onError: (e, vars) => {
       setNeedPin(null)
+      if (e instanceof ApiError && (e.code as string) === 'GIFT_RETURN_REQUIRED') {
+        const gifts = parseGiftReturnMeta(e.problem?.meta)
+        if (gifts.length) return setGiftPrompt({ gifts, exchange: vars.exchange, token: vars.token })
+      }
       if (e instanceof ApiError && e.code === 'APPROVAL_REQUIRED') setNeedPin(false)
       setError(e instanceof ApiError && RETURN_ERRORS[e.code ?? ''] ? RETURN_ERRORS[e.code ?? ''] : e instanceof Error ? e.message : 'Không trả hàng được')
     },
@@ -227,7 +240,7 @@ export function ReturnsPage() {
               return (
                 <li key={l.id} className={cx('rounded-card border p-3', q > 0 ? 'border-brand-600 bg-brand-50/50' : 'border-line')}>
                   <div className="flex flex-wrap items-center gap-2">
-                    <b className="min-w-0 flex-1">{l.product_name}</b>
+                    <b className="min-w-0 flex-1">{l.product_name}{(l as { is_gift?: boolean }).is_gift && <span className="ml-2 rounded-full bg-emerald-700 px-2 py-0.5 text-sm font-bold uppercase text-white">Tặng</span>}</b>
                     <span className="text-ink-2">đã mua {l.qty} {l.unit_name} · {formatVND(l.line_total, true)}</span>
                   </div>
                   <div className="mt-1 text-sm text-muted">
@@ -265,6 +278,25 @@ export function ReturnsPage() {
           </div>
         </Card>
       )}
+
+      <Modal open={giftPrompt !== null} title="Đơn có quà tặng kèm" onClose={() => setGiftPrompt(null)}>
+        {giftPrompt && (
+          <div className="flex flex-col gap-4" data-testid="gift-return-prompt">
+            <h2 className="m-0 text-xl font-bold">Đơn có quà tặng kèm</h2>
+            <p className="m-0 text-base text-ink-2">Trả hàng này làm đơn không còn đủ điều kiện nhận quà. Khách cần trả cả quà, hoặc giữ quà và trừ giá bán lẻ của quà vào tiền hoàn.</p>
+            <ul className="m-0 list-none rounded-xl border border-dashed border-emerald-400 bg-emerald-50 p-3">
+              {giftPrompt.gifts.map((g) => (
+                <li key={g.order_item_id}><b>{g.product_name}</b>{g.unit_name ? ` (${g.unit_name})` : ''} × {g.qty}{g.retail_price != null && <span className="text-muted"> · giá bán lẻ {formatVND(g.retail_price, true)}</span>}</li>
+              ))}
+            </ul>
+            <Button size="lg" loading={submit.isPending} onClick={() => { const p = giftPrompt; setGiftPrompt(null); submit.mutate({ exchange: p.exchange, token: p.token, returnGifts: p.gifts }) }}>Trả cả quà</Button>
+            <Button size="lg" variant="secondary" loading={submit.isPending} onClick={() => { const p = giftPrompt; setGiftPrompt(null); submit.mutate({ exchange: p.exchange, token: p.token, keepGifts: p.gifts }) }}>
+              Giữ quà, trừ vào tiền hoàn{giftDeduction(giftPrompt.gifts) != null ? ` (−${formatVND(giftDeduction(giftPrompt.gifts), true)})` : ''}
+            </Button>
+            <Button variant="ghost" onClick={() => setGiftPrompt(null)}>Hủy</Button>
+          </div>
+        )}
+      </Modal>
 
       <Modal open={needPin !== null} title="Cần PIN chủ shop" onClose={() => setNeedPin(null)}>
         {needPin !== null && <PinForm onCancel={() => setNeedPin(null)} onApproved={(token) => submit.mutate({ exchange: needPin, token })} />}

@@ -116,6 +116,33 @@ export const cashHandlers = [
     idemSeen.set(key, e)
     return HttpResponse.json(e, { status: 201 })
   }),
+  http.post(`${API}/cash/entries/:id/cancel`, ({ request, params }) => {
+    const a = requireAuth(request, OWNER)
+    if (a.error) return a.error
+    const e = entries.find((x) => x.id === Number(params.id))
+    if (!e) return problem(404, 'NOT_FOUND', 'Không có phiếu')
+    if (e.status === 'CANCELLED') return problem(409, 'CONFLICT', 'Phiếu đã hủy')
+    e.status = 'CANCELLED'
+    return HttpResponse.json(e)
+  }),
+  http.patch(`${API}/cash/categories/:id`, async ({ request, params }) => {
+    const a = requireAuth(request, OWNER)
+    if (a.error) return a.error
+    const c = cats.find((x) => x.id === Number(params.id))
+    if (!c) return problem(404, 'NOT_FOUND', 'Không có danh mục')
+    Object.assign(c, (await request.json()) as Partial<Cat>)
+    return HttpResponse.json(c)
+  }),
+  http.delete(`${API}/cash/categories/:id`, ({ request, params }) => {
+    const a = requireAuth(request, OWNER)
+    if (a.error) return a.error
+    const id = Number(params.id)
+    if (entries.some((e) => e.category_id === id) || recurring.some((r) => r.category_id === id)) return problem(409, 'CATEGORY_IN_USE' as never, 'Danh mục đã được dùng')
+    const i = cats.findIndex((x) => x.id === id)
+    if (i < 0) return problem(404, 'NOT_FOUND', 'Không có danh mục')
+    cats.splice(i, 1)
+    return new HttpResponse(null, { status: 204 })
+  }),
   http.post(`${API}/cash/entries/:id/confirm`, async ({ request, params }) => {
     const a = requireAuth(request, OWNER)
     if (a.error) return a.error
@@ -164,12 +191,25 @@ export const cashHandlers = [
     const from = u.searchParams.get('from')
     const to = u.searchParams.get('to')
     if (!from || !to) return bad('from', 'Thiếu from/to')
-    const acc = (u.searchParams.get('account') ?? 'CASH') as 'CASH' | 'BANK'
-    const all = ledger(acc)
-    const opening = BASE[acc] + all.filter((r) => r.at < from).reduce((s, r) => s + signed(r), 0)
-    const rows = all.filter((r) => r.at >= from && r.at <= to)
-    const closing = opening + rows.reduce((s, r) => s + signed(r), 0)
-    return HttpResponse.json({ account: acc, from, to, opening_balance: opening, closing_balance: closing, rows })
+    const only = u.searchParams.get('account') as 'CASH' | 'BANK' | null
+    const accounts = (['CASH', 'BANK'] as const).filter((x) => !only || x === only).map((acc) => {
+      const all = ledger(acc)
+      const opening = BASE[acc] + all.filter((r) => r.at < from).reduce((s, r) => s + signed(r), 0)
+      const rows = all.filter((r) => r.at >= from && r.at <= to)
+      const total_in = rows.filter((r) => r.direction === 'IN').reduce((s, r) => s + r.amount, 0)
+      const total_out = rows.filter((r) => r.direction === 'OUT').reduce((s, r) => s + r.amount, 0)
+      return { account: acc, opening, total_in, total_out, closing: opening + total_in - total_out }
+    })
+    const bySrc = new Map<string, { source: string; total_in: number; total_out: number }>()
+    for (const acc of (['CASH', 'BANK'] as const).filter((x) => !only || x === only)) {
+      for (const r of ledger(acc).filter((x) => x.at >= from && x.at <= to)) {
+        const t = bySrc.get(r.source) ?? { source: r.source, total_in: 0, total_out: 0 }
+        if (r.direction === 'IN') t.total_in += r.amount
+        else t.total_out += r.amount
+        bySrc.set(r.source, t)
+      }
+    }
+    return HttpResponse.json({ from, to, accounts, by_source: [...bySrc.values()] })
   }),
   http.get(`${API}/reports/net-profit`, ({ request }) => {
     const a = requireAuth(request, OWNER)

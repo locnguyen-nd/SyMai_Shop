@@ -62,6 +62,7 @@ type ReceiptLine struct {
 	UnitPrice int64
 	Discount  int64
 	LineTotal int64
+	IsGift    bool // quà tặng (giá 0), in ở mục QUÀ TẶNG
 }
 
 // ReceiptPayment là một dòng thanh toán.
@@ -373,7 +374,12 @@ func RenderReceipt(d ReceiptData, shop Shop, paperMM int) (*image.Gray, error) {
 		l.center(f.small, strings.TrimSpace("Khách: "+d.CustomerName+" "+d.CustomerPhone))
 	}
 	l.sep()
+	var gifts []ReceiptLine
 	for _, it := range d.Lines {
+		if it.IsGift {
+			gifts = append(gifts, it)
+			continue
+		}
 		l.left(f.bold, it.Name)
 		unit := it.UnitName
 		if unit != "" {
@@ -382,6 +388,18 @@ func RenderReceipt(d ReceiptData, shop Shop, paperMM int) (*image.Gray, error) {
 		l.row(f.body, f.body, fmt.Sprintf("%d%s x %s", it.Qty, unit, Money(it.UnitPrice)), Money(it.LineTotal))
 		if it.Discount > 0 {
 			l.row(f.small, f.small, "  Giảm giá", "-"+Money(it.Discount))
+		}
+	}
+	if len(gifts) > 0 {
+		l.sep()
+		l.center(f.bold, "QUÀ TẶNG")
+		for _, it := range gifts {
+			l.left(f.body, it.Name)
+			unit := it.UnitName
+			if unit != "" {
+				unit = " " + unit
+			}
+			l.row(f.small, f.small, fmt.Sprintf("%d%s", it.Qty, unit), Money(0))
 		}
 	}
 	l.sep()
@@ -468,7 +486,11 @@ func RenderPackingSlip(d ReceiptData, shop Shop, paperMM int) (*image.Gray, erro
 	l.sep()
 	for _, it := range d.Lines {
 		unit := it.UnitName
-		l.row(f.bold, f.big, it.Name, fmt.Sprintf("x%d", it.Qty))
+		name := it.Name
+		if it.IsGift {
+			name += " (quà tặng)"
+		}
+		l.row(f.bold, f.big, name, fmt.Sprintf("x%d", it.Qty))
 		if unit != "" {
 			l.left(f.small, "  Đơn vị: "+unit)
 		}

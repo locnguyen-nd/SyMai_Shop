@@ -1,25 +1,4 @@
-import type { Account, CashCategory, Direction, LedgerRow, RecurringInput } from './types'
-
-export const signed = (r: { direction: Direction; amount: number }) => (r.direction === 'IN' ? r.amount : -r.amount)
-
-export interface LedgerView extends LedgerRow {
-  balance: number
-}
-
-/** Số dư chạy: bắt đầu từ số dư đầu kỳ, cộng thu, trừ chi theo thứ tự dòng. */
-export function withRunningBalance(opening: number, rows: LedgerRow[]): LedgerView[] {
-  let bal = opening
-  return rows.map((r) => {
-    bal += signed(r)
-    return { ...r, balance: bal }
-  })
-}
-
-export function summarize(opening: number, rows: LedgerRow[]) {
-  const totalIn = rows.filter((r) => r.direction === 'IN').reduce((s, r) => s + r.amount, 0)
-  const totalOut = rows.filter((r) => r.direction === 'OUT').reduce((s, r) => s + r.amount, 0)
-  return { totalIn, totalOut, closing: opening + totalIn - totalOut }
-}
+import type { Account, CashCategory, Direction, RecurringInput } from './types'
 
 /** Ngày hôm nay theo giờ VN, dạng YYYY-MM-DD. */
 export const todayVN = (now = Date.now()) => new Date(now + 7 * 3_600_000).toISOString().slice(0, 10)

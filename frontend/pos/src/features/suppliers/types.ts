@@ -16,10 +16,12 @@ export interface LedgerEntry {
   type: 'OPENING' | 'RECEIPT' | 'PAYMENT' | 'RETURN' | 'ADJUST'
   amount: number
   ref_code: string | null
+  note?: string | null
   created_at: string
 }
 export interface DebtDetail {
-  supplier: SupplierRow
+  /** Backend không trả; giữ tùy chọn cho mock. */
+  supplier?: SupplierRow
   balance: number
   aging: Aging
   entries: LedgerEntry[]

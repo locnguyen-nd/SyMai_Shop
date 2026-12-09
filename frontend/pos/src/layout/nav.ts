@@ -32,6 +32,7 @@ export const NAV: NavItem[] = [
   { to: '/reports', label: 'Báo cáo', icon: 'report', perm: 'reports', task: 'F-06' },
   { to: '/marketing', label: 'Marketing & Blog', short: 'Marketing', icon: 'megaphone', perm: 'marketing', task: 'F-08' },
   { to: '/campaigns', label: 'Vòng quay & Quay số', short: 'Quay số', icon: 'megaphone', perm: 'campaigns', task: 'P-05' },
+  { to: '/gift-promotions', label: 'Khuyến mãi tặng quà', short: 'Tặng quà', icon: 'tag', perm: 'marketing', task: 'P-02' },
   { to: '/settings', label: 'Cài đặt', icon: 'settings', perm: 'settings', task: 'F-06' },
   { to: '/migrate', label: 'Migrate KiotViet', icon: 'upload', perm: 'migrate', task: 'F-06' },
 ]

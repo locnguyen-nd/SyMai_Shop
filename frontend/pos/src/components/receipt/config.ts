@@ -10,6 +10,8 @@ export const SHOP_RECEIPT = {
   zaloUrl: 'https://zalo.me/symaishop',
   messengerUrl: 'https://m.me/symaishop',
   footer: 'Quét để đặt hàng lần sau',
+  /** Trang vòng quay (chủ shop đổi khi đổi tên miền); chỉ in khi có chương trình WHEEL đang chạy. */
+  wheelUrl: 'https://shop.symaishop.vn/vong-quay',
   thanks: 'Cảm ơn mẹ & bé! ♥',
 } as const
 

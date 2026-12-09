@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Sỹ Mai Shop — PostgreSQL 16 schema
--- Spec version: v0.7.1 (2026-12-08) — agent: plan (đồng bộ migration 0250/0260 lô 6)
+-- Spec version: v0.7.1 (2026-12-08) — agent: plan (mục 21 do code ghi theo TASK-P-03, TASK-P-04)
 -- Quy ước: tiền = BIGINT (VND), số lượng tồn = INT theo ĐƠN VỊ GỐC,
 --          thời gian = timestamptz (UTC), ngày HSD = date.
 -- Changelog:
@@ -14,6 +14,8 @@
 --   v0.7.1 Đồng bộ code lô 6: v_batch_profit.day tính theo ngày Việt Nam ((completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) — migration 0260_batch_profit_vn_day.sql
 --         (cột/kiểu giữ nguyên nên v_net_profit_month vẫn dùng được). product_groups/products.group_id/variant_values đã khớp migration 0250_product_groups.sql (không đổi schema).
 --         Ghi chú: vouchers.usage_limit hiển thị ở API là `total_limit`; promotion_items.per_order_limit lưu `per_customer_limit` của flash sale. Số migration kế: 0280+.
+--   v0.7.0 Mục 21: chương trình khuyến mại may rủi (campaigns, campaign_prizes, campaign_spins, campaign_numbers) — migration 0280.
+--   v0.7.1 Mục 21: vòng quay A: campaign_spins.spin_no (nhiều lượt/đơn), points_granted, pickup_code duy nhất, vouchers.allowed_phone — migration 0281.
 -- =====================================================================
 
 CREATE EXTENSION IF NOT EXISTS unaccent;
@@ -1281,6 +1283,74 @@ ALTER TABLE products
 CREATE INDEX ix_order_items_promotion ON order_items(promotion_id) WHERE promotion_id IS NOT NULL;
 ALTER TABLE order_returns ADD COLUMN gift_deduction BIGINT NOT NULL DEFAULT 0 CHECK (gift_deduction >= 0);  -- giá bán lẻ quà khách không trả, đã trừ khỏi refund_amount
 -- approval_tokens.action thêm 'GIFT_REMOVE' (bỏ/đổi quà tự chèn ở POS).
+-- 21. v0.7.0 — chương trình khuyến mại may rủi dùng chung A (WHEEL) + B (NUMBER)
+--     Migration 0280_campaigns.sql. Spec: docs/01-requirements/promo-gifts-lucky-draw.md mục 6 và 13.
+--     campaign_spins dùng cho A (API P-04, migration 0281 bổ sung cột). Mọi giải/số gắn SĐT chuẩn hóa 84xxxxxxxxx.
+-- ---------------------------------------------------------------------
+CREATE TYPE campaign_kind   AS ENUM ('WHEEL','NUMBER');
+CREATE TYPE campaign_status AS ENUM ('DRAFT','ACTIVE','PAUSED','ENDED');
+CREATE TYPE prize_kind      AS ENUM ('NONE','VOUCHER','POINTS','PHYSICAL');
+CREATE TYPE prize_state     AS ENUM ('WON','PENDING_PICKUP','FULFILLED','EXPIRED','VOID');
+
+CREATE TABLE campaigns (
+    id BIGSERIAL PRIMARY KEY, kind campaign_kind NOT NULL, status campaign_status NOT NULL DEFAULT 'DRAFT',
+    name TEXT NOT NULL, slug CITEXT UNIQUE NOT NULL, banner_key TEXT, intro TEXT, rules_text TEXT NOT NULL DEFAULT '',
+    legal_ref TEXT,                                   -- số văn bản thông báo/đăng ký Sở Công Thương
+    starts_at TIMESTAMPTZ NOT NULL, ends_at TIMESTAMPTZ NOT NULL,
+    -- WHEEL
+    order_window_hours INT NOT NULL DEFAULT 24, channels order_channel[] NOT NULL DEFAULT '{WEB,POS}',
+    earn_tiers JSONB NOT NULL DEFAULT '[{"min_order":0,"spins":1}]',
+    max_spins_per_phone INT NOT NULL DEFAULT 1, max_spins_per_phone_day INT,
+    total_budget BIGINT NOT NULL DEFAULT 0, daily_budget BIGINT, spent_budget BIGINT NOT NULL DEFAULT 0,
+    -- NUMBER
+    number_min INT, number_max INT, announce_at TIMESTAMPTZ, announced_at TIMESTAMPTZ,
+    pickup_days INT NOT NULL DEFAULT 30, win_message TEXT, lose_message TEXT, require_otp BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by BIGINT REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_campaign_time CHECK (ends_at > starts_at),
+    CONSTRAINT ck_campaign_number_range CHECK (number_min IS NULL OR number_max IS NULL OR number_min <= number_max)
+);
+CREATE INDEX ix_campaigns_status ON campaigns(status, kind);
+
+CREATE TABLE campaign_prizes (
+    id BIGSERIAL PRIMARY KEY, campaign_id BIGINT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+    kind prize_kind NOT NULL, name TEXT NOT NULL, image_key TEXT, rank INT,          -- rank cho NUMBER (giải nhất...)
+    weight INT NOT NULL DEFAULT 0 CHECK (weight >= 0),                               -- WHEEL: tỉ lệ (tổng = 100)
+    winners INT NOT NULL DEFAULT 1,                                                  -- NUMBER: số giải
+    stock INT, used INT NOT NULL DEFAULT 0, value_vnd BIGINT NOT NULL DEFAULT 0,     -- NUMBER: used = số người đã được công bố trúng
+    voucher_kind discount_kind, voucher_value BIGINT, voucher_min_order BIGINT, voucher_valid_days INT,
+    points INT, sort_order INT NOT NULL DEFAULT 0,
+    CONSTRAINT ck_prize_stock CHECK (stock IS NULL OR used <= stock)
+);
+CREATE INDEX ix_campaign_prizes_campaign ON campaign_prizes(campaign_id, sort_order);
+
+CREATE TABLE campaign_spins (                                  -- A: mỗi lượt quay dùng 1 lượt của 1 đơn
+    id BIGSERIAL PRIMARY KEY, campaign_id BIGINT NOT NULL REFERENCES campaigns(id),
+    phone TEXT NOT NULL, customer_id BIGINT REFERENCES customers(id), order_id BIGINT NOT NULL REFERENCES orders(id),
+    prize_id BIGINT NOT NULL REFERENCES campaign_prizes(id), state prize_state NOT NULL,
+    voucher_id BIGINT REFERENCES vouchers(id), pickup_code TEXT, pickup_expires_at TIMESTAMPTZ,
+    fulfilled_by BIGINT REFERENCES users(id), fulfilled_at TIMESTAMPTZ, ip_hash TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    spin_no INT NOT NULL DEFAULT 1,            -- v0.7.1: đơn đạt bậc cao có nhiều lượt
+    points_granted INT                         -- v0.7.1: điểm đã cộng (giải POINTS)
+);
+CREATE UNIQUE INDEX ux_spin_order_no ON campaign_spins(campaign_id, order_id, spin_no);   -- thay uq_spin_order (v0.7.1)
+ALTER TABLE vouchers ADD COLUMN allowed_phone TEXT;     -- v0.7.1: voucher quà vòng quay chỉ dùng với đúng SĐT (chuẩn hóa); NULL = không giới hạn
+CREATE INDEX ix_vouchers_allowed_phone ON vouchers(allowed_phone) WHERE allowed_phone IS NOT NULL;
+CREATE INDEX ix_spins_phone ON campaign_spins(campaign_id, phone);
+CREATE UNIQUE INDEX ux_spins_pickup_code ON campaign_spins(pickup_code) WHERE pickup_code IS NOT NULL;
+CREATE INDEX ix_spins_created ON campaign_spins(campaign_id, created_at);
+
+CREATE TABLE campaign_numbers (                                -- B: số đã cấp; mỗi SĐT 1 số/chương trình
+    id BIGSERIAL PRIMARY KEY, campaign_id BIGINT NOT NULL REFERENCES campaigns(id),
+    number INT NOT NULL, full_name TEXT NOT NULL, phone TEXT NOT NULL, consent_at TIMESTAMPTZ NOT NULL, ip_hash TEXT,
+    prize_id BIGINT REFERENCES campaign_prizes(id), state prize_state, announced_at TIMESTAMPTZ,
+    fulfilled_by BIGINT REFERENCES users(id), fulfilled_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_campaign_number UNIQUE (campaign_id, number), CONSTRAINT uq_campaign_phone UNIQUE (campaign_id, phone)
+);
+CREATE INDEX ix_campaign_numbers_prize ON campaign_numbers(prize_id) WHERE prize_id IS NOT NULL;
+CREATE INDEX ix_campaign_numbers_pickup ON campaign_numbers(state) WHERE state = 'PENDING_PICKUP';
+CREATE INDEX ix_campaign_numbers_ip ON campaign_numbers(campaign_id, ip_hash);
+-- Số B hiển thị đệm 0 theo số chữ số của number_max (0001–9999 -> "0237"). Job hằng giờ chuyển PENDING_PICKUP quá pickup_days sang EXPIRED.
 
 INSERT INTO warehouses(code, name) VALUES ('MAIN', 'Sỹ Mai Shop');
 INSERT INTO member_tiers(code, name, min_spend_12m, earn_multiplier, sort_order) VALUES

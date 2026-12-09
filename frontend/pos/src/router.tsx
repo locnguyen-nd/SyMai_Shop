@@ -19,6 +19,7 @@ import { PurchaseOrdersPage } from './features/purchasing/PurchaseOrdersPage'
 import { ReportsPage } from './features/reports/ReportsPage'
 import { MarketingPage } from './features/marketing/MarketingPage'
 import { GiftPromotionsPage } from './features/gifts/GiftPromotionsPage'
+import { CampaignsRoutes } from './features/campaigns/CampaignsRoutes'
 import { SettingsPage } from './features/settings/SettingsPage'
 import { LabelsPage } from './features/labels/LabelsPage'
 import { MigratePage } from './features/migrate/MigratePage'
@@ -41,6 +42,7 @@ const IMPLEMENTED: Record<string, ReactNode> = {
   '/reports': <ReportsPage />,
   '/marketing': <MarketingPage />,
   '/gift-promotions': <GiftPromotionsPage />,
+  '/campaigns': <CampaignsRoutes />,
   '/settings': <SettingsPage />,
   '/migrate': <MigratePage />,
 }

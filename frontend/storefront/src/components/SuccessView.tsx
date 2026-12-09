@@ -4,6 +4,7 @@ import { formatVND } from '../lib/format'
 import { loadLastOrder } from '../lib/storage'
 import { orderGifts } from '../lib/gifts'
 import { OrderGifts } from './GiftPromo'
+import WheelBanner from './lottery/WheelBanner'
 
 const BANKS: Record<string, string> = { '970436': 'Vietcombank', '970422': 'MB Bank', '970415': 'VietinBank', '970418': 'BIDV', '970407': 'Techcombank' }
 
@@ -90,6 +91,7 @@ export default function SuccessView() {
       <a href={order.messenger_link} target="_blank" rel="noopener noreferrer" className="btn w-full bg-messenger !text-white">
         Gửi qua Messenger
       </a>
+      <WheelBanner />
       <a href="/danh-muc" className="inline-flex min-h-11 min-w-11 items-center font-semibold">
         Tiếp tục mua sắm
       </a>

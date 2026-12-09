@@ -15,6 +15,7 @@ import { cashHandlers } from './cash'
 import { purchasingHandlers } from './purchasing'
 import { notifyHandlers } from './notify'
 import { giftsHandlers } from './gifts'
+import { campaignsHandlers } from './campaigns'
 import { labelIdsForProduct, labelsHandlers } from './labels'
 import { MOCK_PASSWORD, batches, customers, daysLeft, fold, products, users } from './data'
 import { API, SESSION_KEY, hideCost, page, problem, requireAuth, store, tokenFor } from './util'
@@ -156,6 +157,7 @@ const coreHandlers = [
  * Xem frontend/CONTRIBUTING-AGENTS.md.
  */
 const extraHandlers: HttpHandler[] = [
+  ...campaignsHandlers,
   // Admin lô B: đặt TRƯỚC catalogHandlers để ghi đè /suppliers & /reports/sales sơ sài của F-02.
   ...giftsHandlers,
   ...suppliersHandlers,

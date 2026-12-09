@@ -237,3 +237,29 @@ Migration: `0270_gift_promotions.sql` (số kế sau lô 6). Package Go mới `b
 - `GiftPromotion` = `{"id","slug","name","description","channels":["WEB","POS"],"starts_at","ends_at","priority","is_active","min_order_amount","repeatable","max_repeat","gift_quota","gift_given","on_gift_out":"SKIP|BLOCK","stackable","buy_conditions":[{"unit_id","min_qty","product_name","unit_name"}],"gifts":[{"unit_id","qty","product_name","unit_name","available_qty"}],"warnings":["GIFT_VALUE_OVER_50PCT"]}`. Lỗi: 422 nếu SP `promo_excluded`, không có điều kiện (cả `buy_conditions` rỗng lẫn `min_order_amount=0`), không có quà.
 - `PATCH /products/{id}` hiện có nhận thêm `promo_excluded`, `is_gift_only` (backend thêm vào model catalog); `is_gift_only` ẩn khỏi POS lookup bán lẻ và storefront.
 Mã lỗi mới: `GIFT_OUT_OF_STOCK`(409), `GIFT_RETURN_REQUIRED`(409), `PROMOTION_IN_USE`(409), `PROMO_EXCLUDED_PRODUCT`(422).
+
+---
+## 13. Hợp đồng API chương trình B (quay lấy số) — nhánh feat/lucky-draw
+Migration `0280_campaigns.sql` (khung dùng chung A+B: enum, `campaigns`, `campaign_prizes`, `campaign_numbers`, `campaign_spins` đúng mục 6; `campaign_spins` tạo sẵn cho A, `UNIQUE(campaign_id, order_id)`). Package `backend/internal/campaign`. Turnstile: dùng cơ chế verify đã có ở store nếu có (kiểm tra `internal/store`), nếu chưa có thì interface `Verifier` + cấu hình `TURNSTILE_SECRET` (rỗng = bỏ qua trong dev). Rate limit store như `/store/orders`. SĐT chuẩn hóa như store (hàm có sẵn).
+
+**Store** (công khai)
+- `GET /store/campaigns/active` → `{"items":[{"id","kind":"WHEEL|NUMBER","slug","name","intro","banner_url","rules_text","legal_ref","starts_at","ends_at","announce_at","announced_at","number_min","number_max","prizes":[{"id","kind","name","image_url","rank","winners"}]}]}` (không lộ weight/stock/budget).
+- `POST /store/campaigns/{id}/take-number` body `{"full_name","phone","consent":true,"turnstile_token"}` → 200 `{"number":237,"number_text":"0237","announce_at","already":false,"message"}`; cùng SĐT gọi lại trả số cũ `already:true`. Cấp số bằng `crypto/rand` trong khoảng, retry khi trùng UNIQUE, hết số → 409 `NUMBERS_EXHAUSTED`; chương trình chưa mở/đã đóng → 409 `CAMPAIGN_NOT_ACTIVE`; không đồng ý → 422; rate limit 5/IP/10 phút, 10/SĐT/ngày → 429.
+- `GET /store/campaigns/{id}/my-prize?phone=` → `{"number"|null,"prize":{...}|null,"state"}` (rate limit, phản hồi chung).
+- `GET /store/campaigns/{id}/winners` → `{"announced":bool,"winners":[{"rank","prize_name","number_text","phone_masked":"09****123","full_name_masked"}]}` chỉ sau khi công bố.
+
+**Admin** (OWNER tạo/sửa; STAFF xem + trao giải), tiền tố `/admin/campaigns`:
+`GET ?kind=&status=` / `POST` (tạo DRAFT) / `GET /{id}` / `PATCH /{id}` (chỉ DRAFT/PAUSED được sửa điều kiện) / `POST /{id}/activate|pause|end` (activate kiểm: B cần number_min<number_max, có ≥1 giải, thể lệ không rỗng, starts<ends; A theo mục 2.2) / `PUT /{id}/prizes` (thay toàn bộ giải) / `GET /{id}/stats` / `GET /{id}/numbers?search=&limit=&cursor=` / `GET /{id}/numbers.csv` / `POST /{id}/announce` body `{"prize_id":1,"numbers":[237]}` hoặc `{"prize_id":1,"random":2}` (chọn bằng CSPRNG trong số đã cấp chưa trúng, đủ `winners`; ghi audit; không thể công bố lại cùng giải; đặt `announced_at` của chương trình khi mọi giải đã công bố) / `POST /prizes/lookup` body `{"number":237,"phone"}` hoặc `{"code"}` → thông tin người trúng + trạng thái / `POST /prizes/{kind}/{id}/fulfill|void` (kind = number|spin; ghi audit + fulfilled_by).
+Hết hạn nhận: job hằng giờ chuyển `PENDING_PICKUP` quá `pickup_days` sang `EXPIRED`.
+Mã lỗi: CAMPAIGN_NOT_ACTIVE, NUMBERS_EXHAUSTED, CAMPAIGN_INVALID (422, kèm danh sách lỗi khi activate), ALREADY_ANNOUNCED, NUMBER_NOT_ISSUED.
+
+---
+## 14. Hợp đồng API chương trình A (vòng quay) — TASK-P-04
+Migration `0281_wheel.sql`. Chi tiết trong `docs/04-api/openapi.yaml` v0.7.1.
+- `POST /store/campaigns/{id}/check` `{phone, turnstile_token}` → `{spins_available, window_ends_at|null, message}` (phản hồi chung). `POST /store/campaigns/{id}/spin` + `Idempotency-Key` → `{result, prize, voucher_code?, voucher_valid_until?, points?, pickup_code?, pickup_expires_at?, wheel_index, message}`. Rate limit 5/IP/10 phút, 10/SĐT/ngày (bucket riêng cho check và spin).
+- Đơn đủ điều kiện: của SĐT (`orders.customer_phone` hoặc khách có SĐT đó), kênh trong `channels`, POS `payment_status=PAID` (không CANCELLED/RETURNED) hoặc web `status=COMPLETED`, mốc thời gian `COALESCE(completed_at, created_at)` trong `order_window_hours` và không trước `starts_at`; giá trị = `orders.total` trừ tiền dòng SP `promo_excluded` (nếu cột có); số lượt theo bậc cao nhất đạt được; loại SĐT trong `users.phone` và `settings.shop_phone`.
+- Một đơn có thể cho nhiều lượt (`campaign_spins.spin_no`); lượt dùng đơn cũ nhất còn lượt; trần `max_spins_per_phone` (tổng) và `max_spins_per_phone_day` (ngày ICT).
+- Chọn giải: gieo `crypto/rand` theo `weight` trên TOÀN BỘ giải; trúng giải hết tồn hoặc vượt `total_budget`/`daily_budget` → giải NONE (giữ nguyên tỉ lệ các giải khác, không dồn xác suất).
+- `wheel_index` = vị trí ô theo `sort_order, id` trong `prizes` của `/store/campaigns/active` (với WHEEL gồm cả ô NONE).
+- Trạng thái lượt: NONE/VOUCHER/POINTS → `FULFILLED` ngay (trao tự động, `fulfilled_by` NULL); PHYSICAL → `PENDING_PICKUP`.
+- Voucher quà: `vouchers.allowed_phone`; logic áp voucher ở checkout (B-13) phải kiểm cột này (chưa có ở nhánh này).

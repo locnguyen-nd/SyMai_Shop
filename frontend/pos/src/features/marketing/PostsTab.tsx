@@ -4,18 +4,19 @@ import { Button } from '../../components/Button'
 import type { Column } from '../../components/DataTable'
 import { FormGrid, SelectField, TextField } from '../../components/Field'
 import { formatDateTime } from '../../lib/format'
+import { call } from '../admin/http'
 import { isoToLocalInput, localInputToIso } from '../admin/ui'
 import { CrudTab } from './crud'
-import { ImageField, readAsDataUrl, useUnitOptions } from './fields'
+import { ImageKeyField, useUnitOptions } from './fields'
 import { Markdown } from './markdown'
 
-type Status = 'DRAFT' | 'SCHEDULED' | 'PUBLISHED'
+type Status = 'DRAFT' | 'SCHEDULED' | 'PUBLISHED' | 'ARCHIVED'
 interface Post extends Record<string, unknown> {
   slug: string
   title: string
   excerpt: string | null
+  cover_key?: string | null
   cover_url: string | null
-  category: { slug: string; name: string }
   status: Status
   published_at: string | null
   body_md: string
@@ -25,16 +26,28 @@ const STATUS: Record<Status, { label: string; tone: 'neutral' | 'warning' | 'suc
   DRAFT: { label: 'Nháp', tone: 'neutral' },
   SCHEDULED: { label: 'Lên lịch', tone: 'warning' },
   PUBLISHED: { label: 'Đã đăng', tone: 'success' },
+  ARCHIVED: { label: 'Lưu trữ', tone: 'neutral' },
 }
-const CATEGORIES = [{ slug: 'cham-soc', name: 'Chăm sóc bé' }, { slug: 'tin-tuc', name: 'Tin tức' }, { slug: 'khuyen-mai', name: 'Khuyến mãi' }]
+interface PostWithId extends Post { id?: number }
+
+/** Lưu bài: PUT/POST theo schema input; "Lên lịch" = lưu nháp rồi POST /publish với publish_at. */
+async function savePost(v: PostWithId, isNew: boolean) {
+  const body = {
+    slug: v.slug, title: v.title.trim(), excerpt: v.excerpt, cover_key: v.cover_key ?? null, body_md: v.body_md,
+    status: v.status === 'SCHEDULED' ? 'DRAFT' : v.status, product_ids: v.product_ids,
+  }
+  const saved = isNew ? await call<{ id: number }>('POST', '/admin/posts', { body }) : await call<{ id: number }>('PUT', `/admin/posts/${v.id}`, { body })
+  if (v.status === 'SCHEDULED') await call('POST', `/admin/posts/${saved.id ?? v.id}/publish`, { body: { publish_at: v.published_at } })
+  return saved
+}
 
 export const slugify = (s: string) =>
   s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 
-const columns: Column<Post>[] = [
+const columns: Column<PostWithId>[] = [
   { key: 't', header: 'Tiêu đề', card: 'title', cell: (r) => r.title },
   { key: 's', header: 'Trạng thái', card: 'aside', cell: (r) => <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge> },
-  { key: 'c', header: 'Chuyên mục', card: 'subtitle', cell: (r) => r.category.name },
+  { key: 'c', header: 'Đường dẫn', card: 'subtitle', cell: (r) => r.slug },
   { key: 'p', header: 'Đăng lúc', cell: (r) => formatDateTime(r.published_at) },
 ]
 
@@ -43,9 +56,9 @@ export function PostsTab() {
   const opts = useUnitOptions().data ?? []
   const products = [...new Map(opts.map((o) => [o.product_id, o.product_name])).entries()]
   return (
-    <CrudTab<Post>
-      name="posts" title="Bài viết" idKey="id" wide addLabel="Viết bài mới" columns={columns}
-      blank={() => ({ slug: '', title: '', excerpt: null, cover_url: null, category: CATEGORIES[0], status: 'DRAFT', published_at: null, body_md: '', product_ids: [] })}
+    <CrudTab<PostWithId>
+      name="posts" title="Bài viết" idKey="id" wide saver={savePost} addLabel="Viết bài mới" columns={columns}
+      blank={() => ({ slug: '', title: '', excerpt: null, cover_key: null, cover_url: null, status: 'DRAFT', published_at: null, body_md: '', product_ids: [] })}
       canSave={(v) => !!v.title.trim() && !!v.slug.trim() && (v.status !== 'SCHEDULED' || !!v.published_at)}
       form={({ value: v, set, isNew }) => (
         <div className="flex flex-col gap-4">
@@ -53,12 +66,9 @@ export function PostsTab() {
             <TextField label="Tiêu đề" required value={v.title} onChange={(e) => set({ title: e.target.value, ...(isNew ? { slug: slugify(e.target.value) } : {}) })} />
             <TextField label="Slug (đường dẫn)" required readOnly={!isNew} value={v.slug} onChange={(e) => set({ slug: slugify(e.target.value) })} />
             <TextField label="Mô tả ngắn" full value={v.excerpt ?? ''} onChange={(e) => set({ excerpt: e.target.value || null })} />
-            <ImageField label="Ảnh bìa" value={v.cover_url} onChange={(cover_url) => set({ cover_url })} />
-            <SelectField label="Chuyên mục" value={v.category.slug} onChange={(e) => set({ category: CATEGORIES.find((c) => c.slug === e.target.value) ?? CATEGORIES[0] })}>
-              {CATEGORIES.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
-            </SelectField>
+            <ImageKeyField label="Ảnh bìa" value={v.cover_key} previewUrl={v.cover_url} onChange={(cover_key) => set({ cover_key })} />
             <SelectField label="Trạng thái" value={v.status} onChange={(e) => set({ status: e.target.value as Status })}>
-              {(Object.keys(STATUS) as Status[]).map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
+              {(Object.keys(STATUS) as Status[]).filter((s) => s !== 'ARCHIVED' || v.status === 'ARCHIVED' || !isNew).map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
             </SelectField>
             {v.status === 'SCHEDULED' && (
               <TextField label="Giờ đăng" type="datetime-local" required value={isoToLocalInput(v.published_at)} onChange={(e) => set({ published_at: localInputToIso(e.target.value) })} />
@@ -90,11 +100,6 @@ export function PostsTab() {
                 <Button variant="secondary" onClick={() => set({ body_md: v.body_md + '\n\n## Tiêu đề phụ\n' })}>+ Tiêu đề</Button>
                 <Button variant="secondary" onClick={() => set({ body_md: v.body_md + ' **đậm** ' })}>+ Đậm</Button>
                 <Button variant="secondary" onClick={() => set({ body_md: v.body_md + '\n- mục\n- mục\n' })}>+ Danh sách</Button>
-                <label className="inline-flex min-h-11 cursor-pointer items-center rounded-[10px] border border-line bg-white px-4 text-[15px] font-semibold text-ink-2">
-                  + Ảnh
-                  <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" aria-label="Chèn ảnh vào bài"
-                    onChange={async (e) => { const f = e.target.files?.[0]; if (f) set({ body_md: `${v.body_md}\n\n![${f.name}](${await readAsDataUrl(f)})\n` }) }} />
-                </label>
               </div>
             </div>
             <div className="min-w-0">

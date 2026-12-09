@@ -1,3 +1,4 @@
+import { errMsg } from '../admin/http'
 import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -136,7 +137,7 @@ export function StocktakeVariancePage() {
         />
       </Card>
 
-      {err && <p role="alert" className="m-0 text-red-800">{err.message}</p>}
+      {err && <p role="alert" className="m-0 text-red-800">{errMsg(err)}</p>}
 
       <Card className="!p-3">
         {status === 'COUNTING' && (

@@ -3,51 +3,56 @@ import { useQuery } from '@tanstack/react-query'
 import { Card, CardHeader } from '../../components/Card'
 import { DataTable, type Column } from '../../components/DataTable'
 import { SelectField, TextField } from '../../components/Field'
-import { formatDate, formatVND } from '../../lib/format'
+import { formatVND } from '../../lib/format'
 import { listOf } from '../../lib/listOf'
 import { call } from '../admin/http'
 import { ApiGate } from './ApiGate'
-import { monthStartVN, summarize, todayVN, withRunningBalance, type LedgerView } from './cashLogic'
-import { ACCOUNT_LABEL, SOURCE_LABEL, type Account, type CashbookReport, type NetProfitMonth } from './types'
+import { monthStartVN, todayVN } from './cashLogic'
+import { ACCOUNT_LABEL, SOURCE_LABEL, type Account, type AccountBalance, type CashbookReport, type NetProfitMonth, type SourceTotal } from './types'
 
-const cols: Column<LedgerView>[] = [
-  { key: 'at', header: 'Ngày', cell: (r) => formatDate(r.at), card: 'subtitle' },
+const srcCols: Column<SourceTotal>[] = [
   { key: 'src', header: 'Nguồn', cell: (r) => SOURCE_LABEL[r.source] ?? r.source, card: 'title' },
-  { key: 'in', header: 'Thu', align: 'right', cell: (r) => (r.direction === 'IN' ? <span className="text-emerald-700">{formatVND(r.amount)}</span> : ''), card: 'hidden' },
-  { key: 'out', header: 'Chi', align: 'right', cell: (r) => (r.direction === 'OUT' ? <span className="text-red-700">{formatVND(r.amount)}</span> : ''), card: 'hidden' },
-  { key: 'amt', header: 'Phát sinh', align: 'right', tableHidden: true, card: 'aside', cell: (r) => <b className={r.direction === 'IN' ? 'text-emerald-700' : 'text-red-700'}>{r.direction === 'IN' ? '+' : '−'}{formatVND(r.amount)}</b> },
-  { key: 'bal', header: 'Số dư', align: 'right', cell: (r) => <b>{formatVND(r.balance)}</b> },
+  { key: 'in', header: 'Thu', align: 'right', cell: (r) => <span className="text-emerald-700">{formatVND(r.total_in)}</span> },
+  { key: 'out', header: 'Chi', align: 'right', cell: (r) => <span className="text-red-700">{formatVND(r.total_out)}</span> },
 ]
 
-/** Sổ quỹ CASH/BANK theo kỳ: số dư đầu kỳ, thu, chi, cuối kỳ (GET /reports/cashbook). */
+/** Sổ quỹ CASH/BANK theo kỳ: số dư đầu kỳ, thu, chi, cuối kỳ + tổng theo nguồn (GET /reports/cashbook). */
 export function LedgerTab() {
-  const [account, setAccount] = useState<Account>('CASH')
+  const [account, setAccount] = useState<Account | ''>('')
   const [from, setFrom] = useState(monthStartVN())
   const [to, setTo] = useState(todayVN())
   const q = useQuery({
     queryKey: ['cashbook', account, from, to],
     enabled: !!from && !!to && from <= to,
-    queryFn: () => call<CashbookReport>('GET', `/reports/cashbook?from=${from}&to=${to}&account=${account}`),
+    queryFn: () => call<CashbookReport>('GET', `/reports/cashbook?from=${from}&to=${to}${account ? `&account=${account}` : ''}`),
   })
-  const d = q.data
-  const rows = d ? withRunningBalance(d.opening_balance, d.rows) : undefined
-  const s = d ? summarize(d.opening_balance, d.rows) : undefined
+  const accounts = (q.data?.accounts ?? []) as AccountBalance[]
+  const sources = (q.data?.by_source ?? []) as SourceTotal[]
   return (
     <ApiGate error={q.error}>
       <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <SelectField label="Quỹ" value={account} onChange={(e) => setAccount(e.target.value as Account)}>
+        <SelectField label="Quỹ" value={account} onChange={(e) => setAccount(e.target.value as Account | '')}>
+          <option value="">Cả hai quỹ</option>
           {(['CASH', 'BANK'] as const).map((a) => <option key={a} value={a}>{ACCOUNT_LABEL[a]}</option>)}
         </SelectField>
         <TextField label="Từ ngày" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         <TextField label="Đến ngày" type="date" value={to} onChange={(e) => setTo(e.target.value)} error={from > to ? 'Đến ngày phải sau từ ngày' : undefined} />
       </div>
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Card><p className="m-0 text-sm text-muted">Đầu kỳ</p><p className="m-0 text-lg font-bold" data-testid="cb-opening">{d ? formatVND(d.opening_balance, true) : '…'}</p></Card>
-        <Card><p className="m-0 text-sm text-muted">Thu</p><p className="m-0 text-lg font-semibold text-emerald-700">{s ? formatVND(s.totalIn, true) : '…'}</p></Card>
-        <Card><p className="m-0 text-sm text-muted">Chi</p><p className="m-0 text-lg font-semibold text-red-700">{s ? formatVND(s.totalOut, true) : '…'}</p></Card>
-        <Card><p className="m-0 text-sm text-muted">Cuối kỳ</p><p className="m-0 text-lg font-bold" data-testid="cb-closing">{d ? formatVND(d.closing_balance, true) : '…'}</p></Card>
+      <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+        {q.isLoading && <Card><p className="m-0 text-muted">Đang tải…</p></Card>}
+        {accounts.map((a) => (
+          <Card key={a.account}>
+            <CardHeader title={ACCOUNT_LABEL[a.account]} />
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <div><p className="m-0 text-sm text-muted">Đầu kỳ</p><p className="m-0 text-lg font-bold" data-testid={`cb-opening-${a.account}`}>{formatVND(a.opening, true)}</p></div>
+              <div><p className="m-0 text-sm text-muted">Thu</p><p className="m-0 text-lg font-semibold text-emerald-700">{formatVND(a.total_in, true)}</p></div>
+              <div><p className="m-0 text-sm text-muted">Chi</p><p className="m-0 text-lg font-semibold text-red-700">{formatVND(a.total_out, true)}</p></div>
+              <div><p className="m-0 text-sm text-muted">Cuối kỳ</p><p className="m-0 text-lg font-bold" data-testid={`cb-closing-${a.account}`}>{formatVND(a.closing, true)}</p></div>
+            </div>
+          </Card>
+        ))}
       </div>
-      <DataTable label="Sổ quỹ" rows={rows} columns={cols} rowKey={(r) => `${r.source}${r.ref_id}${r.at}${r.amount}`} loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty="Không có phát sinh trong kỳ" />
+      <DataTable label="Thu chi theo nguồn" rows={q.data ? sources : undefined} columns={srcCols} rowKey={(r) => r.source} loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty="Không có phát sinh trong kỳ" />
     </ApiGate>
   )
 }

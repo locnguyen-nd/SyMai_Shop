@@ -1,4 +1,6 @@
 import { useRef } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { listOf } from '../../lib/listOf'
 import { Badge } from '../../components/Card'
 import { Button } from '../../components/Button'
 import type { Column } from '../../components/DataTable'
@@ -21,6 +23,8 @@ interface Post extends Record<string, unknown> {
   published_at: string | null
   body_md: string
   product_ids: number[]
+  /** openapi 0.7.2: danh mục bài viết (GET /admin/post-categories). */
+  category_id?: number | null
 }
 const STATUS: Record<Status, { label: string; tone: 'neutral' | 'warning' | 'success' }> = {
   DRAFT: { label: 'Nháp', tone: 'neutral' },
@@ -34,7 +38,7 @@ interface PostWithId extends Post { id?: number }
 async function savePost(v: PostWithId, isNew: boolean) {
   const body = {
     slug: v.slug, title: v.title.trim(), excerpt: v.excerpt, cover_key: v.cover_key ?? null, body_md: v.body_md,
-    status: v.status === 'SCHEDULED' ? 'DRAFT' : v.status, product_ids: v.product_ids,
+    status: v.status === 'SCHEDULED' ? 'DRAFT' : v.status, product_ids: v.product_ids, category_id: v.category_id ?? null,
   }
   const saved = isNew ? await call<{ id: number }>('POST', '/admin/posts', { body }) : await call<{ id: number }>('PUT', `/admin/posts/${v.id}`, { body })
   if (v.status === 'SCHEDULED') await call('POST', `/admin/posts/${saved.id ?? v.id}/publish`, { body: { publish_at: v.published_at } })
@@ -54,6 +58,7 @@ const columns: Column<PostWithId>[] = [
 export function PostsTab() {
   const ta = useRef<HTMLTextAreaElement>(null)
   const opts = useUnitOptions().data ?? []
+  const cats = useQuery({ queryKey: ['admin', 'post-categories'], retry: false, queryFn: async () => listOf(await call<{ id: number; name: string }[] | { items: { id: number; name: string }[] }>('GET', '/admin/post-categories')) })
   const products = [...new Map(opts.map((o) => [o.product_id, o.product_name])).entries()]
   return (
     <CrudTab<PostWithId>
@@ -66,7 +71,13 @@ export function PostsTab() {
             <TextField label="Tiêu đề" required value={v.title} onChange={(e) => set({ title: e.target.value, ...(isNew ? { slug: slugify(e.target.value) } : {}) })} />
             <TextField label="Slug (đường dẫn)" required readOnly={!isNew} value={v.slug} onChange={(e) => set({ slug: slugify(e.target.value) })} />
             <TextField label="Mô tả ngắn" full value={v.excerpt ?? ''} onChange={(e) => set({ excerpt: e.target.value || null })} />
-            <ImageKeyField label="Ảnh bìa" value={v.cover_key} previewUrl={v.cover_url} onChange={(cover_key) => set({ cover_key })} />
+            <ImageKeyField purpose="post" label="Ảnh bìa" value={v.cover_key} previewUrl={v.cover_url} onChange={(cover_key) => set({ cover_key })} />
+            {(cats.data?.length ?? 0) > 0 && (
+              <SelectField label="Danh mục" value={v.category_id ?? ''} onChange={(e) => set({ category_id: e.target.value ? Number(e.target.value) : null })}>
+                <option value="">— Không chọn —</option>
+                {cats.data!.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </SelectField>
+            )}
             <SelectField label="Trạng thái" value={v.status} onChange={(e) => set({ status: e.target.value as Status })}>
               {(Object.keys(STATUS) as Status[]).filter((s) => s !== 'ARCHIVED' || v.status === 'ARCHIVED' || !isNew).map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
             </SelectField>

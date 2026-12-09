@@ -14,7 +14,7 @@ info:
     Changelog v0.7.0 (2026-12-08, TASK-P-03): thêm chương trình khuyến mại may rủi, phần B "Quay lấy số": tag `campaigns`, `/store/campaigns/*`, `/admin/campaigns*`, `/admin/prizes*`; schema Campaign, CampaignInput, CampaignPrize, PrizeInput, NumberRow, PrizeLookupItem. Phần A xem v0.7.1.
     Changelog v0.7.1 (2026-12-08, TASK-P-04): chương trình A "Vòng quay": `POST /store/campaigns/{id}/check`, `POST /store/campaigns/{id}/spin` (Idempotency-Key), `GET /admin/campaigns/{id}/spins`; `my-prize` WHEEL trả `spins[]`; `stats` WHEEL thêm expected_cost_per_spin/wins/win_rate; `activate` nhận `expected_spins` và trả `warnings[]`; `/store/campaigns/active` trả cả ô NONE cho WHEEL.
     Quy ước:
-    - Base URL: https://api.symaishop.vn/v1
+    - Base URL: https://api.symaishop.com/v1
     - Tiền: integer VND. Số lượng: integer theo đơn vị của unit_id trừ khi ghi base_qty.
     - Thời gian: RFC3339 UTC.
     - Lỗi: application/problem+json (RFC 9457) với field `code` máy đọc được.
@@ -22,7 +22,7 @@ info:
     - Phân trang: cursor (`?cursor=&limit=`), trả `next_cursor`.
     - Staff API: Bearer JWT (15 phút) + refresh cookie. Store API: công khai, có Turnstile.
 servers:
-  - url: https://api.symaishop.vn/v1
+  - url: https://api.symaishop.com/v1
   - url: http://localhost:8080/v1
 tags:
   - name: auth

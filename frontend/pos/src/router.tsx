@@ -12,6 +12,7 @@ import { StocktakePage } from './features/stocktake/StocktakePage'
 import { OrdersRoutes } from './features/orders/OrdersRoutes'
 import { CustomersRoutes } from './features/customers/CustomersRoutes'
 import { UnmatchedPage } from './features/unmatched/UnmatchedPage'
+import { ShiftPage } from './features/shift/ShiftPage'
 import { ReturnsPage } from './features/returns/ReturnsPage'
 import { SuppliersRoutes } from './features/suppliers/SuppliersRoutes'
 import { CashbookPage } from './features/cashbook/CashbookPage'
@@ -29,6 +30,7 @@ import { ForbiddenPage, NotFoundPage, PlaceholderPage } from './pages/StatusPage
 const IMPLEMENTED: Record<string, ReactNode> = {
   '/pos': <PosPage />,
   '/pos/returns': <ReturnsPage />,
+  '/pos/shift': <ShiftPage />,
   '/orders': <OrdersRoutes />,
   '/customers': <CustomersRoutes />,
   '/unmatched-transfers': <UnmatchedPage />,

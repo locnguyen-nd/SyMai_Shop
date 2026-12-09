@@ -13,12 +13,14 @@ import { Tabs } from '../admin/ui'
 import { BarChart, HBars } from './Charts'
 import { GROUP_LABEL, isNegative, negativeCount, rowLabel, type GroupBy, type ProfitRow } from './profit'
 
-type Tab = 'revenue' | 'profit' | 'top' | 'stock'
+type Tab = 'revenue' | 'profit' | 'top' | 'stock' | 'funnel' | 'gift'
 const TABS = [
   { key: 'revenue', label: 'Doanh thu' },
   { key: 'profit', label: 'Lãi gộp theo lô' },
   { key: 'top', label: 'Top sản phẩm' },
   { key: 'stock', label: 'Giá trị tồn' },
+  { key: 'funnel', label: 'Phễu website' },
+  { key: 'gift', label: 'Chi phí quà tặng' },
 ] as const
 
 interface SalesRow { key: string; orders: number; revenue: number; cogs?: number; gross_profit?: number }
@@ -52,6 +54,8 @@ export function ReportsPage() {
       {tab === 'profit' && <ProfitTab from={from} to={to} />}
       {tab === 'top' && <TopTab from={from} to={to} />}
       {tab === 'stock' && <StockTab />}
+      {tab === 'funnel' && <FunnelTab from={from} to={to} />}
+      {tab === 'gift' && <GiftCostTab from={from} to={to} />}
     </div>
   )
 }
@@ -208,6 +212,58 @@ function StockTab() {
         </div>
       )}
       <p className="mt-3 text-sm text-muted">Không tính lô bị chặn (hết hạn / hỏng).</p>
+    </Card>
+  )
+}
+
+interface FunnelRow { key: string; view_item: number; add_to_cart: number; begin_checkout: number; purchase: number }
+const pct = (a: number, b: number) => (b > 0 ? `${((a / b) * 100).toFixed(1)}%` : '—')
+
+/** GET /reports/store-funnel (B-30): đếm phiên duy nhất theo bước; cần cờ `store_events` bật để có số liệu. */
+function FunnelTab({ from, to }: { from: string; to: string }) {
+  const [group, setGroup] = useState<'day' | 'source'>('source')
+  const q = useQuery({
+    queryKey: ['reports', 'funnel', group, from, to],
+    queryFn: () => call<{ rows: FunnelRow[]; totals: FunnelRow }>('GET', `/reports/store-funnel?from=${from}&to=${to}&group_by=${group}`),
+  })
+  const cols: Column<FunnelRow>[] = [
+    { key: 'k', header: group === 'day' ? 'Ngày' : 'Nguồn', card: 'title', cell: (r) => r.key },
+    { key: 'v', header: 'Xem SP', align: 'right', cell: (r) => r.view_item },
+    { key: 'a', header: 'Thêm giỏ', align: 'right', cell: (r) => r.add_to_cart },
+    { key: 'b', header: 'Vào thanh toán', align: 'right', cell: (r) => r.begin_checkout },
+    { key: 'p', header: 'Đặt hàng', align: 'right', cell: (r) => <b>{r.purchase}</b> },
+    { key: 'r', header: 'Tỉ lệ chốt', align: 'right', card: 'aside', cell: (r) => pct(r.purchase, r.view_item) },
+  ]
+  const t = q.data?.totals
+  return (
+    <Card>
+      <CardHeader title="Phễu website: xem → giỏ → thanh toán → đặt" actions={
+        <SelectField label="Nhóm theo" value={group} onChange={(e) => setGroup(e.target.value as 'day' | 'source')}>
+          <option value="source">Nguồn</option><option value="day">Ngày</option>
+        </SelectField>} />
+      {t && <p className="mt-0 text-muted">Cả kỳ: {t.view_item} lượt xem, {t.add_to_cart} thêm giỏ, {t.begin_checkout} vào thanh toán, {t.purchase} đặt hàng (chốt {pct(t.purchase, t.view_item)}).</p>}
+      <DataTable label="Phễu website" rows={q.data?.rows} columns={cols} rowKey={(r) => r.key} loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty="Chưa có sự kiện. Bật cờ store_events trong Cài đặt để thu số liệu." />
+    </Card>
+  )
+}
+
+interface GiftCostRow { promotion_id: number; promotion_name: string; orders: number; cost_vnd: number }
+
+/** GET /reports/gift-cost: giá vốn FEFO của quà đã tặng (đơn COMPLETED, trừ phần khách trả lại). */
+function GiftCostTab({ from, to }: { from: string; to: string }) {
+  const q = useQuery({ queryKey: ['reports', 'gift-cost', from, to], queryFn: () => call<{ rows: GiftCostRow[] }>('GET', `/reports/gift-cost?from=${from}&to=${to}`) })
+  const rows = q.data?.rows ?? []
+  const total = rows.reduce((s, r) => s + r.cost_vnd, 0)
+  const cols: Column<GiftCostRow>[] = [
+    { key: 'n', header: 'Chương trình', card: 'title', cell: (r) => r.promotion_name },
+    { key: 'o', header: 'Số đơn', align: 'right', cell: (r) => r.orders },
+    { key: 'c', header: 'Chi phí quà (giá vốn)', align: 'right', card: 'aside', cell: (r) => <b>{formatVND(r.cost_vnd, true)}</b> },
+  ]
+  return (
+    <Card>
+      <CardHeader title="Chi phí quà tặng theo chương trình" actions={rows.length > 0 && <ExportButtons name={`chi-phi-qua-${from}_${to}`} headers={['Chương trình', 'Số đơn', 'Chi phí']} rows={rows.map((r) => [r.promotion_name, r.orders, r.cost_vnd])} />} />
+      {rows.length > 0 && <p className="mt-0 text-muted">Tổng chi phí quà trong kỳ: <b>{formatVND(total, true)}</b></p>}
+      <DataTable label="Chi phí quà tặng" rows={q.data?.rows} columns={cols} rowKey={(r) => r.promotion_id} loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty="Chưa tặng quà nào trong kỳ" />
     </Card>
   )
 }

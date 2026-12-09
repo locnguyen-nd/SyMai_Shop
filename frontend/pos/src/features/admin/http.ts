@@ -39,6 +39,8 @@ export const CODE_MESSAGE: Record<string, string> = {
   NOT_COUNTING: 'Phiên kiểm kho không còn ở trạng thái đang đếm.',
   STOCKTAKE_NOT_COUNTING: 'Phiên kiểm kho không còn ở trạng thái đang đếm.',
   PRODUCT_OUT_OF_SCOPE: 'Sản phẩm này nằm ngoài phạm vi phiên kiểm kho.',
+  STOCKTAKE_NOT_CANCELLABLE: 'Phiên đã duyệt hoặc đã hủy nên không hủy được nữa.',
+  INSUFFICIENT_POINTS: 'Khách không đủ điểm để đổi.',
   AMOUNT_EXCEEDS_DEBT: 'Số tiền lớn hơn công nợ còn lại.',
   LAST_OWNER: 'Không thể khóa hoặc hạ quyền chủ shop cuối cùng.',
 }

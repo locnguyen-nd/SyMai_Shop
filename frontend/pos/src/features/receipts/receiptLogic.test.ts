@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createKeyHolder } from './idempotency'
-import { lineBaseQty, lineTotal, newLine, receiptTotal, toReceiptInput, validateReceipt, type ReceiptLine } from './receiptLogic'
+import { applySuggestion, lineBaseQty, lineTotal, newLine, receiptTotal, toReceiptInput, validateReceipt, type ReceiptLine } from './receiptLogic'
 
 const base = {
   productId: 1,
@@ -49,5 +49,20 @@ describe('Idempotency-Key', () => {
     expect(h.keyFor({ a: 2 })).toBe('k2')
     h.reset()
     expect(h.keyFor({ a: 2 })).toBe('k3')
+  })
+})
+
+describe('applySuggestion', () => {
+  const sl = newLine({ productId: 1, productName: 'Sữa', trackExpiry: true, baseUnitName: 'Lon', units: [{ id: 1, name: 'Lon', factor: 1 }, { id: 2, name: 'Thùng', factor: 6 }] }, 1)
+  it('điền các ô trống từ gợi ý', () => {
+    const l = applySuggestion(sl, { found: true, unit_id: 2, qty: 10, unit_cost: 300000, batch_code: 'L261201', suggested_expiry: '2028-06-01' })
+    expect(l).toMatchObject({ unitId: 2, qty: '10', unitCost: '300000', batchCode: 'L261201', expiry: '2028-06-01' })
+  })
+  it('không đè giá đã gõ và bỏ qua khi chưa từng nhập', () => {
+    expect(applySuggestion({ ...sl, unitCost: '5' }, { found: true, unit_id: 2, unit_cost: 9 }).unitCost).toBe('5')
+    expect(applySuggestion(sl, { found: false })).toBe(sl)
+  })
+  it('đơn vị gợi ý không có trong SP thì giữ đơn vị cũ', () => {
+    expect(applySuggestion(sl, { found: true, unit_id: 99, unit_cost: 7 }).unitId).toBe(1)
   })
 })

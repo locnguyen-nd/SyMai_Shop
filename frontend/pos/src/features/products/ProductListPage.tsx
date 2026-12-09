@@ -109,7 +109,7 @@ export function ProductListPage() {
     <>
       <PageHeader
         title="Sản phẩm"
-        actions={can(user, 'productsEdit') && <Button onClick={() => void navigate('/products/new')}>+ Thêm sản phẩm</Button>}
+        actions={can(user, 'productsEdit') && <><Button variant="secondary" onClick={() => void navigate('/products/groups')}>Nhóm size</Button><Button onClick={() => void navigate('/products/new')}>+ Thêm sản phẩm</Button></>}
       />
       <Card>
         <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-6">

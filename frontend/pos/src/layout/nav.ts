@@ -19,6 +19,7 @@ export const NAV: NavItem[] = [
   { to: '/', label: 'Tổng quan', icon: 'chart', perm: 'dashboard', bottom: true, task: 'F-02' },
   { to: '/pos', label: 'Bán hàng (POS)', short: 'Bán hàng', icon: 'pos', perm: 'pos', bottom: true, task: 'F-03' },
   { to: '/pos/returns', label: 'Đổi trả', icon: 'orders', perm: 'pos', task: 'F-03b' },
+  { to: '/pos/shift', label: 'Ca làm việc', short: 'Ca', icon: 'bank', perm: 'pos', task: 'B-19' },
   { to: '/orders', label: 'Đơn hàng', icon: 'orders', perm: 'orders', bottom: true, task: 'F-05' },
   { to: '/products', label: 'Sản phẩm', icon: 'tag', perm: 'products', bottom: true, task: 'F-02' },
   { to: '/labels', label: 'Nhãn sản phẩm', short: 'Nhãn', icon: 'tag', perm: 'labels', task: 'S-02' },

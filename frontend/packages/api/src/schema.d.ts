@@ -134,7 +134,7 @@ export interface paths {
          * @description OWNER nhập PIN trên máy của nhân viên để duyệt thao tác vượt quyền. Server so PIN với các OWNER đang hoạt động;
          *     sai tính vào bộ đếm của người đang đăng nhập (5 lần → 423 LOCKED 15 phút, BR-20). Trả approval_token dùng 1 lần, TTL 2 phút,
          *     gắn đúng `action` (token DISCOUNT_OVER_LIMIT không dùng được cho BELOW_COST). Ghi audit: người duyệt, người xin, lý do.
-         *     `BELOW_COST` và `RETURN_OVER_WINDOW` bắt buộc `reason`.
+         *     `BELOW_COST` và `RETURN_OVER_WINDOW` bắt buộc `reason`. `GIFT_REMOVE`: bỏ/đổi quà tặng tự chèn ở POS (v0.7.0).
          */
         post: {
             parameters: {
@@ -314,7 +314,41 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** @description OWNER. Cập nhật một phần cờ khuyến mại (v0.7.0). `promo_excluded` bật khi SP đang nằm trong KM quà hoạt động -> 409. */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @description ND100: loại khỏi mọi khuyến mại/quà */
+                        promo_excluded?: boolean;
+                        /** @description Hàng quà: ẩn khỏi POS lookup bán lẻ và storefront */
+                        is_gift_only?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Product"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
         trace?: never;
     };
     "/products/{id}/images/presign": {
@@ -2167,9 +2201,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description OWNER, STAFF. Danh sách nhóm biến thể (mới nhất trước), kèm biến thể. `q` lọc theo tên. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    q?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -2181,12 +2218,19 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            items?: components["schemas"]["ProductGroup"][];
+                        };
+                    };
                 };
             };
         };
         put?: never;
-        /** @description OWNER. Tạo nhóm biến thể (mã cha) và gán/ tạo các biến thể (O-14). */
+        /**
+         * @description OWNER. Tạo nhóm biến thể (mã cha) và gán SP có sẵn làm biến thể (O-14). `attribute_keys` mặc định [size] (1..5 khóa).
+         *     Lỗi 409 `VARIANT_EXISTS` (trùng variant_values trong nhóm), `PRODUCT_IN_OTHER_GROUP`; 422 khi dữ liệu sai.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -2205,8 +2249,12 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["ProductGroup"];
+                    };
                 };
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -2230,6 +2278,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** @description OWNER. Trường vắng = giữ nguyên; `variants` có mặt = thay toàn bộ danh sách biến thể (SP bị bỏ ra khỏi nhóm). */
         patch: {
             parameters: {
                 query?: never;
@@ -2250,8 +2299,13 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["ProductGroup"];
+                    };
                 };
+                404: components["responses"]["Problem"];
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
             };
         };
         trace?: never;
@@ -2263,12 +2317,18 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Gợi ý khi nhập hàng (O-07) từ v_last_receipt_item: đơn vị, giá nhập, lô quy ước, HSD gợi ý = hôm nay + shelf_days, cờ giá lệch > 10%. */
+        /**
+         * @description OWNER, STAFF. Gợi ý khi nhập hàng (O-07) từ v_last_receipt_item: đơn vị, SL, giá nhập, lô quy ước (NOLOT nếu lần trước không theo dõi lô, còn lại `L`+yyMMdd), HSD gợi ý = hôm nay (giờ VN) + shelf_days.
+         *     Ưu tiên lần nhập gần nhất của đúng NCC (`supplier_id`), không có thì lần gần nhất bất kỳ. SP chưa từng nhập → 200 `{found:false}` và mọi trường khác null/false.
+         *     Truyền `unit_cost` (giá đang gõ) để so lệch: `price_variance_pct` = (unit_cost − giá lần trước)/giá lần trước × 100; `price_changed` = |pct| > setting `receipt_price_variance_pct` (mặc định 10).
+         */
         get: {
             parameters: {
                 query: {
                     product_id: number;
                     supplier_id?: number;
+                    /** @description Giá nhập đang nhập (VND/đơn vị gợi ý) để tính lệch */
+                    unit_cost?: number;
                 };
                 header?: never;
                 path?: never;
@@ -2282,18 +2342,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            unit_id?: number;
-                            qty?: number;
-                            unit_cost?: number;
-                            batch_code?: string;
-                            /** Format: date */
-                            suggested_expiry?: string | null;
-                            /** Format: date-time */
-                            last_received_at?: string | null;
-                        };
+                        "application/json": components["schemas"]["ReceiptSuggestion"];
                     };
                 };
+                422: components["responses"]["Problem"];
             };
         };
         put?: never;
@@ -3828,12 +3880,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description OWNER. Giá trị tồn kho = Σ qty_on_hand × unit_cost của lô, nhóm theo category | brand | supplier | expiry_bucket; kèm tổng và top hàng tồn lâu. */
+        /**
+         * @description OWNER. Giá trị tồn kho = Σ qty × unit_cost của lô, nhóm theo category | brand | supplier | expiry_bucket; kèm tổng và top 10 hàng tồn lâu (`slow_items`).
+         *     `as_of` quá khứ: tồn lùi theo stock_movements nhưng giá vốn dùng giá hiện tại của lô (không có lịch sử giá vốn). `as_of` tương lai → 422.
+         *     Khóa expiry_bucket: expired | d0_30 | d31_90 | d91_180 | over_180 | no_expiry.
+         */
         get: {
             parameters: {
                 query?: {
                     group_by?: "category" | "brand" | "supplier" | "expiry_bucket";
-                    /** @description Mặc định hôm nay */
+                    /** @description Mặc định hôm nay (giờ VN) */
                     as_of?: string;
                 };
                 header?: never;
@@ -3848,17 +3904,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            total_value?: number;
-                            rows?: {
-                                key?: string;
-                                label?: string;
-                                qty_base?: number;
-                                value?: number;
-                            }[];
-                        };
+                        "application/json": components["schemas"]["StockValue"];
                     };
                 };
+                422: components["responses"]["Problem"];
             };
         };
         put?: never;
@@ -3878,6 +3927,7 @@ export interface paths {
             };
             cookie?: never;
         };
+        /** @description OWNER. */
         get: {
             parameters: {
                 query?: never;
@@ -3898,8 +3948,10 @@ export interface paths {
                         "application/json": components["schemas"]["Banner"];
                     };
                 };
+                404: components["responses"]["Problem"];
             };
         };
+        /** @description OWNER. Thay toàn bộ nội dung banner (title, image_key, placement bắt buộc; sort_order/is_active vắng = giữ nguyên). */
         put: {
             parameters: {
                 query?: never;
@@ -3911,7 +3963,7 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["Banner"];
+                    "application/json": components["schemas"]["BannerInput"];
                 };
             };
             responses: {
@@ -3920,12 +3972,16 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Banner"];
+                    };
                 };
+                404: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
             };
         };
         post?: never;
-        /** @description Xóa mềm (is_active=false); kích hoạt rebuild storefront. */
+        /** @description OWNER. Xóa mềm (is_active=false). */
         delete: {
             parameters: {
                 query?: never;
@@ -3944,6 +4000,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                404: components["responses"]["Problem"];
             };
         };
         options?: never;
@@ -3960,6 +4017,7 @@ export interface paths {
             };
             cookie?: never;
         };
+        /** @description OWNER. */
         get: {
             parameters: {
                 query?: never;
@@ -3980,9 +4038,14 @@ export interface paths {
                         "application/json": components["schemas"]["Promotion"];
                     };
                 };
+                404: components["responses"]["Problem"];
             };
         };
-        /** @description Sửa CTKM; CTKM đã có đơn không được sửa giá/đơn vị, chỉ gia hạn hoặc kết thúc sớm (409 PROMOTION_IN_USE dùng CONFLICT). */
+        /**
+         * @description OWNER. Sửa CTKM. Chưa có đơn → sửa tự do (thay toàn bộ items). Đã có đơn (`has_orders`) → khóa type, starts_at, danh sách đơn vị, sale_price, quà;
+         *     chỉ đổi được name, mô tả, ảnh, channels, priority, is_active, ends_at, qty_limit/per_order_limit (qty_limit không thấp hơn sold_qty). Vi phạm → 409 `PROMOTION_IN_USE`.
+         *     Khi bật (is_active) mà trùng thời gian + cùng đơn vị + cùng priority với CTKM khác → 409 `PROMOTION_OVERLAP` (meta.unit_ids, meta.promotion_ids).
+         */
         put: {
             parameters: {
                 query?: never;
@@ -3994,22 +4057,34 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["Promotion"];
+                    "application/json": components["schemas"]["PromotionInput"];
                 };
             };
             responses: {
-                /** @description OK */
+                /** @description OK; có `warnings` nếu giá sale thấp hơn giá vốn lô FEFO kế tiếp (không chặn) */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Promotion"];
+                    };
                 };
-                409: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+                /** @description PROMOTION_OVERLAP | PROMOTION_IN_USE */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
             };
         };
         post?: never;
-        /** @description Chưa có đơn → xóa; đã có đơn → chỉ kết thúc (ends_at = now), 409 nếu cố xóa cứng. */
+        /** @description OWNER. Chưa có đơn → xóa cứng; đã có đơn → chỉ kết thúc ngay (ends_at = now), vẫn trả 204. */
         delete: {
             parameters: {
                 query?: never;
@@ -4021,14 +4096,14 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Deleted */
+                /** @description Deleted / ended */
                 204: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                409: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
             };
         };
         options?: never;
@@ -4043,9 +4118,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description OWNER. Cần cờ `feature_flags.flash_sale` (tắt → 404 NOT_FOUND). Lọc `status`; phân trang offset. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    status?: "SCHEDULED" | "ACTIVE" | "ENDED" | "DISABLED";
+                    limit?: number;
+                    offset?: number;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -4057,12 +4137,21 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            items?: components["schemas"]["FlashSale"][];
+                        };
+                    };
                 };
+                404: components["responses"]["Problem"];
             };
         };
         put?: never;
-        /** @description Form đơn giản (H-04): chọn SP/đơn vị, giá sale, số suất, giờ bắt đầu–kết thúc. Lưu thành promotions(type=FLASH_SALE). Cảnh báo (không chặn) nếu giá sale < giá vốn lô; cần flag `flash_sale`. */
+        /**
+         * @description OWNER. Form đơn giản (H-04): chọn SP/đơn vị, giá sale, số suất, giờ bắt đầu–kết thúc. Lưu thành promotions(type=FLASH_SALE, priority=100, kênh WEB+POS).
+         *     Cảnh báo (không chặn) trong `warnings` nếu giá sale < giá vốn lô; cần cờ `flash_sale` (tắt → 404). 409 `PROMOTION_OVERLAP`.
+         *     `per_customer_limit` hiện lưu vào cột promotion_items.per_order_limit (giới hạn mỗi đơn, trả lại ở field `per_order_limit`).
+         */
         post: {
             parameters: {
                 query?: never;
@@ -4081,9 +4170,21 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["FlashSale"];
+                    };
                 };
-                409: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+                /** @description PROMOTION_OVERLAP */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -4102,7 +4203,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Sửa trước giờ bắt đầu; sau khi bắt đầu chỉ được tăng số suất hoặc kết thúc sớm. */
+        /** @description OWNER. Trước giờ bắt đầu sửa tự do; sau khi bắt đầu: không đổi tên/starts_at/đơn vị/giá, ends_at chỉ được rút ngắn, qty_limit chỉ được tăng — vi phạm 409 `PROMOTION_IN_USE`. */
         put: {
             parameters: {
                 query?: never;
@@ -4123,13 +4224,25 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["FlashSale"];
+                    };
                 };
-                409: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+                /** @description PROMOTION_IN_USE | PROMOTION_OVERLAP */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
             };
         };
         post?: never;
-        /** @description Kết thúc sớm (ends_at = now); không xóa cứng nếu đã bán. */
+        /** @description OWNER. Chưa có đơn → xóa; đã có đơn → kết thúc sớm (ends_at = now). Luôn 204. */
         delete: {
             parameters: {
                 query?: never;
@@ -4148,6 +4261,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                404: components["responses"]["Problem"];
             };
         };
         options?: never;
@@ -4164,6 +4278,7 @@ export interface paths {
             };
             cookie?: never;
         };
+        /** @description OWNER. Chi tiết + `redemptions` (tối đa 200 lượt dùng gần nhất, SĐT che chỉ còn 4 số cuối). */
         get: {
             parameters: {
                 query?: never;
@@ -4175,16 +4290,19 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Chi tiết + lịch sử lượt dùng */
+                /** @description OK */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Voucher"];
+                    };
                 };
+                404: components["responses"]["Problem"];
             };
         };
-        /** @description Sửa voucher; không giảm total_limit dưới used_count, không đổi mã/loại sau khi có lượt dùng. */
+        /** @description OWNER. Thay toàn bộ voucher. Đã có lượt dùng (used_count>0) → không đổi code/kind (409 `VOUCHER_IN_USE`); total_limit không thấp hơn used_count (409 `LIMIT_BELOW_USED`); trùng mã → 409 `CODE_EXISTS`. */
         put: {
             parameters: {
                 query?: never;
@@ -4196,7 +4314,7 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["VoucherPublic"];
+                    "application/json": components["schemas"]["VoucherInput"];
                 };
             };
             responses: {
@@ -4205,13 +4323,25 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Voucher"];
+                    };
                 };
-                409: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+                /** @description VOUCHER_IN_USE | LIMIT_BELOW_USED | CODE_EXISTS */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
             };
         };
         post?: never;
-        /** @description Chưa dùng → xóa; đã dùng → vô hiệu (is_active=false). */
+        /** @description OWNER. Chưa từng dùng → xóa; đã dùng (used_count>0 hoặc có redemption/đơn) → vô hiệu (is_active=false). Luôn 204. */
         delete: {
             parameters: {
                 query?: never;
@@ -4230,6 +4360,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                404: components["responses"]["Problem"];
             };
         };
         options?: never;
@@ -4246,6 +4377,7 @@ export interface paths {
             };
             cookie?: never;
         };
+        /** @description OWNER. Chi tiết bài (mọi trạng thái), có `body_md`. */
         get: {
             parameters: {
                 query?: never;
@@ -4266,9 +4398,13 @@ export interface paths {
                         "application/json": components["schemas"]["Post"];
                     };
                 };
+                404: components["responses"]["Problem"];
             };
         };
-        /** @description Sửa bài; đổi trạng thái sang/khỏi PUBLISHED kích hoạt outbox site.rebuild. */
+        /**
+         * @description OWNER. Thay toàn bộ bài. `status` vắng = giữ nguyên (SCHEDULED chỉ đặt qua /publish). `product_ids` vắng = giữ nguyên danh sách SP gắn kèm; có mặt = thay thế.
+         *     published_at giữ nguyên nếu đã có, lần đầu sang PUBLISHED đặt = now.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -4280,7 +4416,7 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["Post"];
+                    "application/json": components["schemas"]["PostInput"];
                 };
             };
             responses: {
@@ -4289,12 +4425,25 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Post"];
+                    };
                 };
+                404: components["responses"]["Problem"];
+                /** @description SLUG_EXISTS */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
             };
         };
         post?: never;
-        /** @description Chuyển ARCHIVED (không xóa cứng, giữ URL cũ trả 410 trên storefront). */
+        /** @description OWNER. Chuyển ARCHIVED (không xóa cứng; storefront không còn trả bài). */
         delete: {
             parameters: {
                 query?: never;
@@ -4313,6 +4462,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                404: components["responses"]["Problem"];
             };
         };
         options?: never;
@@ -4331,7 +4481,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Đăng ngay hoặc lên lịch (`publish_at`). */
+        /** @description OWNER. Không `publish_at` (hoặc ≤ hiện tại) → PUBLISHED ngay; tương lai → SCHEDULED, job mỗi phút chuyển sang PUBLISHED. Body có thể bỏ trống. */
         post: {
             parameters: {
                 query?: never;
@@ -4355,8 +4505,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Post"];
+                    };
                 };
+                404: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -4372,6 +4525,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description OWNER. Danh sách trang tĩnh (sắp theo slug). */
         get: {
             parameters: {
                 query?: never;
@@ -4381,12 +4535,16 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Danh sách trang tĩnh */
+                /** @description OK */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            items?: components["schemas"]["Page"][];
+                        };
+                    };
                 };
             };
         };
@@ -4752,7 +4910,8 @@ export interface paths {
          *     Giảm giá cấp đơn được phân bổ theo tỉ lệ giá trị dòng (BR-26), tổng hoàn không vượt số khách đã trả.
          *     Lỗi: 409 RETURN_QTY_EXCEEDED (vượt SL còn trả được), 409 ORDER_NOT_RETURNABLE (đơn chưa hoàn tất/đã hủy/đã trả hết),
          *     409 NO_OPEN_SHIFT (hoàn tiền mặt khi chưa mở ca), 422 VALIDATION_ERROR (DEBT mà đơn không có khách),
-         *     403 APPROVAL_REQUIRED (quá hạn đổi trả, thiếu approval_token RETURN_OVER_WINDOW).
+         *     403 APPROVAL_REQUIRED (quá hạn đổi trả, thiếu approval_token RETURN_OVER_WINDOW),
+         *     409 GIFT_RETURN_REQUIRED (trả hàng làm đơn mất điều kiện KM tặng quà: meta.gifts[] liệt kê quà phải trả; trả thêm quà hoặc gửi gift_not_returned).
          */
         post: {
             parameters: {
@@ -4777,6 +4936,8 @@ export interface paths {
                         reason?: string;
                         /** @description Action RETURN_OVER_WINDOW khi quá return_window_days */
                         approval_token?: string;
+                        /** @description v0.7.0: order_item_id dòng quà khách không trả; giá bán lẻ quà bị trừ vào tiền hoàn */
+                        gift_not_returned?: number[];
                     };
                 };
             };
@@ -5175,6 +5336,1106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/store/campaigns/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Chương trình đang chạy (ACTIVE trong khung thời gian) cộng chương trình NUMBER đã công bố trong 30 ngày (để trang kết quả tìm id).
+         *     Không lộ weight/stock/ngân sách. Cache s-maxage=30.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items?: {
+                                id?: number;
+                                /** @enum {string} */
+                                kind?: "WHEEL" | "NUMBER";
+                                slug?: string;
+                                name?: string;
+                                intro?: string | null;
+                                banner_url?: string | null;
+                                rules_text?: string;
+                                legal_ref?: string | null;
+                                /** Format: date-time */
+                                starts_at?: string;
+                                /** Format: date-time */
+                                ends_at?: string;
+                                /** Format: date-time */
+                                announce_at?: string | null;
+                                /** Format: date-time */
+                                announced_at?: string | null;
+                                number_min?: number | null;
+                                number_max?: number | null;
+                                prizes?: {
+                                    id?: number;
+                                    /** @enum {string} */
+                                    kind?: "VOUCHER" | "POINTS" | "PHYSICAL";
+                                    name?: string;
+                                    image_url?: string | null;
+                                    rank?: number | null;
+                                    winners?: number;
+                                }[];
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/store/campaigns/{id}/take-number": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Lấy số (NUMBER). Số cấp bằng crypto/rand trong [number_min, number_max], trùng UNIQUE thì thử lại; mỗi SĐT (chuẩn hóa 84…) đúng 1 số/chương trình, gọi lại trả số cũ `already=true`
+         *     (kể cả khi chương trình đã tạm dừng). Turnstile (`turnstile_token`) như `/store/orders`; rate limit 5 lần/IP/10 phút và 10 lần/SĐT/ngày (429 RATE_LIMITED).
+         *     Lỗi: 422 (thiếu consent, SĐT/tên sai), 409 CAMPAIGN_NOT_ACTIVE, 409 NUMBERS_EXHAUSTED.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        full_name: string;
+                        /** @example 0901234567 */
+                        phone: string;
+                        /** @description Phải true: đồng ý thể lệ và xử lý dữ liệu cá nhân */
+                        consent: boolean;
+                        turnstile_token?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example 237 */
+                            number?: number;
+                            /**
+                             * @description Đệm 0 theo số chữ số của number_max
+                             * @example 0237
+                             */
+                            number_text?: string;
+                            /** Format: date-time */
+                            announce_at?: string | null;
+                            already?: boolean;
+                            message?: string;
+                        };
+                    };
+                };
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+                429: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/store/campaigns/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description WHEEL. Tìm đơn đủ điều kiện của SĐT (kênh trong `channels`, đã thanh toán: POS payment_status=PAID, web status=COMPLETED; trong `order_window_hours`
+         *     kể từ completed_at; tổng đơn trừ tiền SP promo_excluded ≥ bậc `earn_tiers`; chưa dùng hết lượt; không phải SĐT chủ shop/nhân viên; trong trần
+         *     max_spins_per_phone và max_spins_per_phone_day). Phản hồi chung, không nêu lý do hay nội dung đơn. Turnstile + rate limit 5 lần/IP/10 phút, 10 lần/SĐT/ngày (429).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @example 0901234567 */
+                        phone: string;
+                        turnstile_token?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            spins_available?: number;
+                            /**
+                             * Format: date-time
+                             * @description Hạn sớm nhất trong các đơn còn lượt
+                             */
+                            window_ends_at?: string | null;
+                            message?: string;
+                        };
+                    };
+                };
+                404: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+                429: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/store/campaigns/{id}/spin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description WHEEL. Trong 1 transaction: advisory lock (chương trình, SĐT) → chọn đơn đủ điều kiện cũ nhất → chọn giải bằng crypto/rand theo `weight` trên toàn bộ giải
+         *     (giải đã hết tồn hoặc vượt ngân sách tổng/ngày thì rơi về giải NONE) → trừ tồn, cộng spent_budget → ghi campaign_spins. VOUCHER: tạo voucher 1 lần gắn SĐT (`vouchers.allowed_phone`);
+         *     POINTS: cộng loyalty_ledger (ADJUST) + customers.points_balance; PHYSICAL: `pickup_code` 8 ký tự + `pickup_expires_at` (pickup_days).
+         *     Bắt buộc Idempotency-Key (UUID); cùng key trả lại kết quả cũ (header Idempotent-Replayed). Hết lượt: 409 NO_SPIN_AVAILABLE (chung, không nêu lý do); chương trình chưa mở: 409 CAMPAIGN_NOT_ACTIVE.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        phone: string;
+                        turnstile_token?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            result?: "WIN" | "LOSE";
+                            prize?: {
+                                id?: number;
+                                /** @enum {string} */
+                                kind?: "NONE" | "VOUCHER" | "POINTS" | "PHYSICAL";
+                                name?: string;
+                                image_url?: string | null;
+                            };
+                            voucher_code?: string;
+                            /** Format: date-time */
+                            voucher_valid_until?: string;
+                            points?: number;
+                            /** @example K7M2QX9A */
+                            pickup_code?: string;
+                            /** Format: date-time */
+                            pickup_expires_at?: string;
+                            /** @description Vị trí ô trong danh sách `prizes` của GET /store/campaigns/active (sort_order, id; gồm cả ô NONE) để hoạt ảnh dừng đúng */
+                            wheel_index?: number;
+                            message?: string;
+                        };
+                    };
+                };
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+                429: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/campaigns/{id}/spins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description OWNER, STAFF. Lượt quay của chương trình WHEEL, mới nhất trước. `cursor` = `next_cursor` của trang trước. */
+        get: {
+            parameters: {
+                query?: {
+                    phone?: string;
+                    state?: "WON" | "PENDING_PICKUP" | "FULFILLED" | "EXPIRED" | "VOID";
+                    limit?: number;
+                    cursor?: number;
+                };
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items?: {
+                                id?: number;
+                                phone?: string;
+                                order_id?: number;
+                                order_code?: string;
+                                spin_no?: number;
+                                prize_id?: number;
+                                prize_kind?: string;
+                                prize_name?: string;
+                                value_vnd?: number;
+                                state?: string;
+                                voucher_code?: string | null;
+                                points_granted?: number | null;
+                                pickup_code?: string | null;
+                                /** Format: date-time */
+                                pickup_expires_at?: string | null;
+                                /** Format: date-time */
+                                fulfilled_at?: string | null;
+                                /** Format: date-time */
+                                created_at?: string;
+                            }[];
+                            next_cursor?: number | null;
+                        };
+                    };
+                };
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/store/campaigns/{id}/my-prize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Tra số/giải theo SĐT. WHEEL trả `kind=WHEEL` và `spins[]` (id, result, prize, state, voucher_code, voucher_valid_until, points, pickup_code, pickup_expires_at, created_at; mới nhất trước).
+         *     NUMBER (rate limit như take-number; SĐT không có số trả number=null, không phân biệt lý do). `prize` và `state` chỉ có khi đã được công bố trúng và chưa VOID.
+         */
+        get: {
+            parameters: {
+                query: {
+                    phone: string;
+                };
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            number?: number | null;
+                            number_text?: string | null;
+                            prize?: {
+                                id?: number;
+                                kind?: string;
+                                name?: string;
+                                rank?: number | null;
+                                image_url?: string | null;
+                            } | null;
+                            /** @enum {string|null} */
+                            state?: "WON" | "PENDING_PICKUP" | "FULFILLED" | "EXPIRED" | null;
+                            announced?: boolean;
+                            /** Format: date-time */
+                            announce_at?: string | null;
+                        };
+                    };
+                };
+                422: components["responses"]["Problem"];
+                429: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/store/campaigns/{id}/winners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Người trúng đã được công bố (không gồm VOID), SĐT và tên đã che. `announced` = mọi giải đã công bố. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            announced?: boolean;
+                            winners?: {
+                                rank?: number | null;
+                                prize_name?: string;
+                                number_text?: string;
+                                /** @example 09****123 */
+                                phone_masked?: string;
+                                /** @example N*** V** A* */
+                                full_name_masked?: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description OWNER, STAFF. Danh sách chương trình (tối đa 200, mới nhất trước). */
+        get: {
+            parameters: {
+                query?: {
+                    kind?: "WHEEL" | "NUMBER";
+                    status?: "DRAFT" | "ACTIVE" | "PAUSED" | "ENDED";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items?: components["schemas"]["Campaign"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** @description OWNER. Tạo chương trình ở trạng thái DRAFT (slug tự sinh từ tên nếu bỏ trống). 409 nếu slug trùng. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CampaignInput"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Campaign"];
+                    };
+                };
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/campaigns/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** @description OWNER, STAFF. Chi tiết kèm `prizes`. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Campaign"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * @description OWNER. Trường vắng = giữ nguyên; chuỗi rỗng ở trường text tùy chọn = xóa. DRAFT/PAUSED sửa mọi trường;
+         *     ACTIVE chỉ sửa name, intro, banner_key, legal_ref, win_message, lose_message, announce_at; ENDED không sửa (409).
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CampaignInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Campaign"];
+                    };
+                };
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        trace?: never;
+    };
+    "/admin/campaigns/{id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description OWNER. DRAFT/PAUSED → ACTIVE. Body tùy chọn `{expected_spins:N}`: WHEEL trả `warnings[]` (không chặn) khi chi phí kỳ vọng × N vượt total_budget. 422 CAMPAIGN_INVALID kèm `errors[]` khi thiếu điều kiện:
+         *     NUMBER cần number_min < number_max, ≥1 giải (tổng số người trúng ≤ dải số), thể lệ không rỗng, ends_at ở tương lai;
+         *     WHEEL cần tổng tỉ lệ = 100, có giải NONE, ngân sách > 0, thể lệ không rỗng. Sai trạng thái: 409.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Campaign"];
+                    };
+                };
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/campaigns/{id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description OWNER. ACTIVE → PAUSED (409 nếu trạng thái khác). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Campaign"];
+                    };
+                };
+                409: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/campaigns/{id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description OWNER. ACTIVE/PAUSED → ENDED (409 nếu trạng thái khác). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Campaign"];
+                    };
+                };
+                409: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/campaigns/{id}/prizes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description OWNER, chỉ DRAFT/PAUSED (409). Thay toàn bộ giải: phần tử có `id` = cập nhật (giữ `used`), không `id` = thêm, giải cũ vắng mặt = xóa
+         *     (409 PRIZE_IN_USE nếu đã có người trúng). NUMBER: mỗi giải cần rank duy nhất và winners ≥ 1.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        prizes: components["schemas"]["PrizeInput"][];
+                    };
+                };
+            };
+            responses: {
+                /** @description Campaign kèm prizes */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Campaign"];
+                    };
+                };
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/campaigns/{id}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description OWNER, STAFF. NUMBER: numbers_issued/numbers_total/numbers_remaining, winners_announced, pending_pickup, fulfilled, expired, voided,
+         *     suspicious_ips (số IP đã lấy ≥ 3 số). WHEEL: spins, wins, win_rate, distinct_phones, spent_budget, total_budget, remaining_budget, expected_cost_per_spin (Σ weight×value_vnd/100). Kèm `prizes`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/campaigns/{id}/numbers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description OWNER, STAFF. Số đã cấp (id tăng dần). `search`: SĐT (chuẩn hóa, khớp đúng), số thuần (khớp số hoặc đuôi SĐT) hoặc một phần tên. Cursor = id dòng cuối. */
+        get: {
+            parameters: {
+                query?: {
+                    search?: string;
+                    cursor?: components["parameters"]["Cursor"];
+                    limit?: components["parameters"]["Limit"];
+                };
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items?: components["schemas"]["NumberRow"][];
+                            next_cursor?: string | null;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/campaigns/{id}/numbers.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description OWNER (có SĐT thật). CSV UTF-8 có BOM: number, full_name, phone, created_at (giờ VN), prize, state; ô bắt đầu bằng = + - @ được thêm dấu nháy đơn. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description CSV */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/csv": string;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/campaigns/{id}/announce": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description OWNER. Công bố người trúng một giải: `numbers[]` (chọn tay, số lượng = winners của giải) hoặc `random:n` (CSPRNG trong số đã cấp, chưa trúng, n = winners).
+         *     Chạy trong 1 transaction, ghi audit. 409 ALREADY_ANNOUNCED (giải đã công bố hoặc số đã trúng giải khác), 422 NUMBER_NOT_ISSUED,
+         *     409 NUMBERS_EXHAUSTED (không đủ số để quay). Đặt `announced_at` của chương trình khi mọi giải đã công bố.
+         *     Phản hồi chỉ có tên và SĐT đã che.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        prize_id: number;
+                        numbers?: number[];
+                        random?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            prize_id?: number;
+                            prize_name?: string;
+                            rank?: number | null;
+                            campaign_announced?: boolean;
+                            winners?: {
+                                id?: number;
+                                number?: number;
+                                number_text?: string;
+                                phone_masked?: string;
+                                full_name_masked?: string;
+                            }[];
+                        };
+                    };
+                };
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/prizes/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description OWNER, STAFF. Tra giải ở quầy: `{number, phone}` (số B), `{code}` (mã nhận hiện vật của vòng quay A) hoặc `{phone}` (mọi giải của SĐT).
+         *     `campaign_id` tùy chọn để thu hẹp. 404 khi không có; trạng thái PENDING_PICKUP quá hạn nhận hiển thị EXPIRED.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        number?: number;
+                        phone?: string;
+                        code?: string;
+                        campaign_id?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items?: components["schemas"]["PrizeLookupItem"][];
+                        };
+                    };
+                };
+                404: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/prizes/{kind}/{id}/fulfill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description OWNER, STAFF. Trao giải (kind = number | spin): PENDING_PICKUP/WON → FULFILLED, ghi fulfilled_by/at + audit. 409 nếu đã trao, 409 PRIZE_EXPIRED nếu quá hạn nhận. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    kind: "number" | "spin";
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            kind?: string;
+                            id?: number;
+                            state?: string;
+                        };
+                    };
+                };
+                404: components["responses"]["Problem"];
+                409: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/prizes/{kind}/{id}/void": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description OWNER, STAFF. Hủy giải (PENDING_PICKUP/WON/EXPIRED → VOID); body tùy chọn `{reason}` ghi vào audit. 409 nếu đã trao. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    kind: "number" | "spin";
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        reason?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            kind?: string;
+                            id?: number;
+                            state?: string;
+                        };
+                    };
+                };
+                404: components["responses"]["Problem"];
+                409: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reports/store-funnel": {
         parameters: {
             query?: never;
@@ -5241,6 +6502,423 @@ export interface paths {
                     };
                 };
                 404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/store/cart/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Báo giá giỏ + quà tặng tự tính (kênh WEB). Không đăng nhập, Cache-Control no-store, rate limit 60 yêu cầu/phút/IP.
+         *     409 GIFT_OUT_OF_STOCK khi KM `on_gift_out=BLOCK` mà hết quà; KM SKIP hết quà -> warnings[GIFT_OUT].
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CartQuoteInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartQuote"];
+                    };
+                };
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+                429: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pos/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Như /store/cart/quote nhưng kênh POS, giá bán tại quầy, không trừ hàng giữ chỗ khi kiểm tồn quà. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CartQuoteInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartQuote"];
+                    };
+                };
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/gift-promotions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description OWNER. KM tặng quà (promotions.type=GIFT). Lọc `status` ACTIVE|PAUSED|SCHEDULED|ENDED, `q` theo tên/slug. */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "ACTIVE" | "PAUSED" | "SCHEDULED" | "ENDED";
+                    q?: string;
+                    cursor?: components["parameters"]["Cursor"];
+                    limit?: components["parameters"]["Limit"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items?: components["schemas"]["GiftPromotion"][];
+                            next_cursor?: string | null;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * @description OWNER. Tạo KM quà. 422: không có quà, không có điều kiện (buy_conditions rỗng và min_order_amount=0), đơn vị không tồn tại;
+         *     422 PROMO_EXCLUDED_PRODUCT nếu SP điều kiện hoặc quà có promo_excluded.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GiftPromotionInput"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GiftPromotion"];
+                    };
+                };
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/gift-promotions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GiftPromotion"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+            };
+        };
+        /** @description Thay toàn bộ cấu hình (kèm điều kiện, quà). Giữ nguyên gift_given. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GiftPromotionInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GiftPromotion"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        post?: never;
+        /** @description Xóa; 409 PROMOTION_IN_USE nếu đã có dòng quà trên đơn (chỉ được pause). */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                409: components["responses"]["Problem"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/gift-promotions/{id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GiftPromotion"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/gift-promotions/{id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GiftPromotion"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/gift-promotions/{id}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** @description gift_given = số bộ quà đã tặng; cost_vnd = giá vốn FEFO quà đã xuất (trừ phần trả về kho); orders_count = số đơn (không tính đơn hủy). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            gift_given?: number;
+                            cost_vnd?: number;
+                            orders_count?: number;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/gift-cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description OWNER. Chi phí quà theo chương trình trong khoảng ngày (đơn COMPLETED, giá vốn FEFO quà trừ phần đã trả). */
+        get: {
+            parameters: {
+                query: {
+                    from: string;
+                    to: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            rows?: {
+                                promotion_id?: number;
+                                promotion_name?: string;
+                                orders?: number;
+                                cost_vnd?: number;
+                            }[];
+                        };
+                    };
+                };
             };
         };
         put?: never;
@@ -5685,25 +7363,33 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description OWNER. Mọi banner (kể cả đã tắt), sắp theo placement, sort_order. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    placement?: "HOME_HERO" | "HOME_STRIP" | "PROMO_PAGE" | "CATEGORY";
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description Danh sách banner */
+                /** @description OK */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            items?: components["schemas"]["Banner"][];
+                        };
+                    };
                 };
             };
         };
         put?: never;
+        /** @description OWNER. `image_key` là khóa R2 sau khi upload; `link_url` là đường dẫn nội bộ (/...) hoặc https://. Mặc định is_active=true, sort_order=0. */
         post: {
             parameters: {
                 query?: never;
@@ -5713,7 +7399,7 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["Banner"];
+                    "application/json": components["schemas"]["BannerInput"];
                 };
             };
             responses: {
@@ -5722,8 +7408,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Banner"];
+                    };
                 };
+                422: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -5739,26 +7428,40 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description OWNER. Danh sách CTKM (mới bắt đầu trước) kèm items. Lọc `type`, `status` (tính theo giờ hiện tại). */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    type?: "ITEM_PRICE" | "FLASH_SALE" | "GIFT" | "BUNDLE";
+                    status?: "SCHEDULED" | "ACTIVE" | "ENDED" | "DISABLED";
+                    limit?: number;
+                    offset?: number;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description Danh sách */
+                /** @description OK */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            items?: components["schemas"]["Promotion"][];
+                        };
+                    };
                 };
             };
         };
         put?: never;
-        /** @description Role OWNER. Tạo chương trình + danh sách promotion_items. */
+        /**
+         * @description OWNER. Tạo chương trình + promotion_items (1..100 dòng, unit_id duy nhất). ITEM_PRICE/FLASH_SALE/BUNDLE cần sale_price (FLASH_SALE cần thêm qty_limit); GIFT cũ cần gift_unit_id + gift_qty
+         *     (deprecated, quà tặng mới dùng /admin/gift-promotions). `channels` mặc định [WEB, POS]; `slug` tự sinh nếu vắng (409 `SLUG_EXISTS` nếu tự đặt và trùng).
+         *     Trùng thời gian + cùng đơn vị + cùng priority với CTKM đang bật khác → 409 `PROMOTION_OVERLAP`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -5768,24 +7471,29 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["Promotion"];
+                    "application/json": components["schemas"]["PromotionInput"];
                 };
             };
             responses: {
-                /** @description Created */
+                /** @description Created; có `warnings` nếu giá sale thấp hơn giá vốn */
                 201: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Promotion"];
+                    };
                 };
-                /** @description Trùng thời gian với KM cùng unit cùng priority */
+                /** @description PROMOTION_OVERLAP | SLUG_EXISTS */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
                 };
+                422: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -5801,25 +7509,34 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description OWNER. Danh sách voucher (id giảm dần) kèm used_count, remaining; không kèm redemptions. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    limit?: number;
+                    offset?: number;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description Danh sách + số lượt đã dùng */
+                /** @description OK */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            items?: components["schemas"]["Voucher"][];
+                        };
+                    };
                 };
             };
         };
         put?: never;
+        /** @description OWNER. Chỉ PERCENT/AMOUNT (FREESHIP bị từ chối, BR-25). `code` được chuẩn hóa chữ hoa. `total_limit` lưu ở cột vouchers.usage_limit. */
         post: {
             parameters: {
                 query?: never;
@@ -5829,7 +7546,7 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["VoucherPublic"];
+                    "application/json": components["schemas"]["VoucherInput"];
                 };
             };
             responses: {
@@ -5838,15 +7555,20 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Voucher"];
+                    };
                 };
                 /** @description CODE_EXISTS */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
                 };
+                422: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -5862,26 +7584,37 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description OWNER. Danh sách bài mọi trạng thái (mới sửa trước); `body_md` trong danh sách luôn rỗng. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    status?: "DRAFT" | "SCHEDULED" | "PUBLISHED" | "ARCHIVED";
+                    /** @description Tìm theo tiêu đề */
+                    q?: string;
+                    limit?: number;
+                    offset?: number;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description Danh sách bài (mọi trạng thái) */
+                /** @description OK */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            items?: components["schemas"]["Post"][];
+                        };
+                    };
                 };
             };
         };
         put?: never;
-        /** @description Tạo/sửa bài Markdown. Khi PUBLISHED → outbox `site.rebuild` gọi Cloudflare Pages deploy hook (debounce 2 phút). */
+        /** @description OWNER. Tạo bài Markdown (mặc định DRAFT; status chỉ DRAFT|PUBLISHED|ARCHIVED, lên lịch qua /publish). `slug` tự sinh từ tiêu đề nếu vắng. Outbox `site.rebuild` SẮP CÓ (chưa có notifier deploy hook). */
         post: {
             parameters: {
                 query?: never;
@@ -5891,7 +7624,7 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["Post"];
+                    "application/json": components["schemas"]["PostInput"];
                 };
             };
             responses: {
@@ -5900,8 +7633,20 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Post"];
+                    };
                 };
+                /** @description SLUG_EXISTS */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -5918,6 +7663,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        /** @description OWNER. Upsert trang tĩnh theo slug (`^[a-z0-9][a-z0-9-]{1,59}$`, sai → 404). */
         put: {
             parameters: {
                 query?: never;
@@ -5929,10 +7675,7 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": {
-                        title?: string;
-                        body_md?: string;
-                    };
+                    "application/json": components["schemas"]["PageInput"];
                 };
             };
             responses: {
@@ -5941,8 +7684,12 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Page"];
+                    };
                 };
+                404: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
             };
         };
         post?: never;
@@ -5961,6 +7708,7 @@ export interface paths {
             };
             cookie?: never;
         };
+        /** @description OWNER, STAFF. Điểm, hạng (theo chi tiêu 12 tháng), 10 dòng sổ cái gần nhất. */
         get: {
             parameters: {
                 query?: never;
@@ -5981,6 +7729,7 @@ export interface paths {
                         "application/json": components["schemas"]["LoyaltyAccount"];
                     };
                 };
+                404: components["responses"]["Problem"];
             };
         };
         put?: never;
@@ -6002,7 +7751,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description OWNER điều chỉnh tay, bắt buộc lý do, ghi audit. */
+        /** @description OWNER điều chỉnh tay (points khác 0, |points| ≤ 1.000.000; note 3..500 ký tự), ghi sổ cái ADJUST + audit. Trả LoyaltyAccount sau điều chỉnh. */
         post: {
             parameters: {
                 query?: never;
@@ -6015,6 +7764,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        /** @description Dương = cộng, âm = trừ */
                         points: number;
                         note: string;
                     };
@@ -6026,8 +7776,12 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["LoyaltyAccount"];
+                    };
                 };
+                404: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -6045,7 +7799,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Tra điểm không cần tài khoản (A11). Rate limit 5 lần/giờ/IP. Trả `redeem_token` (15 phút) dùng khi đặt đơn web có đổi điểm. */
+        /**
+         * @description Tra điểm không cần tài khoản (A11) bằng SĐT + mã một đơn (không hủy) của chính SĐT đó. Rate limit 5 lần/giờ/IP (tính cả lượt thành công). Verify Turnstile.
+         *     Sai cặp SĐT/mã → 404 chung (không lộ SĐT có tồn tại). Trả `redeem_token` (HMAC, 15 phút, khóa STORE_REDEEM_SECRET); header `Cache-Control: no-store`.
+         *     Dùng token này khi đặt đơn web có đổi điểm — SẮP CÓ (hiện /store/orders từ chối points_redeem/redeem_token).
+         */
         post: {
             parameters: {
                 query?: never;
@@ -6075,6 +7833,7 @@ export interface paths {
                     };
                 };
                 404: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
                 429: components["responses"]["Problem"];
             };
         };
@@ -6091,6 +7850,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description OWNER, STAFF. Tối đa 200 phiên, mới nhất trước. */
         get: {
             parameters: {
                 query?: {
@@ -6113,10 +7873,14 @@ export interface paths {
                         };
                     };
                 };
+                422: components["responses"]["Problem"];
             };
         };
         put?: never;
-        /** @description Tạo phiên + chụp snapshot tồn theo lô trong phạm vi (1 TX). 409 nếu SP trong phạm vi đang thuộc phiên COUNTING khác (BR-16). */
+        /**
+         * @description OWNER, STAFF. Tạo phiên + chụp snapshot tồn theo lô (qty_on_hand>0) trong phạm vi (1 TX). Phạm vi: `all=true` hoặc ít nhất 1 category_ids (gồm danh mục con) / brand_ids (tối đa 200 mỗi loại).
+         *     409 `STOCKTAKE_SCOPE_BUSY` nếu SP trong phạm vi đang thuộc phiên COUNTING khác (BR-16); 422 nếu phạm vi không có SP nào.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -6146,7 +7910,16 @@ export interface paths {
                         "application/json": components["schemas"]["Stocktake"];
                     };
                 };
-                409: components["responses"]["Problem"];
+                /** @description STOCKTAKE_SCOPE_BUSY */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -6164,6 +7937,7 @@ export interface paths {
             };
             cookie?: never;
         };
+        /** @description OWNER, STAFF. */
         get: {
             parameters: {
                 query?: never;
@@ -6184,10 +7958,56 @@ export interface paths {
                         "application/json": components["schemas"]["Stocktake"];
                     };
                 };
+                404: components["responses"]["Problem"];
             };
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inventory/stocktakes/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description SẮP CÓ (chưa hiện thực trong backend lô 6). OWNER. Hủy phiên COUNTING hoặc REVIEW → CANCELLED, không sinh điều chỉnh tồn, giải phóng phạm vi cho phiên khác.
+         *     Phiên APPLIED/CANCELLED → 409 `STOCKTAKE_NOT_CANCELLABLE` (mã dự kiến, chưa có trong enum Problem.code).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Stocktake"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                409: components["responses"]["Problem"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -6206,8 +8026,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * @description Ghi 1 lần quét/đếm từ điện thoại. Idempotent theo client_scan_id (gửi lại khi mạng chập chờn).
-         *     Cộng dồn vào stocktake_counts theo (SP, lô, HSD). qty âm = hoàn tác.
+         * @description OWNER, STAFF. Ghi 1 lần quét/đếm từ điện thoại. Idempotent theo client_scan_id (gửi lại → 200 với kết quả cũ; client_scan_id của phiên khác → 409 IDEMPOTENCY_CONFLICT).
+         *     Cộng dồn vào stocktake_counts theo (SP, lô, HSD), `qty` theo đơn vị của unit_id (quy đổi ra đơn vị gốc ở server). qty âm = hoàn tác (không vượt số đã đếm).
+         *     `barcode` chỉ để truy vết, server bỏ qua (đơn vị xác định bởi `unit_id`). Lô mới (không có batch_id): cần `batch_code` nếu SP theo dõi HSD; HSD quá khứ được phép.
          */
         post: {
             parameters: {
@@ -6223,13 +8044,15 @@ export interface paths {
                     "application/json": {
                         /** Format: uuid */
                         client_scan_id: string;
+                        /** @description Chỉ truy vết, server bỏ qua */
                         barcode?: string;
                         unit_id: number;
-                        /** @description NULL = lô mới, khi đó cần batch_code + expiry_date */
+                        /** @description NULL = xác định theo batch_code + expiry_date (lô mới nếu chưa có) */
                         batch_id?: number | null;
                         batch_code?: string;
                         /** Format: date */
-                        expiry_date?: string;
+                        expiry_date?: string | null;
+                        /** @description Khác 0; âm = hoàn tác */
                         qty: number;
                         device_id?: string;
                     };
@@ -6242,20 +8065,20 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            count_id?: number;
-                            counted_qty?: number;
-                            expected_qty?: number;
-                        };
+                        "application/json": components["schemas"]["StocktakeScanResult"];
                     };
                 };
-                /** @description STOCKTAKE_NOT_COUNTING | PRODUCT_OUT_OF_SCOPE */
+                404: components["responses"]["Problem"];
+                /** @description STOCKTAKE_NOT_COUNTING | PRODUCT_OUT_OF_SCOPE | IDEMPOTENCY_CONFLICT */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
                 };
+                422: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -6273,6 +8096,10 @@ export interface paths {
             };
             cookie?: never;
         };
+        /**
+         * @description OWNER, STAFF. Bảng lệch theo lô (BR-16): expected = snapshot + biến động sau snapshot; lô mới phát hiện có expected 0. `variance` = counted − expected (null nếu chưa đếm).
+         *     STAFF không thấy tiền: `variance_value` null và `summary.over_value/short_value` = 0. `summary` tính trên toàn phiên, không phụ thuộc `filter`.
+         */
         get: {
             parameters: {
                 query?: {
@@ -6303,6 +8130,8 @@ export interface paths {
                         };
                     };
                 };
+                404: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
             };
         };
         put?: never;
@@ -6324,7 +8153,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description COUNTING → REVIEW (khóa đếm) */
+        /** @description OWNER, STAFF. COUNTING → REVIEW (khóa đếm). Gọi lại khi đã REVIEW → 200 như cũ; trạng thái khác (APPLIED/CANCELLED) → 409 `STOCKTAKE_NOT_COUNTING`. */
         post: {
             parameters: {
                 query?: never;
@@ -6341,7 +8170,19 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Stocktake"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                /** @description STOCKTAKE_NOT_COUNTING */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
                 };
             };
         };
@@ -6364,7 +8205,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description OWNER. REVIEW → APPLIED. Sinh stock_adjustments(kind=STOCKTAKE) theo từng lô lệch, ghi sổ cái, cập nhật product_stock (1 TX). */
+        /**
+         * @description OWNER. REVIEW → APPLIED. Sinh stock_adjustments(kind=STOCKTAKE, COMPLETED) đưa từng lô về số đếm (lô mới tạo với giá vốn tạm = giá vốn lô gần nhất của SP), ghi stock_movements ADJUST,
+         *     cập nhật product_stock (1 TX). Lô chưa đếm: KEEP giữ nguyên, ZERO về 0; vắng body = dùng uncounted_rule đã lưu của phiên. Gọi lại khi đã APPLIED → 200 như cũ (không tác động lần 2).
+         *     Phiên chưa REVIEW → 409 `STOCKTAKE_NOT_REVIEW`. Cần header Idempotency-Key.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -6390,9 +8235,21 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Stocktake"];
+                    };
                 };
-                409: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+                /** @description STOCKTAKE_NOT_REVIEW | IDEMPOTENCY_CONFLICT */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -6471,9 +8328,16 @@ export interface paths {
             };
             cookie?: never;
         };
+        /**
+         * @description Chỉ OWNER (STAFF → 403). Số dư + tuổi nợ + sổ cái, mới nhất trước, phân trang `before_id` (dùng `next_before_id` của trang trước).
+         *     Tuổi nợ tính FIFO: tiền trả/giảm trừ vào khoản nợ cũ nhất trước; mốc ngày theo giờ VN. Số âm trong sổ cái = đã trả/giảm.
+         */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    limit?: number;
+                    before_id?: number;
+                };
                 header?: never;
                 path: {
                     id: components["parameters"]["Id"];
@@ -6488,24 +8352,11 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            balance?: number;
-                            aging?: {
-                                d0_30?: number;
-                                d31_60?: number;
-                                over_60?: number;
-                            };
-                            entries?: {
-                                /** @enum {string} */
-                                type?: "OPENING" | "RECEIPT" | "PAYMENT" | "RETURN" | "ADJUST";
-                                amount?: number;
-                                ref_code?: string | null;
-                                /** Format: date-time */
-                                created_at?: string;
-                            }[];
-                        };
+                        "application/json": components["schemas"]["SupplierDebt"];
                     };
                 };
+                404: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
             };
         };
         put?: never;
@@ -6529,6 +8380,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * @description Chỉ OWNER. Chi trả NCC: khóa dòng NCC, ghi supplier_payments (mã PC<yyMMdd><NNNN>) + sổ cái PAYMENT (âm) trong 1 TX; số tiền không vượt công nợ hiện tại.
+         *     Sổ quỹ đọc trực tiếp supplier_payments (v_cashbook). Trả CASH NCC KHÔNG trừ expected_cash của ca bán hàng. `receipt_ids` (nếu có) phải là phiếu nhập của NCC này.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -6542,13 +8397,7 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": {
-                        /** @enum {string} */
-                        method: "CASH" | "BANK_TRANSFER";
-                        amount: number;
-                        receipt_ids?: number[];
-                        note?: string;
-                    };
+                    "application/json": components["schemas"]["SupplierPaymentInput"];
                 };
             };
             responses: {
@@ -6557,14 +8406,19 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["SupplierPayment"];
+                    };
                 };
-                /** @description AMOUNT_EXCEEDS_DEBT */
+                404: components["responses"]["Problem"];
+                /** @description AMOUNT_EXCEEDS_DEBT (meta.balance, meta.amount) | VALIDATION_ERROR */
                 422: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
                 };
             };
         };
@@ -6583,7 +8437,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Trả hàng NCC theo lô → trừ kho đúng lô (movement SUPPLIER_RETURN) + giảm nợ NCC. */
+        /**
+         * @description SẮP CÓ (chưa hiện thực trong backend lô 6). OWNER. Trả hàng NCC theo lô, 1 TX: trừ kho đúng lô (khóa product_stock → stock_batches theo thứ tự chuẩn, movement SUPPLIER_RETURN),
+         *     tạo supplier_returns(status=COMPLETED) + supplier_return_items, ghi sổ cái công nợ RETURN (âm). Không cho trả quá qty_on_hand của lô (409 INSUFFICIENT_STOCK).
+         *     `unit_cost` mặc định = giá vốn lô, tổng tiền = Σ base_qty × unit_cost. Cần Idempotency-Key.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -6595,15 +8453,7 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": {
-                        supplier_id: number;
-                        reason?: string;
-                        items: {
-                            batch_id?: number;
-                            base_qty?: number;
-                            unit_cost?: number;
-                        }[];
-                    };
+                    "application/json": components["schemas"]["SupplierReturnInput"];
                 };
             };
             responses: {
@@ -6612,8 +8462,21 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["SupplierReturn"];
+                    };
                 };
+                404: components["responses"]["Problem"];
+                /** @description INSUFFICIENT_STOCK | IDEMPOTENCY_CONFLICT */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -6629,7 +8492,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Lãi gộp theo lô (L-01, L-02) từ v_batch_profit. OWNER. */
+        /**
+         * @description Lãi gộp theo lô (L-01, L-02) từ v_batch_profit. OWNER. Ngày `from`/`to` tính theo giờ VN, gồm cả hai đầu, tối đa 366 ngày, tối đa 5000 dòng.
+         *     `key`/`label` theo group_by (batch: key = batch_id, label = tên SP; brand/supplier/promotion: key `0` = không có). `margin_pct` làm tròn xuống 2 chữ số.
+         *     `format=xlsx` trả file `batch-profit-<from>-<to>.xlsx` (Content-Type spreadsheetml).
+         */
         get: {
             parameters: {
                 query: {
@@ -6637,6 +8504,7 @@ export interface paths {
                     to: string;
                     group_by?: "batch" | "product" | "brand" | "supplier" | "channel" | "promotion";
                     product_id?: number;
+                    /** @description Chỉ dòng lãi gộp âm */
                     negative_only?: boolean;
                     format?: "json" | "xlsx";
                 };
@@ -6652,26 +8520,11 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            totals?: {
-                                revenue?: number;
-                                cogs?: number;
-                                gross_profit?: number;
-                                margin_pct?: number;
-                            };
-                            rows?: {
-                                key?: string;
-                                batch_code?: string | null;
-                                expiry_date?: string | null;
-                                qty_sold_base?: number;
-                                revenue?: number;
-                                cogs?: number;
-                                gross_profit?: number;
-                                margin_pct?: number;
-                            }[];
-                        };
+                        "application/json": components["schemas"]["BatchProfit"];
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                     };
                 };
+                422: components["responses"]["Problem"];
             };
         };
         put?: never;
@@ -7211,6 +9064,8 @@ export interface components {
             refund_method?: "CASH" | "BANK_TRANSFER" | "DEBT";
             refund_amount?: number;
             points_reversed?: number;
+            /** @description v0.7.0: giá bán lẻ quà khách không trả, đã trừ khỏi refund_amount */
+            gift_deduction?: number;
             reason?: string | null;
             /** Format: date-time */
             created_at?: string;
@@ -7223,7 +9078,7 @@ export interface components {
             }[];
         };
         /** @enum {string} */
-        ApprovalAction: "DISCOUNT_OVER_LIMIT" | "DEBT_OVER_LIMIT" | "CANCEL_PAID_ORDER" | "BELOW_COST" | "RETURN_OVER_WINDOW";
+        ApprovalAction: "DISCOUNT_OVER_LIMIT" | "DEBT_OVER_LIMIT" | "CANCEL_PAID_ORDER" | "BELOW_COST" | "RETURN_OVER_WINDOW" | "GIFT_REMOVE";
         /** @description Một dòng lỗi của đơn; mảng này liệt kê TẤT CẢ dòng lỗi, không chỉ dòng đầu tiên. */
         ProblemLine: {
             /** @description Vị trí dòng trong items[] (từ 0) */
@@ -7263,6 +9118,171 @@ export interface components {
             is_system?: boolean;
             is_active?: boolean;
             product_count?: number;
+        };
+        Campaign: {
+            id?: number;
+            /** @enum {string} */
+            kind?: "WHEEL" | "NUMBER";
+            /** @enum {string} */
+            status?: "DRAFT" | "ACTIVE" | "PAUSED" | "ENDED";
+            name?: string;
+            slug?: string;
+            banner_key?: string | null;
+            banner_url?: string | null;
+            intro?: string | null;
+            rules_text?: string;
+            /** @description Số văn bản thông báo/đăng ký Sở Công Thương */
+            legal_ref?: string | null;
+            /** Format: date-time */
+            starts_at?: string;
+            /** Format: date-time */
+            ends_at?: string;
+            order_window_hours?: number;
+            channels?: ("WEB" | "POS")[];
+            earn_tiers?: {
+                min_order?: number;
+                spins?: number;
+            }[];
+            max_spins_per_phone?: number;
+            max_spins_per_phone_day?: number | null;
+            total_budget?: number;
+            daily_budget?: number | null;
+            spent_budget?: number;
+            number_min?: number | null;
+            number_max?: number | null;
+            /** Format: date-time */
+            announce_at?: string | null;
+            /** Format: date-time */
+            announced_at?: string | null;
+            pickup_days?: number;
+            win_message?: string | null;
+            lose_message?: string | null;
+            require_otp?: boolean;
+            created_by?: number | null;
+            /** Format: date-time */
+            created_at?: string;
+            /** @description Chỉ có ở phản hồi activate: cảnh báo không chặn (chi phí kỳ vọng vượt ngân sách) */
+            warnings?: string[];
+            /** @description Chỉ có ở GET /{id} và các lệnh ghi */
+            prizes?: components["schemas"]["CampaignPrize"][];
+        };
+        /** @description POST cần `kind`, `name`, `starts_at`, `ends_at`; PATCH mọi trường tùy chọn (kind không đổi được). */
+        CampaignInput: {
+            /** @enum {string} */
+            kind?: "WHEEL" | "NUMBER";
+            name?: string;
+            slug?: string;
+            banner_key?: string;
+            intro?: string;
+            rules_text?: string;
+            legal_ref?: string;
+            /** Format: date-time */
+            starts_at?: string;
+            /** Format: date-time */
+            ends_at?: string;
+            order_window_hours?: number;
+            channels?: ("WEB" | "POS")[];
+            earn_tiers?: Record<string, never>[];
+            max_spins_per_phone?: number;
+            max_spins_per_phone_day?: number;
+            total_budget?: number;
+            daily_budget?: number;
+            number_min?: number;
+            /** @description Dải số tối đa 1.000.000 phần tử */
+            number_max?: number;
+            /** Format: date-time */
+            announce_at?: string;
+            pickup_days?: number;
+            win_message?: string;
+            lose_message?: string;
+            require_otp?: boolean;
+        };
+        CampaignPrize: {
+            id?: number;
+            /** @enum {string} */
+            kind?: "NONE" | "VOUCHER" | "POINTS" | "PHYSICAL";
+            name?: string;
+            image_key?: string | null;
+            image_url?: string | null;
+            rank?: number | null;
+            weight?: number;
+            winners?: number;
+            stock?: number | null;
+            /** @description NUMBER: số người đã được công bố trúng giải này */
+            used?: number;
+            value_vnd?: number;
+            /** @enum {string|null} */
+            voucher_kind?: "PERCENT" | "AMOUNT" | "FREESHIP" | null;
+            voucher_value?: number | null;
+            voucher_min_order?: number | null;
+            voucher_valid_days?: number | null;
+            points?: number | null;
+            sort_order?: number;
+        };
+        PrizeInput: {
+            /** @description Có = sửa giải cũ; không = thêm mới */
+            id?: number;
+            /** @enum {string} */
+            kind: "NONE" | "VOUCHER" | "POINTS" | "PHYSICAL";
+            name: string;
+            image_key?: string;
+            /** @description NUMBER: bắt buộc, duy nhất */
+            rank?: number;
+            weight?: number;
+            winners?: number;
+            stock?: number;
+            value_vnd?: number;
+            /** @enum {string} */
+            voucher_kind?: "PERCENT" | "AMOUNT";
+            voucher_value?: number;
+            voucher_min_order?: number;
+            voucher_valid_days?: number;
+            points?: number;
+        };
+        NumberRow: {
+            id?: number;
+            number?: number;
+            number_text?: string;
+            full_name?: string;
+            /** @description Chuẩn hóa 84xxxxxxxxx */
+            phone?: string;
+            /** Format: date-time */
+            created_at?: string;
+            prize_id?: number | null;
+            prize_name?: string | null;
+            prize_rank?: number | null;
+            /** @enum {string|null} */
+            state?: "WON" | "PENDING_PICKUP" | "FULFILLED" | "EXPIRED" | "VOID" | null;
+            /** Format: date-time */
+            announced_at?: string | null;
+            /** Format: date-time */
+            fulfilled_at?: string | null;
+        };
+        PrizeLookupItem: {
+            /** @enum {string} */
+            kind?: "number" | "spin";
+            /** @description Dùng cho /admin/prizes/{kind}/{id}/fulfill|void */
+            id?: number;
+            campaign_id?: number;
+            campaign_name?: string;
+            number?: number | null;
+            number_text?: string | null;
+            full_name?: string | null;
+            phone?: string;
+            phone_masked?: string;
+            prize_name?: string | null;
+            prize_kind?: string | null;
+            pickup_code?: string | null;
+            state?: string | null;
+            /** Format: date-time */
+            announced_at?: string | null;
+            /**
+             * Format: date-time
+             * @description announced_at + pickup_days
+             */
+            expires_at?: string | null;
+            /** Format: date-time */
+            fulfilled_at?: string | null;
         };
         ProductLabelInput: {
             code: string;
@@ -7414,15 +9434,24 @@ export interface components {
             name: string;
             /** Format: date-time */
             starts_at: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description Phải sau starts_at
+             */
             ends_at: string;
             items: {
+                /** @description Duy nhất trong danh sách */
                 unit_id: number;
+                /** @description VND */
                 sale_price: number;
+                /** @description Số suất */
                 qty_limit: number;
+                /** @description Hiện lưu vào promotion_items.per_order_limit (giới hạn mỗi đơn); response trả ở items[].per_order_limit */
                 per_customer_limit?: number;
             }[];
         };
+        /** @description Promotion có type=FLASH_SALE, priority=100. `warnings` có ở response POST/PUT (không có ở GET/list). */
+        FlashSale: components["schemas"]["Promotion"];
         Preferences: {
             /** @enum {string} */
             default_screen?: "HOME" | "POS" | "RECEIVE" | "STOCKTAKE" | "WEB_ORDERS" | "DASHBOARD";
@@ -7452,21 +9481,190 @@ export interface components {
                 qty?: number;
             }[];
         };
+        /** @description POST: name bắt buộc. PATCH: trường vắng = giữ nguyên; `variants` có mặt = thay toàn bộ danh sách (tối đa 100). */
         ProductGroupInput: {
             name: string;
             brand_id?: number;
             category_id?: number;
             /**
+             * @description Mặc định [size]
              * @example [
              *       "size"
              *     ]
              */
             attribute_keys?: string[];
             variants?: {
+                product_id: number;
+                /** @description Khóa phải thuộc attribute_keys; bộ giá trị duy nhất trong nhóm */
+                variant_values: {
+                    [key: string]: string;
+                };
+            }[];
+        };
+        ProductGroup: {
+            id?: number;
+            name?: string;
+            slug?: string;
+            brand_id?: number | null;
+            category_id?: number | null;
+            attribute_keys?: string[];
+            is_web_visible?: boolean;
+            variant_count?: number;
+            variants?: {
                 product_id?: number;
+                sku?: string;
+                name?: string;
+                is_active?: boolean;
                 variant_values?: {
                     [key: string]: string;
                 };
+            }[];
+        };
+        /** @description found=false (SP chưa từng nhập) → mọi trường khác null / false. */
+        ReceiptSuggestion: {
+            found?: boolean;
+            unit_id?: number | null;
+            qty?: number | null;
+            /** @description VND / đơn vị unit_id của lần nhập trước */
+            unit_cost?: number | null;
+            /** @description NOLOT hoặc L+yyMMdd */
+            batch_code?: string | null;
+            /** Format: date */
+            suggested_expiry?: string | null;
+            /** Format: date-time */
+            last_received_at?: string | null;
+            /** @description NCC của lần nhập được lấy gợi ý */
+            supplier_id?: number | null;
+            /** @description true nếu lần nhập đó đúng NCC được hỏi (supplier_id query) */
+            same_supplier?: boolean;
+            /** @description |price_variance_pct| > setting receipt_price_variance_pct; false nếu không gửi unit_cost */
+            price_changed?: boolean;
+            /** @description Chỉ có khi gửi unit_cost */
+            price_variance_pct?: number | null;
+        };
+        StockValue: {
+            /** Format: date */
+            as_of?: string;
+            /** @description VND */
+            total_value?: number;
+            rows?: {
+                key?: string;
+                label?: string;
+                qty_base?: number;
+                value?: number;
+            }[];
+            /** @description Tối đa 10 SP tồn lâu nhất (lâu không bán) */
+            slow_items?: {
+                product_id?: number;
+                product_name?: string;
+                qty_base?: number;
+                value?: number;
+                /** Format: date-time */
+                last_sold_at?: string | null;
+                /** @description Từ lần bán gần nhất (hoặc từ lần nhập đầu nếu chưa bán) */
+                days_idle?: number;
+            }[];
+        };
+        BatchProfit: {
+            totals?: {
+                revenue?: number;
+                cogs?: number;
+                gross_profit?: number;
+                margin_pct?: number;
+            };
+            rows?: {
+                key?: string;
+                label?: string;
+                /** @description Chỉ có khi group_by=batch */
+                product_id?: number;
+                /** @description Chỉ group_by=batch */
+                batch_code?: string | null;
+                /**
+                 * Format: date
+                 * @description Chỉ group_by=batch
+                 */
+                expiry_date?: string | null;
+                qty_sold_base?: number;
+                revenue?: number;
+                cogs?: number;
+                gross_profit?: number;
+                margin_pct?: number;
+            }[];
+        };
+        SupplierDebt: {
+            /** @description VND, dương = shop còn nợ NCC */
+            balance?: number;
+            aging?: {
+                d0_30?: number;
+                d31_60?: number;
+                over_60?: number;
+            };
+            entries?: {
+                id?: number;
+                /** @enum {string} */
+                type?: "OPENING" | "RECEIPT" | "PAYMENT" | "RETURN" | "ADJUST";
+                /** @description Dương = nợ thêm, âm = đã trả/giảm */
+                amount?: number;
+                /** @description Mã phiếu nhập / phiếu chi / phiếu trả NCC */
+                ref_code?: string | null;
+                note?: string | null;
+                /** Format: date-time */
+                created_at?: string;
+            }[];
+            /** @description Truyền vào before_id để lấy trang kế; null = hết */
+            next_before_id?: number | null;
+        };
+        SupplierPaymentInput: {
+            /** @enum {string} */
+            method: "CASH" | "BANK_TRANSFER";
+            amount: number;
+            /** @description Phiếu nhập của NCC đang thanh toán (tham chiếu, không bắt buộc) */
+            receipt_ids?: number[];
+            note?: string;
+        };
+        SupplierPayment: {
+            id?: number;
+            /** @example PC2612080001 */
+            code?: string;
+            supplier_id?: number;
+            /** @enum {string} */
+            method?: "CASH" | "BANK_TRANSFER";
+            amount?: number;
+            receipt_ids?: number[];
+            note?: string | null;
+            /** Format: date-time */
+            created_at?: string;
+            /** @description Công nợ còn lại sau khi chi */
+            balance_after?: number;
+        };
+        /** @description SẮP CÓ */
+        SupplierReturnInput: {
+            supplier_id: number;
+            reason?: string;
+            items: {
+                batch_id: number;
+                /** @description Theo đơn vị gốc, không vượt qty_on_hand của lô */
+                base_qty: number;
+                /** @description Mặc định = giá vốn lô */
+                unit_cost?: number;
+            }[];
+        };
+        /** @description SẮP CÓ */
+        SupplierReturn: {
+            id?: number;
+            code?: string;
+            supplier_id?: number;
+            /** @enum {string} */
+            status?: "COMPLETED";
+            total_amount?: number;
+            reason?: string | null;
+            /** Format: date-time */
+            created_at?: string;
+            balance_after?: number;
+            items?: {
+                batch_id?: number;
+                base_qty?: number;
+                unit_cost?: number;
             }[];
         };
         ReceiptScan: {
@@ -7661,7 +9859,7 @@ export interface components {
             /** @example 409 */
             status: number;
             /** @enum {string} */
-            code: "VALIDATION_ERROR" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "INSUFFICIENT_STOCK" | "OUT_OF_STOCK" | "PRICE_CHANGED" | "INVALID_TRANSITION" | "IDEMPOTENCY_CONFLICT" | "APPROVAL_REQUIRED" | "DEBT_LIMIT_EXCEEDED" | "PHONE_EXISTS" | "RATE_LIMITED" | "CAPTCHA_FAILED" | "LOCKED" | "LABEL_CODE_EXISTS" | "LABEL_IN_USE" | "LABEL_SYSTEM" | "ICON_UNKNOWN" | "LIMIT_REACHED" | "AMOUNT_EXCEEDS_DEBT" | "CONFLICT" | "RETURN_QTY_EXCEEDED" | "ORDER_NOT_RETURNABLE" | "NO_OPEN_SHIFT" | "VOUCHER_INVALID" | "POINTS_INSUFFICIENT" | "POINTS_OVER_LIMIT" | "STOCKTAKE_NOT_COUNTING" | "PRODUCT_OUT_OF_SCOPE";
+            code: "VALIDATION_ERROR" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "INSUFFICIENT_STOCK" | "OUT_OF_STOCK" | "PRICE_CHANGED" | "INVALID_TRANSITION" | "IDEMPOTENCY_CONFLICT" | "APPROVAL_REQUIRED" | "DEBT_LIMIT_EXCEEDED" | "PHONE_EXISTS" | "RATE_LIMITED" | "CAPTCHA_FAILED" | "LOCKED" | "LABEL_CODE_EXISTS" | "LABEL_IN_USE" | "LABEL_SYSTEM" | "ICON_UNKNOWN" | "LIMIT_REACHED" | "AMOUNT_EXCEEDS_DEBT" | "CONFLICT" | "RETURN_QTY_EXCEEDED" | "ORDER_NOT_RETURNABLE" | "NO_OPEN_SHIFT" | "VOUCHER_INVALID" | "POINTS_INSUFFICIENT" | "POINTS_OVER_LIMIT" | "STOCKTAKE_NOT_COUNTING" | "PRODUCT_OUT_OF_SCOPE" | "STOCKTAKE_SCOPE_BUSY" | "STOCKTAKE_NOT_REVIEW" | "PROMOTION_OVERLAP" | "PROMOTION_IN_USE" | "VOUCHER_IN_USE" | "LIMIT_BELOW_USED" | "CODE_EXISTS" | "SLUG_EXISTS" | "VARIANT_EXISTS" | "PRODUCT_IN_OTHER_GROUP";
             detail?: string;
             errors?: {
                 field?: string;
@@ -7731,6 +9929,10 @@ export interface components {
             };
             is_active?: boolean;
             is_web_visible?: boolean;
+            /** @description v0.7.0 ND100: loại khỏi mọi khuyến mại/quà */
+            promo_excluded?: boolean;
+            /** @description v0.7.0 hàng quà, không bán lẻ */
+            is_gift_only?: boolean;
         };
         ProductInput: {
             sku: string;
@@ -7795,6 +9997,140 @@ export interface components {
         };
         /** @enum {string} */
         OrderStatus: "NEW" | "CONFIRMED" | "PACKING" | "SHIPPING" | "READY_PICKUP" | "COMPLETED" | "CANCELLED" | "RETURNED";
+        CartQuoteInput: {
+            items: {
+                unit_id: number;
+                qty: number;
+            }[];
+        };
+        CartQuote: {
+            lines?: {
+                unit_id?: number;
+                qty?: number;
+                unit_price?: number;
+                line_total?: number;
+                /** @description KM giá (flash/giá KM) đang áp cho dòng */
+                promotion_id?: number | null;
+            }[];
+            gifts?: {
+                promotion_id?: number;
+                promotion_name?: string;
+                product_id?: number;
+                product_name?: string;
+                unit_id?: number;
+                unit_name?: string;
+                qty?: number;
+                image_url?: string | null;
+            }[];
+            hints?: {
+                promotion_id?: number;
+                promotion_name?: string;
+                message?: string;
+                missing_qty?: number | null;
+                missing_amount?: number | null;
+                unit_id?: number | null;
+            }[];
+            warnings?: {
+                /** @enum {string} */
+                code?: "GIFT_OUT";
+                promotion_id?: number;
+                message?: string;
+            }[];
+            subtotal?: number;
+            discount_amount?: number;
+            total?: number;
+        };
+        GiftPromotionInput: {
+            /** @description Bỏ trống: sinh từ tên */
+            slug?: string;
+            name: string;
+            description?: string | null;
+            /**
+             * @default [
+             *       "WEB",
+             *       "POS"
+             *     ]
+             */
+            channels: ("WEB" | "POS")[];
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            /** @default 0 */
+            priority: number;
+            /** @default true */
+            is_active: boolean;
+            /** @default 0 */
+            min_order_amount: number;
+            /** @default false */
+            repeatable: boolean;
+            /** @default 1 */
+            max_repeat: number;
+            /** @description Tổng số bộ quà được tặng; null = không giới hạn */
+            gift_quota?: number | null;
+            /**
+             * @default SKIP
+             * @enum {string}
+             */
+            on_gift_out: "SKIP" | "BLOCK";
+            /** @default false */
+            stackable: boolean;
+            buy_conditions?: {
+                unit_id: number;
+                min_qty: number;
+            }[];
+            gifts: {
+                unit_id: number;
+                qty: number;
+            }[];
+        };
+        GiftPromotion: {
+            id?: number;
+            slug?: string;
+            name?: string;
+            description?: string | null;
+            channels?: ("WEB" | "POS")[];
+            /** Format: date-time */
+            starts_at?: string;
+            /** Format: date-time */
+            ends_at?: string;
+            priority?: number;
+            is_active?: boolean;
+            min_order_amount?: number;
+            repeatable?: boolean;
+            max_repeat?: number;
+            gift_quota?: number | null;
+            gift_given?: number;
+            /** @enum {string} */
+            on_gift_out?: "SKIP" | "BLOCK";
+            stackable?: boolean;
+            buy_conditions?: {
+                unit_id?: number;
+                min_qty?: number;
+                product_name?: string;
+                unit_name?: string;
+            }[];
+            gifts?: {
+                unit_id?: number;
+                qty?: number;
+                product_name?: string;
+                unit_name?: string;
+                /** @description Tồn khả dụng theo đơn vị quà */
+                available_qty?: number;
+            }[];
+            warnings?: "GIFT_VALUE_OVER_50PCT"[];
+        };
+        /** @description Thu ngân bỏ/đổi quà tự chèn. Cần approval_token action GIFT_REMOVE (OWNER tự duyệt). SWAP: tổng giá bán lẻ phải bằng quà gốc (422 GIFT_SWAP_VALUE_MISMATCH). */
+        GiftOverride: {
+            promotion_id: number;
+            /** @enum {string} */
+            action: "REMOVE" | "SWAP";
+            /** @description SWAP: đơn vị quà thay thế */
+            unit_id?: number;
+            /** @description SWAP: số lượng quà mới; bỏ trống = tự tính theo giá trị */
+            qty?: number;
+            approval_token?: string;
+        };
         PosOrderInput: {
             customer_id?: number | null;
             items: {
@@ -7823,6 +10159,8 @@ export interface components {
              */
             approval_token?: string;
             voucher_code?: string;
+            /** @description v0.7.0: bỏ/đổi quà tặng tự chèn (server tự chèn dòng quà is_gift=true, giá 0, bỏ qua kiểm tra dưới giá vốn/PIN giảm giá) */
+            gift_overrides?: components["schemas"]["GiftOverride"][];
             /** @description Số điểm đổi (BR-14, BR-15) */
             points_redeem?: number;
             note?: string;
@@ -7853,6 +10191,9 @@ export interface components {
                 line_total?: number;
                 /** @description Tổng SL đã trả của dòng, theo đơn vị bán của dòng */
                 returned_qty?: number;
+                /** @description Dòng quà tặng (giá 0) */
+                is_gift?: boolean;
+                promotion_id?: number | null;
                 batches?: {
                     batch_code?: string;
                     expiry_date?: string | null;
@@ -7939,6 +10280,20 @@ export interface components {
             /** @description Nhãn đang bật, theo sort_order (S-01) */
             labels?: components["schemas"]["LabelPublic"][];
             flash?: components["schemas"]["FlashInfo"];
+            /** @description v0.7.0: KM mua X tặng Y đang chạy mà SP này là điều kiện mua ([] nếu không có) */
+            gift_promos?: {
+                promotion_id?: number;
+                name?: string;
+                /** @example Mua 2 thùng tặng 1 khăn */
+                summary?: string;
+                gifts?: {
+                    name?: string;
+                    qty?: number;
+                    image_url?: string | null;
+                }[];
+                /** Format: date-time */
+                ends_at?: string | null;
+            }[];
         };
         /** @description Phần dữ liệu thay đổi nhanh của SP để overlay lên trang tĩnh. */
         StoreAvailabilityItem: {
@@ -7992,19 +10347,22 @@ export interface components {
             }[];
             note?: string;
             voucher_code?: string;
+            /** @description SẮP CÓ: đổi điểm khi đặt đơn. Hiện backend từ chối mọi giá trị khác 0 (422) */
             points_redeem?: number;
-            /** @description Từ /store/loyalty/lookup */
+            /** @description Từ /store/loyalty/lookup (HMAC, hạn 15 phút). SẮP CÓ: hiện backend từ chối khi có mặt (422); VerifyRedeemToken đã sẵn */
             redeem_token?: string;
             /** @description utm_source, utm_campaign, ref (vd post:cach-chon-sua) */
             utm?: {
                 [key: string]: string;
             };
         };
+        /** @description Dùng chung storefront (/store/home) và admin; trường đánh dấu "admin" chỉ có ở /admin/banners*. */
         Banner: {
             id?: number;
             title?: string;
             subtitle?: string | null;
-            image_url?: string;
+            /** @description R2_PUBLIC_BASE_URL + image_key */
+            image_url?: string | null;
             link_url?: string | null;
             /** @enum {string} */
             placement?: "HOME_HERO" | "HOME_STRIP" | "PROMO_PAGE" | "CATEGORY";
@@ -8012,7 +10370,39 @@ export interface components {
             starts_at?: string | null;
             /** Format: date-time */
             ends_at?: string | null;
+            /** @description admin: khóa object R2 */
+            image_key?: string;
+            /** @description admin */
+            sort_order?: number;
+            /** @description admin */
+            is_active?: boolean;
+            /**
+             * Format: date-time
+             * @description admin
+             */
+            created_at?: string;
         };
+        BannerInput: {
+            title: string;
+            subtitle?: string | null;
+            image_key: string;
+            /** @description Đường dẫn nội bộ (/...) hoặc https://; chặn javascript: và //host */
+            link_url?: string | null;
+            /** @enum {string} */
+            placement: "HOME_HERO" | "HOME_STRIP" | "PROMO_PAGE" | "CATEGORY";
+            /** @default 0 */
+            sort_order: number;
+            /** Format: date-time */
+            starts_at?: string | null;
+            /**
+             * Format: date-time
+             * @description Sau starts_at
+             */
+            ends_at?: string | null;
+            /** @default true */
+            is_active: boolean;
+        };
+        /** @description Dùng chung storefront và admin; trường "admin" chỉ có ở /admin/promotions*, /admin/flash-sales*. */
         Promotion: {
             id?: number;
             slug?: string;
@@ -8025,6 +10415,28 @@ export interface components {
             starts_at?: string;
             /** Format: date-time */
             ends_at?: string;
+            /** @description admin */
+            cover_key?: string | null;
+            /** @description admin */
+            channels?: ("WEB" | "POS")[];
+            /** @description admin; flash sale = 100 */
+            priority?: number;
+            /** @description admin */
+            is_active?: boolean;
+            /**
+             * @description admin; DISABLED khi is_active=false
+             * @enum {string}
+             */
+            status?: "SCHEDULED" | "ACTIVE" | "ENDED" | "DISABLED";
+            /** @description admin; đã có order_items tham chiếu → bị khóa sửa giá/đơn vị */
+            has_orders?: boolean;
+            /** @description admin; chỉ ở response POST/PUT; không chặn */
+            warnings?: {
+                /** @enum {string} */
+                code?: "BELOW_COST";
+                unit_id?: number;
+                message?: string;
+            }[];
             items?: {
                 unit_id?: number;
                 product_name?: string;
@@ -8033,11 +10445,49 @@ export interface components {
                 sale_price?: number | null;
                 qty_limit?: number | null;
                 sold_qty?: number;
+                /** @description admin */
+                per_order_limit?: number | null;
                 gift?: {
                     unit_id?: number;
                     name?: string;
                     qty?: number;
                 } | null;
+            }[];
+        };
+        PromotionInput: {
+            /** @description Chữ thường, số, gạch ngang; vắng = tự sinh từ name; chỉ dùng khi tạo */
+            slug?: string;
+            name: string;
+            /** @enum {string} */
+            type: "ITEM_PRICE" | "FLASH_SALE" | "GIFT" | "BUNDLE";
+            description?: string | null;
+            cover_key?: string | null;
+            /**
+             * @default [
+             *       "WEB",
+             *       "POS"
+             *     ]
+             */
+            channels: ("WEB" | "POS")[];
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            /** @default 0 */
+            priority: number;
+            /** @default true */
+            is_active: boolean;
+            items: {
+                /** @description Duy nhất trong danh sách */
+                unit_id: number;
+                /** @description Bắt buộc trừ type=GIFT */
+                sale_price?: number;
+                /** @description Bắt buộc với FLASH_SALE */
+                qty_limit?: number;
+                per_order_limit?: number;
+                /** @description Chỉ type=GIFT (deprecated, dùng /admin/gift-promotions) */
+                gift_unit_id?: number;
+                gift_qty?: number;
             }[];
         };
         VoucherPublic: {
@@ -8053,6 +10503,84 @@ export interface components {
             /** Format: date-time */
             ends_at?: string;
         };
+        /** @description Voucher cho admin (/admin/vouchers*). `total_limit` ↔ cột vouchers.usage_limit (null = không giới hạn). Kind chỉ PERCENT|AMOUNT. */
+        Voucher: {
+            id?: number;
+            /** @example MOI50 */
+            code?: string;
+            name?: string;
+            /** @enum {string} */
+            kind?: "PERCENT" | "AMOUNT";
+            /** @description PERCENT: 1..100; AMOUNT: VND */
+            value?: number;
+            /** @description Chỉ PERCENT */
+            max_discount?: number | null;
+            min_order?: number;
+            total_limit?: number | null;
+            used_count?: number;
+            /** @description total_limit − used_count; null nếu không giới hạn */
+            remaining?: number | null;
+            per_phone_limit?: number;
+            new_customer_only?: boolean;
+            channels?: ("WEB" | "POS")[];
+            is_public?: boolean;
+            /** Format: date-time */
+            starts_at?: string;
+            /** Format: date-time */
+            ends_at?: string;
+            is_active?: boolean;
+            /** @description Chỉ ở GET /admin/vouchers/{id} (tối đa 200 lượt gần nhất) */
+            redemptions?: components["schemas"]["VoucherRedemption"][];
+        };
+        VoucherRedemption: {
+            order_code?: string;
+            /**
+             * @description Che, chỉ giữ 4 số cuối
+             * @example ******5678
+             */
+            phone?: string;
+            /** @description Số tiền giảm VND */
+            amount?: number;
+            /** Format: date-time */
+            created_at?: string;
+            /**
+             * Format: date-time
+             * @description Có khi lượt dùng được hoàn (đơn hủy)
+             */
+            released_at?: string | null;
+        };
+        VoucherInput: {
+            /** @description Tự chuyển chữ hoa */
+            code: string;
+            name: string;
+            /** @enum {string} */
+            kind: "PERCENT" | "AMOUNT";
+            value: number;
+            /** @description Chỉ PERCENT */
+            max_discount?: number | null;
+            /** @default 0 */
+            min_order: number;
+            /** @description null = không giới hạn; không thấp hơn used_count */
+            total_limit?: number | null;
+            /** @default 1 */
+            per_phone_limit: number;
+            /** @default false */
+            new_customer_only: boolean;
+            /**
+             * @default [
+             *       "WEB"
+             *     ]
+             */
+            channels: ("WEB" | "POS")[];
+            /** @default true */
+            is_public: boolean;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            /** @default true */
+            is_active: boolean;
+        };
         PostSummary: {
             slug?: string;
             title?: string;
@@ -8062,9 +10590,12 @@ export interface components {
                 slug?: string;
                 name?: string;
             };
-            reading_minutes?: number;
-            /** Format: date-time */
-            published_at?: string;
+            reading_minutes?: number | null;
+            /**
+             * Format: date-time
+             * @description null với bài DRAFT (chỉ admin)
+             */
+            published_at?: string | null;
         };
         Post: components["schemas"]["PostSummary"] & {
             /** @description Render từ body_md, đã sanitize */
@@ -8080,6 +10611,62 @@ export interface components {
             seo_description?: string | null;
             /** @enum {string} */
             status?: "DRAFT" | "SCHEDULED" | "PUBLISHED" | "ARCHIVED";
+            /** @description admin */
+            id?: number;
+            /** @description admin */
+            cover_key?: string | null;
+            /** @description admin */
+            category_id?: number | null;
+            /** @description admin */
+            tags?: string[];
+            /** @description admin */
+            age_ranges?: ("0_6M" | "6_12M" | "1_3Y" | "3Y_PLUS" | "ALL")[];
+            /** @description admin; SP gắn kèm theo thứ tự */
+            product_ids?: number[];
+            /** @description admin */
+            view_count?: number;
+            /**
+             * Format: date-time
+             * @description admin
+             */
+            created_at?: string;
+            /**
+             * Format: date-time
+             * @description admin
+             */
+            updated_at?: string;
+        };
+        PostInput: {
+            /** @description Chữ thường, số, gạch ngang; vắng = tự sinh từ title (PUT: vắng = giữ slug) */
+            slug?: string;
+            title: string;
+            excerpt?: string | null;
+            cover_key?: string | null;
+            body_md: string;
+            category_id?: number | null;
+            tags?: string[];
+            age_ranges?: ("0_6M" | "6_12M" | "1_3Y" | "3Y_PLUS" | "ALL")[];
+            /**
+             * @description Mặc định DRAFT khi tạo; lên lịch dùng POST /admin/posts/{id}/publish
+             * @enum {string}
+             */
+            status?: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+            seo_title?: string | null;
+            seo_description?: string | null;
+            product_ids?: number[];
+        };
+        Page: {
+            slug?: string;
+            title?: string;
+            body_md?: string;
+            seo_description?: string | null;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        PageInput: {
+            title: string;
+            body_md: string;
+            seo_description?: string | null;
         };
         LoyaltyAccount: {
             customer_id?: number;
@@ -8113,18 +10700,41 @@ export interface components {
         };
         Stocktake: {
             id?: number;
+            /** @example KK2612080001 */
             code?: string;
             name?: string;
             /** @enum {string} */
             status?: "COUNTING" | "REVIEW" | "APPLIED" | "CANCELLED";
-            scope?: Record<string, never>;
+            scope?: {
+                all?: boolean;
+                category_ids?: number[];
+                brand_ids?: number[];
+            };
+            /** @enum {string} */
+            uncounted_rule?: "KEEP" | "ZERO";
             /** Format: date-time */
             snapshot_at?: string;
+            /** @description Có sau khi APPLIED */
+            adjustment_id?: number | null;
+            created_by?: number;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: date-time */
+            applied_at?: string | null;
+            /** @description lines = số dòng lô cần đếm (snapshot + lô mới), counted = số dòng đã đếm */
             progress?: {
                 lines?: number;
                 counted?: number;
             };
         };
+        StocktakeScanResult: {
+            count_id?: number;
+            /** @description Đơn vị gốc, tổng đã đếm của lô sau khi ghi */
+            counted_qty?: number;
+            /** @description snapshot + biến động sau snapshot; 0 với lô mới */
+            expected_qty?: number;
+        };
+        /** @description variance_value = variance × giá vốn lô, chỉ OWNER (STAFF: null). Mọi số lượng theo đơn vị gốc. */
         VarianceLine: {
             product_id?: number;
             product_name?: string;

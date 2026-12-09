@@ -8,6 +8,8 @@ import { can } from '../../auth/roles'
 import { Badge, Card, CardHeader } from '../../components/Card'
 import { DataTable, type Column } from '../../components/DataTable'
 import { formatBreakdown } from './units'
+import { Button } from '../../components/Button'
+import { AdjustBatchDialog } from './AdjustBatchDialog'
 
 type Batch = Schemas['Batch']
 
@@ -88,6 +90,7 @@ export function ImagesSection({
 export function BatchesSection({ productId, units }: { productId: number; units: { name: string; factor: number }[] }) {
   const user = useAuth((s) => s.user)
   const showCost = can(user, 'viewCost')
+  const [adjusting, setAdjusting] = useState<Batch | null>(null)
   const q = useQuery({
     queryKey: ['inventory', 'batches', productId],
     queryFn: async () => unwrap(api.GET('/inventory/batches', { params: { query: { product_id: productId } } })),
@@ -125,7 +128,9 @@ export function BatchesSection({ productId, units }: { productId: number; units:
         error={q.error}
         onRetry={() => void q.refetch()}
         empty="Chưa có lô nào"
+        actions={can(user, 'productsEdit') ? (b) => <Button variant="ghost" onClick={() => setAdjusting(b)}>Điều chỉnh</Button> : undefined}
       />
+      {adjusting && <AdjustBatchDialog batch={adjusting} onClose={() => setAdjusting(null)} />}
     </Card>
   )
 }

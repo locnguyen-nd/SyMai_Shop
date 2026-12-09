@@ -69,6 +69,19 @@ function dayRows(from: string, to: string) {
 }
 
 export const reportsHandlers = [
+  http.get(`${API}/reports/store-funnel`, ({ request }) => {
+    const a = requireAuth(request, ['OWNER'])
+    if (a.error) return a.error
+    const by = new URL(request.url).searchParams.get('group_by') ?? 'day'
+    const rows = (by === 'source' ? ['(direct)', 'facebook', 'zalo'] : [dateIn(-2), dateIn(-1), dateIn(0)]).map((key, i) => ({ key, view_item: 120 - i * 30, add_to_cart: 40 - i * 10, begin_checkout: 18 - i * 4, purchase: 9 - i * 2 }))
+    const totals = { key: 'total', view_item: 300, add_to_cart: 100, begin_checkout: 42, purchase: 21 }
+    return HttpResponse.json({ rows, totals })
+  }),
+  http.get(`${API}/reports/gift-cost`, ({ request }) => {
+    const a = requireAuth(request, ['OWNER'])
+    if (a.error) return a.error
+    return HttpResponse.json({ rows: [{ promotion_id: 1, promotion_name: 'Mua 2 thùng tặng khăn', orders: 14, cost_vnd: 420000 }] })
+  }),
   http.get(`${API}/reports/sales`, ({ request }) => {
     const a = requireAuth(request, ['OWNER'])
     if (a.error) return a.error

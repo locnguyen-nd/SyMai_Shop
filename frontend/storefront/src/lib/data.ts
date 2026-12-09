@@ -4,8 +4,8 @@
  * - Không có: đọc thẳng dữ liệu mock thuần (packages/api/src/mock/store-data.ts, không cần MSW/backend)
  *   → `astro build` chạy được khi chưa có backend.
  */
-import { createApiClient, unwrap } from '@symai/api'
-import type { GiftPromoPublic, Schemas } from '@symai/api'
+import { createApiClient, createCampaignApi, unwrap } from '@symai/api'
+import type { GiftPromoPublic, PublicCampaign, Schemas } from '@symai/api'
 import type { Facets, Flash, Label, Product } from './types'
 
 export type Promotion = Schemas['Promotion']
@@ -99,7 +99,7 @@ export async function fetchHome() {
   if (!api) {
     const r = (await MOCK()).homePayload()
     return {
-      banners: r.hero_banners as Banner[],
+      banners: [...r.hero_banners, ...((r as { strip_banners?: unknown[] }).strip_banners ?? [])] as Banner[],
       flash: r.flash_sale as Promotion | null,
       combos: r.combos.map((x) => normalize(x as Raw)),
       bestSellers: r.best_sellers.map((x) => normalize(x as Raw)),
@@ -108,7 +108,7 @@ export async function fetchHome() {
   }
   const r = await unwrap(api.GET('/store/home'))
   return {
-    banners: (r.hero_banners ?? []) as Banner[],
+    banners: [...(r.hero_banners ?? []), ...((r as { strip_banners?: unknown[] }).strip_banners ?? [])] as Banner[],
     flash: (r.flash_sale ?? null) as Promotion | null,
     combos: (r.combos ?? []).map((x) => normalize(x as Raw)),
     bestSellers: (r.best_sellers ?? []).map((x) => normalize(x as Raw)),
@@ -123,6 +123,16 @@ export async function fetchPromotions(): Promise<{ promotions: Promotion[]; vouc
   }
   const r = await unwrap(api.GET('/store/promotions', { params: { query: {} } }))
   return { promotions: r.promotions ?? [], vouchers: r.vouchers ?? [] }
+}
+
+/** Chương trình vòng quay / quay số đang chạy (lỗi → rỗng, không làm hỏng build trang chủ). */
+export async function fetchActiveCampaigns(): Promise<PublicCampaign[]> {
+  try {
+    if (!api) return []
+    return (await createCampaignApi(api).active()).items ?? []
+  } catch {
+    return []
+  }
 }
 
 export async function fetchPosts(): Promise<{ posts: PostSummary[]; categories: { slug: string; name: string }[] }> {

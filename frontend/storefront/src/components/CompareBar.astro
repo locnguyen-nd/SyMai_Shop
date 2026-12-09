@@ -1,0 +1,36 @@
+---
+// Thanh nổi "So sánh": vanilla (không kéo React vào trang tĩnh), hiện khi đã chọn ≥1 SP.
+---
+<div id="compare-bar" data-testid="compare-bar" role="region" aria-label="So sánh sản phẩm" hidden class="fixed bottom-[4.75rem] left-3 right-24 z-20 items-center gap-2 rounded-2xl border border-line-soft bg-white p-2 shadow-lg md:bottom-6 md:left-auto md:right-28 md:w-80">
+  <span id="cmp-thumbs" class="flex -space-x-2"></span>
+  <span id="cmp-count" class="flex-1 text-sm font-medium"></span>
+  <button type="button" id="cmp-clear" class="min-h-11 px-2 text-sm text-muted" aria-label="Xóa danh sách so sánh">Xóa</button>
+  <a id="cmp-go" href="/so-sanh" class="btn btn-primary !min-h-11 px-3 text-sm">So sánh</a>
+</div>
+<script>
+  import { MAX_COMPARE, clearCompare, compareList } from '../lib/compare'
+  const bar = document.getElementById('compare-bar')!
+  const thumbs = document.getElementById('cmp-thumbs')!
+  const count = document.getElementById('cmp-count')!
+  const go = document.getElementById('cmp-go')!
+  document.getElementById('cmp-clear')!.addEventListener('click', clearCompare)
+  compareList.subscribe((list) => {
+    const show = list.length > 0 && location.pathname !== '/so-sanh'
+    bar.hidden = !show
+    bar.classList.toggle('flex', show)
+    count.textContent = `${list.length}/${MAX_COMPARE} sản phẩm`
+    thumbs.replaceChildren(
+      ...list.map((x) => {
+        const img = document.createElement('img')
+        img.src = x.image
+        img.alt = ''
+        img.width = img.height = 36
+        img.className = 'h-9 w-9 rounded-full border-2 border-white bg-brand-50 object-cover'
+        return img
+      }),
+    )
+    go.classList.toggle('pointer-events-none', list.length < 2)
+    go.classList.toggle('opacity-50', list.length < 2)
+    go.setAttribute('aria-disabled', String(list.length < 2))
+  })
+</script>

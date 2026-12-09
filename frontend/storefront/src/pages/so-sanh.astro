@@ -1,0 +1,8 @@
+---
+import Base from '../layouts/Base.astro'
+import CompareView from '../components/CompareView.tsx'
+---
+<Base title="So sánh sản phẩm" path="/so-sanh" nav="catalog" noindex>
+  <h1 class="mb-3 mt-0 text-xl font-bold">So sánh sản phẩm</h1>
+  <CompareView client:load />
+</Base>

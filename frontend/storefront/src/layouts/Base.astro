@@ -4,6 +4,7 @@ import Header from '../components/Header.astro'
 import BottomNav from '../components/BottomNav.astro'
 import FloatingChat from '../components/FloatingChat.astro'
 import Toaster from '../components/Toaster.astro'
+import CompareBar from '../components/CompareBar.astro'
 import { SHOP, SITE_NAME, SITE_URL } from '../lib/config'
 
 interface Props {
@@ -14,10 +15,12 @@ interface Props {
   nav?: 'home' | 'catalog' | 'promo' | 'blog' | 'cart' | 'lookup'
   /** Trang có thanh hành động riêng (chi tiết SP, checkout): ẩn bottom nav + nút nổi. */
   bare?: boolean
+  /** Ẩn ô tìm kiếm ở header (trang danh mục đã có ô tìm riêng). */
+  noSearch?: boolean
   noindex?: boolean
   jsonLd?: Record<string, unknown> | Record<string, unknown>[]
 }
-const { title, description = 'Sữa bột, bỉm tã, đồ ăn dặm chính hãng cho mẹ và bé. Date mới, giá tốt, giao nhanh.', image = '/og-default.png', path, nav, bare = false, noindex = false, jsonLd } = Astro.props
+const { title, description = 'Sữa bột, bỉm tã, đồ ăn dặm chính hãng cho mẹ và bé. Date mới, giá tốt, giao nhanh.', image = '/og-default.png', path, nav, bare = false, noSearch = false, noindex = false, jsonLd } = Astro.props
 const jsonLds = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : []
 const beacon = import.meta.env.PUBLIC_CF_BEACON_TOKEN
 const fullTitle = title === SITE_NAME ? title : `${title} | ${SITE_NAME}`
@@ -55,12 +58,13 @@ const ogImage = new URL(ogSrc, SITE_URL).toString()
     {beacon && <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon={JSON.stringify({ token: beacon })}></script>}
   </head>
   <body class={bare ? 'pb-28 md:pb-0' : 'pb-20 md:pb-0'}>
-    <Header bare={bare} />
+    <Header bare={bare} search={!noSearch} />
     <main class="mx-auto max-w-6xl px-4 py-3 md:py-6">
       <slot />
     </main>
     {!bare && <FloatingChat />}
     <Toaster />
+    {!bare && <CompareBar />}
     {!bare && <BottomNav current={nav} />}
     <footer class="mx-auto max-w-6xl px-4 pb-6 pt-4 text-sm text-muted">
       <nav aria-label="Thông tin shop" class="flex flex-wrap gap-x-1">

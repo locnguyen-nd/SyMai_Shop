@@ -4,7 +4,7 @@ import { API_URL } from './config'
 import type { StoreOrderResult } from './types'
 import { normalizeLookup, shortagesOf, type LookupResult } from './problem'
 
-const client = createApiClient({ baseUrl: API_URL })
+const client = createApiClient({ baseUrl: API_URL, credentials: 'omit' })
 const giftApi = createGiftApi(client)
 let mockReady: Promise<void> | null = null
 

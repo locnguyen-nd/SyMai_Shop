@@ -1,10 +1,14 @@
 ---
 import Base from '../layouts/Base.astro'
 import CheckoutView from '../components/CheckoutView.tsx'
+import { fetchPromotions } from '../lib/data'
+
+const { promotions, vouchers } = await fetchPromotions()
+const promos = promotions.filter((p) => p.type !== 'FLASH_SALE').slice(0, 4).map((p) => ({ slug: p.slug ?? '', name: p.name ?? '', ends_at: p.ends_at ?? null }))
 ---
 <Base title="Giỏ hàng & đặt hàng" nav="cart" path="/gio-hang" bare noindex>
   <h1 class="mb-3 mt-0 text-[17px] font-bold md:text-xl">Giỏ hàng &amp; đặt hàng</h1>
   <div class="pb-24 md:pb-0">
-    <CheckoutView client:load />
+    <CheckoutView client:load vouchers={vouchers} promos={promos} />
   </div>
 </Base>

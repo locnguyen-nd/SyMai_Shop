@@ -5,6 +5,7 @@ import { addToCart } from '../lib/cart'
 import { useFresh } from '../lib/fresh'
 import { track } from '../lib/analytics'
 import { GiftPromoBox } from './GiftPromo'
+import { CompareToggle } from './CompareToggle'
 import { FREE_SHIP_TEXT, messengerAskLink, zaloAskLink } from '../lib/config'
 
 /** Island chi tiết SP: chọn đơn vị (Lon/Thùng), số lượng, thêm giỏ, hỏi Zalo/Messenger. */
@@ -22,7 +23,7 @@ export default function ProductBuy({ product }: { product: Product }) {
   const saving = unit.compare_at_price && unit.compare_at_price > unit.price ? unit.compare_at_price - unit.price : 0
 
   const add = () => {
-    addToCart({ unit_id: unit.unit_id, slug: p.slug, name: p.name, unit_name: unit.name, price: unit.price, image: p.image }, qty)
+    addToCart({ unit_id: unit.unit_id, slug: p.slug, name: p.name, unit_name: unit.name, price: unit.price, compare_at: unit.compare_at_price, image: p.image }, qty)
     setAdded(true)
   }
 
@@ -106,6 +107,9 @@ export default function ProductBuy({ product }: { product: Product }) {
       <p className="m-0 text-sm font-medium text-mint-800" data-testid="free-ship">
         🚚 {FREE_SHIP_TEXT}
       </p>
+      <div>
+        <CompareToggle product={p} variant="text" />
+      </div>
 
       {added && (
         <p role="status" className="m-0 rounded-xl bg-mint-50 px-3 py-2 text-mint-800">

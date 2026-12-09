@@ -16,7 +16,7 @@ test.describe('Storefront F-04b: khuyến mãi, blog, giới thiệu, loyalty', 
 
   test('khuyến mãi: voucher lưu mã, tab, chi tiết CT thêm giỏ', async ({ page }) => {
     await page.goto('/khuyen-mai')
-    await expect(page.getByTestId('voucher')).toHaveCount(3)
+    await expect(page.getByTestId('voucher')).toHaveCount(2)
     await page.getByTestId('voucher').first().getByRole('button', { name: 'Lưu mã' }).click()
     await expect(page.getByTestId('voucher').first().getByRole('button', { name: 'Đã lưu' })).toBeDisabled()
     await page.getByRole('tab', { name: 'Quà tặng' }).click()

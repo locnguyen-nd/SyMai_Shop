@@ -4,6 +4,7 @@ import { AGE_LABELS, CATEGORIES, DIAPER_SIZES, formatVND } from '../lib/format'
 import { EMPTY, PAGE_SIZE, PRICE_RANGES, filterIndex, fromSearch, isDefault, toSearch, type Filters, type IndexEntry } from '../lib/catalog'
 import { ProductCard } from './ProductCard'
 
+const BRAND_LIMIT = 7
 const jsonCache = new Map<string, Promise<unknown>>()
 function getJson<T>(url: string): Promise<T> {
   if (!jsonCache.has(url)) {
@@ -30,6 +31,7 @@ export default function CatalogView({ items, facets, total }: { items: Product[]
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
   const [, bump] = useState(0)
+  const [allBrands, setAllBrands] = useState(false)
   const products = useRef(new Map<string, Product>(items.map((p) => [p.slug, p])))
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -93,6 +95,8 @@ export default function CatalogView({ items, facets, total }: { items: Product[]
 
   const rows = slugs.map((s) => products.current.get(s)).filter((p): p is Product => !!p)
   const count = matches ? matches.length : total
+  // Tối đa 7 hãng; hãng đang được chọn luôn hiện để khách thấy mình đang lọc theo gì.
+  const visibleBrands = [...facets.brands.slice(0, BRAND_LIMIT), ...facets.brands.slice(BRAND_LIMIT).filter((b) => f.brands.includes(b.slug))]
   const sizes = facets.sizes.filter((s) => DIAPER_SIZES.includes(s))
   const activeCount = f.brands.length + (f.size ? 1 : 0) + (f.price ? 1 : 0)
   const waiting = needIndex && !index && !failed
@@ -102,7 +106,7 @@ export default function CatalogView({ items, facets, total }: { items: Product[]
     <div className="flex flex-col gap-4">
       <fieldset className="m-0 border-0 p-0">
         <legend className="mb-1 text-sm font-semibold">Hãng</legend>
-        {facets.brands.map((b) => (
+        {(allBrands ? facets.brands : visibleBrands).map((b) => (
           <label key={b.slug} className="flex min-h-11 items-center gap-3">
             <input
               type="checkbox"
@@ -115,6 +119,11 @@ export default function CatalogView({ items, facets, total }: { items: Product[]
             </span>
           </label>
         ))}
+        {facets.brands.length > BRAND_LIMIT && (
+          <button type="button" className="mt-1 inline-flex min-h-11 items-center font-semibold text-brand-700" aria-expanded={allBrands} onClick={() => setAllBrands((v) => !v)}>
+            {allBrands ? 'Thu gọn' : `Xem thêm ${facets.brands.length - visibleBrands.length} hãng`}
+          </button>
+        )}
       </fieldset>
       {sizes.length > 0 && (
         <fieldset className="m-0 border-0 p-0">
@@ -162,7 +171,7 @@ export default function CatalogView({ items, facets, total }: { items: Product[]
         id="q"
         type="search"
         className="input"
-        placeholder="Tìm sữa, bỉm… (gõ không dấu)"
+        placeholder="Tìm sữa, bỉm…"
         value={qInput}
         onChange={(e) => onSearch(e.target.value)}
       />

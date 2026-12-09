@@ -30,8 +30,11 @@ func Mount(v1 chi.Router, pool *pgxpool.Pool, tokens *auth.TokenManager, r2 R2Co
 		g.Get("/products/{id}", httpx.Handle(h.GetProduct))
 		g.Get("/brands", httpx.Handle(h.ListBrands))
 		g.Get("/categories", httpx.Handle(h.ListCategories))
+		g.Get("/product-groups", httpx.Handle(h.ListGroups))
 		g.Group(func(w chi.Router) {
 			w.Use(auth.RequireRole(auth.RoleOwner))
+			w.Post("/product-groups", httpx.Handle(h.CreateGroup))
+			w.Patch("/product-groups/{id}", httpx.Handle(h.PatchGroup))
 			w.Post("/products", httpx.Handle(h.CreateProduct))
 			w.Put("/products/{id}", httpx.Handle(h.UpdateProduct))
 			w.Patch("/products/{id}", httpx.Handle(h.PatchProduct))

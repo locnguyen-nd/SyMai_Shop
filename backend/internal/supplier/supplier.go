@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
+	"github.com/symaishop/symaishop/internal/platform/idempotency"
 )
 
 // Supplier là openapi Supplier.
@@ -46,11 +48,22 @@ type Service struct{ pool *pgxpool.Pool }
 func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
 
 // Mount: GET /suppliers (OWNER/STAFF), POST /suppliers (OWNER).
-func Mount(r chi.Router, svc *Service, tm *auth.TokenManager) {
+func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.Store) {
 	r.Group(func(g chi.Router) {
 		g.Use(auth.Authenticate(tm))
 		g.With(auth.RequireRole(auth.RoleOwner, auth.RoleStaff)).Get("/suppliers", httpx.Handle(svc.handleList))
 		g.With(auth.RequireRole(auth.RoleOwner)).Post("/suppliers", httpx.Handle(svc.handleCreate))
+		g.With(auth.RequireRole(auth.RoleOwner)).Get("/suppliers/{id}/debt", httpx.Handle(svc.handleDebt))
+		pay := g.With(auth.RequireRole(auth.RoleOwner))
+		if idem != nil {
+			pay = pay.With(func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					p, _ := auth.FromContext(r.Context())
+					idem.Middleware("supplier.payment:"+strconv.FormatInt(p.UserID, 10))(next).ServeHTTP(w, r)
+				})
+			})
+		}
+		pay.Post("/suppliers/{id}/payments", httpx.Handle(svc.handlePay))
 	})
 }
 

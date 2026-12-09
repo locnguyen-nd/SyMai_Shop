@@ -174,8 +174,9 @@ func (s *Service) CompleteReceipt(ctx context.Context, p auth.Principal, id int6
 	err := s.withTx(ctx, func(tx pgx.Tx) error {
 		var status string
 		var supplierID *int64
-		if err := tx.QueryRow(ctx, `SELECT status::text, supplier_id FROM goods_receipts WHERE id=$1 FOR UPDATE`, id).
-			Scan(&status, &supplierID); err != nil {
+		var totalAmount, paidAmount int64
+		if err := tx.QueryRow(ctx, `SELECT status::text, supplier_id, total_amount, paid_amount FROM goods_receipts WHERE id=$1 FOR UPDATE`, id).
+			Scan(&status, &supplierID, &totalAmount, &paidAmount); err != nil {
 			return notFoundOr(err, "receipt")
 		}
 		switch status {
@@ -287,6 +288,15 @@ func (s *Service) CompleteReceipt(ctx context.Context, p auth.Principal, id int6
 		}
 		if _, err := tx.Exec(ctx, `UPDATE goods_receipts SET status='COMPLETED', completed_at=now() WHERE id=$1`, id); err != nil {
 			return err
+		}
+		// Công nợ NCC: phần chưa trả (total - paid) ghi sổ cái RECEIPT (dương = shop nợ thêm). Chỉ chạy 1 lần vì
+		// phiếu COMPLETED đã return sớm ở trên.
+		if supplierID != nil && totalAmount > paidAmount {
+			if _, err := tx.Exec(ctx,
+				`INSERT INTO supplier_debt_ledger (supplier_id, type, amount, receipt_id, created_by) VALUES ($1,'RECEIPT',$2,$3,$4)`,
+				*supplierID, totalAmount-paidAmount, id, p.UserID); err != nil {
+				return err
+			}
 		}
 		if err := advancePurchaseOrder(ctx, tx, id); err != nil {
 			return err

@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { TextField } from '../../components/Field'
-import { call } from '../admin/http'
+import { call, errMsg } from '../admin/http'
+import { resizeToWebp } from '../products/image'
 
 export interface UnitOption {
   unit_id: number
@@ -51,12 +53,43 @@ export function ImageField({ label, value, onChange, required }: { label: string
   )
 }
 
-/** Khóa ảnh R2 (image_key/cover_key). Chưa có API upload ảnh chung nên nhập khóa đã có (vd. từ bảng media) — xem trước bằng URL backend trả về. */
-export function ImageKeyField({ label, value, previewUrl, onChange, required }: { label: string; value: string | null | undefined; previewUrl?: string | null; onChange: (v: string) => void; required?: boolean }) {
+/** Presigned PUT cho ảnh banner/bài viết (openapi 0.7.2: POST /admin/uploads/presign). Ảnh được thu nhỏ về WebP cạnh dài ≤ 1600 trước khi tải. */
+async function uploadMarketingImage(file: File, purpose: 'banner' | 'post'): Promise<string> {
+  const blob = await resizeToWebp(file, 1600)
+  const p = await call<{ key: string; put_url: string; content_type?: string }>('POST', '/admin/uploads/presign', { body: { purpose, content_type: 'image/webp', size: blob.size } })
+  const res = await fetch(p.put_url, { method: 'PUT', headers: { 'Content-Type': 'image/webp' }, body: blob })
+  if (!res.ok) throw new Error(`Tải ảnh lên thất bại (${res.status})`)
+  return p.key
+}
+
+/** Khóa ảnh R2 (image_key/cover_key): chọn ảnh để tải lên, hoặc dán khóa đã có. */
+export function ImageKeyField({ label, value, previewUrl, onChange, required, purpose }: { label: string; value: string | null | undefined; previewUrl?: string | null; onChange: (v: string) => void; required?: boolean; purpose: 'banner' | 'post' }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const [local, setLocal] = useState<string>()
+  const pick = async (file: File | undefined) => {
+    if (!file) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      const key = await uploadMarketingImage(file, purpose)
+      setLocal(URL.createObjectURL(file))
+      onChange(key)
+    } catch (e) {
+      setError(errMsg(e))
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <div className="flex flex-col gap-2 sm:col-span-full">
-      <TextField label={label} required={required} value={value ?? ''} onChange={(e) => onChange(e.target.value.trim())} placeholder="banners/ten-anh.webp" hint="Khóa tệp trên R2 (chưa có API tải ảnh lên cho banner/bài viết)" />
-      {previewUrl && <img src={previewUrl} alt="" className="max-h-24 w-auto self-start rounded-lg border border-line" />}
+      <TextField label={label} required={required} value={value ?? ''} onChange={(e) => onChange(e.target.value.trim())} placeholder={purpose === 'banner' ? 'banners/ten-anh.webp' : 'posts/ten-anh.webp'} hint="Chọn ảnh bên dưới để tự tải lên, hoặc dán khóa R2 đã có" />
+      <label className="inline-flex min-h-11 w-fit cursor-pointer items-center rounded-[10px] border border-line bg-white px-4 font-semibold text-ink-2 hover:bg-brand-50">
+        {busy ? 'Đang tải ảnh…' : 'Chọn ảnh tải lên'}
+        <input type="file" accept="image/*" className="sr-only" disabled={busy} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = '' }} />
+      </label>
+      {error && <p role="alert" className="m-0 text-sm text-red-700">{error}</p>}
+      {(local ?? previewUrl) && <img src={local ?? previewUrl ?? ''} alt="" className="max-h-24 w-auto self-start rounded-lg border border-line" />}
     </div>
   )
 }

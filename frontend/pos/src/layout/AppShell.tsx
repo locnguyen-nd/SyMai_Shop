@@ -6,6 +6,7 @@ import { Drawer } from '../components/Drawer'
 import { Icon } from '../components/Icon'
 import { cx } from '../components/cx'
 import { NAV, type NavItem } from './nav'
+import { useHiddenMenu } from './useHiddenMenu'
 import { NavBadge } from './NavBadge'
 import { Bell } from '../features/notifications/Bell'
 import { useRealtime } from '../features/notifications/useRealtime'
@@ -20,7 +21,8 @@ import { env } from '../lib/env'
 export function AppShell() {
   const user = useAuth((s) => s.user)
   useRealtime(!!user && !env.mock)
-  const items = useMemo(() => NAV.filter((n) => can(user, n.perm)), [user])
+  const hidden = useHiddenMenu()
+  const items = useMemo(() => NAV.filter((n) => can(user, n.perm) && !hidden.has(n.to)), [user, hidden])
   const bottom = useMemo(() => items.filter((n) => n.bottom).slice(0, 4), [items])
   const location = useLocation()
   // Drawer gắn với đường dẫn lúc mở → tự đóng khi điều hướng sang trang khác.

@@ -76,3 +76,22 @@ export function toReceiptInput(
     })),
   }
 }
+
+export type Suggestion = Schemas['ReceiptSuggestion']
+
+/**
+ * Điền gợi ý từ lần nhập trước (O-07) vào dòng mới: chỉ điền ô còn trống/mặc định, không đè giá trị người dùng đã gõ.
+ * Đơn vị gợi ý chỉ nhận khi còn nằm trong danh sách đơn vị của SP.
+ */
+export function applySuggestion(l: ReceiptLine, s: Suggestion | undefined): ReceiptLine {
+  if (!s?.found) return l
+  const unitOk = s.unit_id != null && l.units.some((u) => u.id === s.unit_id)
+  return {
+    ...l,
+    unitId: unitOk && l.unitCost === '' ? (s.unit_id as number) : l.unitId,
+    qty: l.qty === '1' && s.qty ? String(s.qty) : l.qty,
+    unitCost: l.unitCost === '' && s.unit_cost != null ? String(s.unit_cost) : l.unitCost,
+    batchCode: l.batchCode === '' && s.batch_code ? s.batch_code : l.batchCode,
+    expiry: l.expiry === '' && l.trackExpiry && s.suggested_expiry ? s.suggested_expiry : l.expiry,
+  }
+}

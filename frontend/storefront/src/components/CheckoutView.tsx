@@ -10,6 +10,7 @@ import { FLAGS } from '../lib/flags'
 import { useQuote } from '../lib/useQuote'
 import { mergeGifts } from '../lib/gifts'
 import { CartGiftLines, GiftNotices } from './GiftPromo'
+import { FREE_SHIP_TEXT, SHIP_OUTSIDE_NOTE, deliveryEta, isYenThanhAddress } from '../lib/config'
 
 type Errors = Partial<Record<'name' | 'phone' | 'address' | 'form', string>>
 
@@ -243,6 +244,10 @@ export default function CheckoutView() {
             Địa chỉ giao
             <input className="input text-ink" autoComplete="street-address" value={address} onChange={(e) => setAddress(e.target.value)} aria-invalid={!!errors.address} aria-describedby="e-address" />
             {fieldErr(errors.address, 'e-address')}
+            <span data-testid="ship-note" className={isYenThanhAddress(address) ? 'text-mint-800' : 'text-amber-800'}>
+              {isYenThanhAddress(address) ? FREE_SHIP_TEXT + '.' : SHIP_OUTSIDE_NOTE}
+            </span>
+            <span data-testid="eta-note">{deliveryEta()}</span>
           </label>
         )}
         <fieldset className="m-0 grid grid-cols-2 gap-2 border-0 p-0">

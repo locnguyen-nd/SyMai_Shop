@@ -162,6 +162,16 @@ export function ReturnsPage() {
     else submit.mutate({ exchange })
   }
 
+  /** Gõ đủ số điện thoại (≥ 9 số) thì tự tìm, khỏi bấm nút. */
+  function onPhone(v: string) {
+    setPhone(v)
+    if (v.length >= 9) {
+      setOrder(null)
+      setResult(null)
+      setSearched({ q: qText.trim(), phone: v, date })
+    }
+  }
+
   function search(e: React.FormEvent) {
     e.preventDefault()
     if (!qText.trim() && !phone.trim() && !date) return // BE: cần ≥ 1 tiêu chí (422)
@@ -198,9 +208,9 @@ export function ReturnsPage() {
       <Card className="mb-4">
         <form onSubmit={search} className="flex flex-col gap-3">
           <FormGrid cols={3}>
-            <TextField label="Mã hóa đơn" placeholder="Quét hoặc nhập mã" value={qText} onChange={(e) => setQText(e.target.value)} autoFocus />
-            <TextField label="SĐT khách" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))} />
-            <TextField label="Ngày mua" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <TextField label="SĐT khách" inputMode="tel" autoFocus hint="Nhập số điện thoại, hệ thống tự tìm các hóa đơn của khách để chọn" value={phone} onChange={(e) => onPhone(e.target.value.replace(/\D/g, ''))} />
+            <TextField label="Mã hóa đơn (nếu có)" placeholder="Quét hoặc nhập mã" value={qText} onChange={(e) => setQText(e.target.value)} />
+            <TextField label="Ngày mua (nếu có)" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </FormGrid>
           <Button type="submit" size="lg" disabled={!qText.trim() && !phone && !date}>Tìm hóa đơn</Button>
         </form>

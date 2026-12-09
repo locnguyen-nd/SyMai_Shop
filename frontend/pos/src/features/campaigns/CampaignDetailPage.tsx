@@ -14,7 +14,7 @@ import { Modal } from '../pos/Modal'
 import { campaignApi, campaignKeys, downloadNumbersCsv } from './api'
 import { KIND_LABEL, PRIZE_KIND_LABEL, STATE_LABEL, STATE_TONE, STATUS_LABEL, STATUS_TONE, csvFileName, nextActions, parseNumbers, pct, problemMessages } from './logic'
 
-const SHOP_URL = 'https://shop.symaishop.vn'
+const SHOP_URL = 'https://symaishop.com'
 
 function Stat({ label, value, testid }: { label: string; value: string | number; testid?: string }) {
   return (

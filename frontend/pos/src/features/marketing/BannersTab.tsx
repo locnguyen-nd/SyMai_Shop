@@ -39,7 +39,7 @@ export function BannersTab() {
         <FormGrid>
           <TextField label="Tiêu đề" required value={v.title} onChange={(e) => set({ title: e.target.value })} />
           <TextField label="Phụ đề" value={v.subtitle ?? ''} onChange={(e) => set({ subtitle: e.target.value || null })} />
-          <ImageKeyField label="Ảnh banner" required value={v.image_key} previewUrl={v.image_url} onChange={(image_key) => set({ image_key })} />
+          <ImageKeyField purpose="banner" label="Ảnh banner" required value={v.image_key} previewUrl={v.image_url} onChange={(image_key) => set({ image_key })} />
           <TextField label="Thứ tự" inputMode="numeric" value={String(v.sort_order ?? 0)} onChange={(e) => set({ sort_order: Number(e.target.value.replace(/\D/g, '')) || 0 })} />
           <SelectField label="Trạng thái" value={v.is_active === false ? 'off' : 'on'} onChange={(e) => set({ is_active: e.target.value === 'on' })}>
             <option value="on">Đang bật</option>

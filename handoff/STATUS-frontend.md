@@ -97,3 +97,12 @@ Quy ước: tối đa 2 agent Sonnet 5.5; mock MSW bám `docs/04-api/openapi.yam
 - **Đổi trả**: dùng `GET /orders/lookup` + `returned_qty`.
 - **Sổ quỹ `/cashbook`** và **đặt hàng NCC `/purchase-orders`**: mới chạy trên mock. Spec còn thiếu: schema response cho categories/recurring/cashbook/net-profit/PO; hủy PO; sửa/xóa danh mục. `from-low-stock` tạo PO DRAFT ngay. `ReceiptsPage` chưa đọc `?draft=`.
 - **Kiểm tra**: `gen:api`, `pnpm -r build`, `-r lint`, `-r test` sạch (pos 166, storefront 17, ui 3 test pass; lint chỉ còn warning react-refresh). Đã sửa lỗi kiểu `PoEditor.tsx`, `lib/print.ts`, `CheckoutView.tsx` và lint `Bell.tsx`.
+
+## Quản trị đợt 2 (09/12, PR 10)
+- **Nguyên nhân "route not found"** (kiểm kho, khách, NCC, Marketing & Blog): `origin/main` chưa có backend lô 6; PR 10 gộp `feat/backend-lot6` vào. Merge PR 10 rồi deploy lại backend là hết.
+- Tổng quan có "Đơn gần đây"; Đổi trả tìm theo SĐT (≥ 9 số tự tìm) rồi chọn hóa đơn; Đơn web có nút "Xác nhận tất cả".
+- Sản phẩm: cột ảnh nhỏ bấm xem ảnh lớn, mã SKU tự gợi ý từ tên và không trùng (thêm `-2`, `-3`), nút Xóa = ngừng bán (`is_active=false`, `Bán lại` để khôi phục). Spec openapi thêm `is_active`, `is_web_visible` vào `ProductInput` (backend đã nhận sẵn).
+- Cài đặt: tab "Menu" cho OWNER ẩn/hiện mục menu (khóa `menu_hidden`, backend thêm vào `settingDefs`, chưa biên dịch được ở máy này).
+- Báo cáo: chọn nhanh kỳ, thẻ KPI so kỳ trước, tỉ trọng doanh thu theo kênh.
+- **Thiếu backend (chưa làm nút Xóa)**: nhà cung cấp, khách hàng chưa có DELETE hoặc `is_active`; phiếu nhập/đơn đã có Hủy. Cần backend bổ sung rồi nối nút.
+- Chưa chạy được e2e với backend thật (Docker treo, cần khởi động lại Docker Desktop).

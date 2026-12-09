@@ -20,6 +20,7 @@ import (
 	"github.com/symaishop/symaishop/internal/cash"
 	"github.com/symaishop/symaishop/internal/catalog"
 	"github.com/symaishop/symaishop/internal/label"
+	"github.com/symaishop/symaishop/internal/marketing"
 	"github.com/symaishop/symaishop/internal/notify"
 	"github.com/symaishop/symaishop/internal/order"
 	"github.com/symaishop/symaishop/internal/outbox"
@@ -205,6 +206,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		func(n int) { log.Info("recurring expenses posted", "entries", n) })
 
 	// S-01: nhãn AUTO "Date xa" tính lại mỗi 15 phút
+	go marketing.NewService(pool).RunScheduler(ctx, time.Minute, func(err error) { log.Warn("publish scheduled posts failed", "err", err) })
 	go label.NewService(pool).RunAuto(ctx, 15*time.Minute, func(err error) { log.Warn("auto labels failed", "err", err) })
 
 	// B-23: worker đọc phiếu NCC bằng AI (chỉ làm việc khi cờ ocr_receipt bật và có scan PENDING)

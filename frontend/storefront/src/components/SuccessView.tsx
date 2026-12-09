@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import type { StoreOrderResult } from '../lib/types'
 import { formatVND } from '../lib/format'
 import { loadLastOrder } from '../lib/storage'
+import WheelBanner from './lottery/WheelBanner'
 import { orderGifts } from '../lib/gifts'
 import { OrderGifts } from './GiftPromo'
-import WheelBanner from './lottery/WheelBanner'
 
 const BANKS: Record<string, string> = { '970436': 'Vietcombank', '970422': 'MB Bank', '970415': 'VietinBank', '970418': 'BIDV', '970407': 'Techcombank' }
 

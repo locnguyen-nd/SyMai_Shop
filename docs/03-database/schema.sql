@@ -9,13 +9,10 @@
 --         orders/order_items thêm cột voucher/promotion.
 --   v0.3  Mục 10–13: thành viên & tích điểm, kiểm kê mobile theo lô, công nợ NCC, view lãi gộp theo lô.
 --         Chỉ THÊM bảng/cột/view, không đổi bảng cũ → đặt ở migration 0002+.
---   v0.7.0 Mục 21: chương trình C "Tặng quà khi mua" (promotions mở rộng, promotion_buy_conditions, promotion_gifts, products.promo_excluded/is_gift_only,
---         order_returns.gift_deduction, approval GIFT_REMOVE). Migration 0270_gift_promotions.sql; promotion_items.gift_* deprecated.
---   v0.7.1 Đồng bộ code lô 6: v_batch_profit.day tính theo ngày Việt Nam ((completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) — migration 0260_batch_profit_vn_day.sql
---         (cột/kiểu giữ nguyên nên v_net_profit_month vẫn dùng được). product_groups/products.group_id/variant_values đã khớp migration 0250_product_groups.sql (không đổi schema).
---         Ghi chú: vouchers.usage_limit hiển thị ở API là `total_limit`; promotion_items.per_order_limit lưu `per_customer_limit` của flash sale. Số migration kế: 0280+.
 --   v0.7.0 Mục 21: chương trình khuyến mại may rủi (campaigns, campaign_prizes, campaign_spins, campaign_numbers) — migration 0280.
 --   v0.7.1 Mục 21: vòng quay A: campaign_spins.spin_no (nhiều lượt/đơn), points_granted, pickup_code duy nhất, vouchers.allowed_phone — migration 0281.
+--   v0.7.0 (C) Mục 21b: chương trình C "Tặng quà khi mua" (promotions mở rộng, promotion_buy_conditions, promotion_gifts, products.promo_excluded/is_gift_only,
+--         order_returns.gift_deduction, approval GIFT_REMOVE). Migration 0270_gift_promotions.sql; promotion_items.gift_* deprecated.
 -- =====================================================================
 
 CREATE EXTENSION IF NOT EXISTS unaccent;
@@ -849,7 +846,7 @@ ALTER TYPE movement_type ADD VALUE IF NOT EXISTS 'SUPPLIER_RETURN';
 -- 13. Lãi gộp theo lô — v0.3 (L-01)
 -- ---------------------------------------------------------------------
 CREATE VIEW v_batch_profit AS
-SELECT (o.completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day, o.channel, b.id AS batch_id, b.batch_code, b.expiry_date,
+SELECT o.completed_at::date AS day, o.channel, b.id AS batch_id, b.batch_code, b.expiry_date,
        p.id AS product_id, p.name AS product_name, p.brand_id, b.supplier_id, oi.promotion_id,
        (oib.base_qty - oib.returned_qty) AS qty_sold_base,
        -- doanh thu dòng phân bổ theo tỉ lệ base_qty của lô trong dòng
@@ -1249,40 +1246,6 @@ CREATE INDEX ix_store_events_time ON store_events(occurred_at, name);
 -- Job hằng đêm xóa bản ghi cũ hơn 90 ngày.
 
 -- ---------------------------------------------------------------------
--- 21. v0.7.0 — chương trình C "Tặng quà khi mua" (TASK-P-01, migration 0270). Spec: docs/01-requirements/promo-gifts-lucky-draw.md mục 4, 12.
--- ---------------------------------------------------------------------
-ALTER TABLE promotions
-    ADD COLUMN min_order_amount BIGINT NOT NULL DEFAULT 0 CHECK (min_order_amount >= 0),   -- ngưỡng tổng tiền hàng (không tính quà)
-    ADD COLUMN repeatable   BOOLEAN NOT NULL DEFAULT FALSE,                                  -- nhân bội: mua gấp k lần, tặng gấp k lần
-    ADD COLUMN max_repeat   INT NOT NULL DEFAULT 1 CHECK (max_repeat >= 1),
-    ADD COLUMN gift_quota   INT CHECK (gift_quota IS NULL OR gift_quota >= 0),               -- tổng số "bộ quà" (số lần k) được tặng; NULL = không giới hạn
-    ADD COLUMN gift_given   INT NOT NULL DEFAULT 0 CHECK (gift_given >= 0),                  -- cộng trong TX tạo đơn, trừ lại khi hủy đơn web
-    ADD COLUMN on_gift_out  TEXT NOT NULL DEFAULT 'SKIP' CHECK (on_gift_out IN ('SKIP','BLOCK')),
-    ADD COLUMN stackable    BOOLEAN NOT NULL DEFAULT FALSE;                                   -- lưu sẵn; chưa có tác dụng tới khi có voucher (B-13)
-CREATE TABLE promotion_buy_conditions (            -- điều kiện mua (AND): đủ min_qty của từng unit_id (đúng đơn vị bán)
-    id           BIGSERIAL PRIMARY KEY,
-    promotion_id BIGINT NOT NULL REFERENCES promotions(id) ON DELETE CASCADE,
-    unit_id      BIGINT NOT NULL REFERENCES product_units(id),
-    min_qty      INT NOT NULL CHECK (min_qty > 0),
-    UNIQUE (promotion_id, unit_id)
-);
-CREATE INDEX ix_promo_buy_unit ON promotion_buy_conditions(unit_id);
-CREATE TABLE promotion_gifts (
-    id           BIGSERIAL PRIMARY KEY,
-    promotion_id BIGINT NOT NULL REFERENCES promotions(id) ON DELETE CASCADE,
-    unit_id      BIGINT NOT NULL REFERENCES product_units(id),
-    qty          INT NOT NULL CHECK (qty > 0),
-    UNIQUE (promotion_id, unit_id)
-);
-CREATE INDEX ix_promo_gift_unit ON promotion_gifts(unit_id);
--- promotion_items.gift_unit_id / gift_qty: DEPRECATED, đã chuyển sang 2 bảng trên (KM nhiều dòng quà được tách thành nhiều KM).
-ALTER TABLE products
-    ADD COLUMN promo_excluded BOOLEAN NOT NULL DEFAULT FALSE,   -- ND100: sữa thay thế sữa mẹ < 24 tháng; không là điều kiện/quà, không áp KM
-    ADD COLUMN is_gift_only   BOOLEAN NOT NULL DEFAULT FALSE;   -- hàng quà tặng: nhập kho/lô/HSD bình thường nhưng không bán lẻ (POS lookup, storefront)
--- order_items.promotion_id, order_items.is_gift: đã có từ mục 9; dòng quà: unit_price=0, line_total=0, giá vốn FEFO vào cogs_amount.
-CREATE INDEX ix_order_items_promotion ON order_items(promotion_id) WHERE promotion_id IS NOT NULL;
-ALTER TABLE order_returns ADD COLUMN gift_deduction BIGINT NOT NULL DEFAULT 0 CHECK (gift_deduction >= 0);  -- giá bán lẻ quà khách không trả, đã trừ khỏi refund_amount
--- approval_tokens.action thêm 'GIFT_REMOVE' (bỏ/đổi quà tự chèn ở POS).
 -- 21. v0.7.0 — chương trình khuyến mại may rủi dùng chung A (WHEEL) + B (NUMBER)
 --     Migration 0280_campaigns.sql. Spec: docs/01-requirements/promo-gifts-lucky-draw.md mục 6 và 13.
 --     campaign_spins dùng cho A (API P-04, migration 0281 bổ sung cột). Mọi giải/số gắn SĐT chuẩn hóa 84xxxxxxxxx.
@@ -1351,6 +1314,41 @@ CREATE INDEX ix_campaign_numbers_prize ON campaign_numbers(prize_id) WHERE prize
 CREATE INDEX ix_campaign_numbers_pickup ON campaign_numbers(state) WHERE state = 'PENDING_PICKUP';
 CREATE INDEX ix_campaign_numbers_ip ON campaign_numbers(campaign_id, ip_hash);
 -- Số B hiển thị đệm 0 theo số chữ số của number_max (0001–9999 -> "0237"). Job hằng giờ chuyển PENDING_PICKUP quá pickup_days sang EXPIRED.
+-- ---------------------------------------------------------------------
+-- 21b. v0.7.0 — chương trình C "Tặng quà khi mua" (TASK-P-01, migration 0270). Spec: docs/01-requirements/promo-gifts-lucky-draw.md mục 4, 12.
+-- ---------------------------------------------------------------------
+ALTER TABLE promotions
+    ADD COLUMN min_order_amount BIGINT NOT NULL DEFAULT 0 CHECK (min_order_amount >= 0),   -- ngưỡng tổng tiền hàng (không tính quà)
+    ADD COLUMN repeatable   BOOLEAN NOT NULL DEFAULT FALSE,                                  -- nhân bội: mua gấp k lần, tặng gấp k lần
+    ADD COLUMN max_repeat   INT NOT NULL DEFAULT 1 CHECK (max_repeat >= 1),
+    ADD COLUMN gift_quota   INT CHECK (gift_quota IS NULL OR gift_quota >= 0),               -- tổng số "bộ quà" (số lần k) được tặng; NULL = không giới hạn
+    ADD COLUMN gift_given   INT NOT NULL DEFAULT 0 CHECK (gift_given >= 0),                  -- cộng trong TX tạo đơn, trừ lại khi hủy đơn web
+    ADD COLUMN on_gift_out  TEXT NOT NULL DEFAULT 'SKIP' CHECK (on_gift_out IN ('SKIP','BLOCK')),
+    ADD COLUMN stackable    BOOLEAN NOT NULL DEFAULT FALSE;                                   -- lưu sẵn; chưa có tác dụng tới khi có voucher (B-13)
+CREATE TABLE promotion_buy_conditions (            -- điều kiện mua (AND): đủ min_qty của từng unit_id (đúng đơn vị bán)
+    id           BIGSERIAL PRIMARY KEY,
+    promotion_id BIGINT NOT NULL REFERENCES promotions(id) ON DELETE CASCADE,
+    unit_id      BIGINT NOT NULL REFERENCES product_units(id),
+    min_qty      INT NOT NULL CHECK (min_qty > 0),
+    UNIQUE (promotion_id, unit_id)
+);
+CREATE INDEX ix_promo_buy_unit ON promotion_buy_conditions(unit_id);
+CREATE TABLE promotion_gifts (
+    id           BIGSERIAL PRIMARY KEY,
+    promotion_id BIGINT NOT NULL REFERENCES promotions(id) ON DELETE CASCADE,
+    unit_id      BIGINT NOT NULL REFERENCES product_units(id),
+    qty          INT NOT NULL CHECK (qty > 0),
+    UNIQUE (promotion_id, unit_id)
+);
+CREATE INDEX ix_promo_gift_unit ON promotion_gifts(unit_id);
+-- promotion_items.gift_unit_id / gift_qty: DEPRECATED, đã chuyển sang 2 bảng trên (KM nhiều dòng quà được tách thành nhiều KM).
+ALTER TABLE products
+    ADD COLUMN promo_excluded BOOLEAN NOT NULL DEFAULT FALSE,   -- ND100: sữa thay thế sữa mẹ < 24 tháng; không là điều kiện/quà, không áp KM
+    ADD COLUMN is_gift_only   BOOLEAN NOT NULL DEFAULT FALSE;   -- hàng quà tặng: nhập kho/lô/HSD bình thường nhưng không bán lẻ (POS lookup, storefront)
+-- order_items.promotion_id, order_items.is_gift: đã có từ mục 9; dòng quà: unit_price=0, line_total=0, giá vốn FEFO vào cogs_amount.
+CREATE INDEX ix_order_items_promotion ON order_items(promotion_id) WHERE promotion_id IS NOT NULL;
+ALTER TABLE order_returns ADD COLUMN gift_deduction BIGINT NOT NULL DEFAULT 0 CHECK (gift_deduction >= 0);  -- giá bán lẻ quà khách không trả, đã trừ khỏi refund_amount
+-- approval_tokens.action thêm 'GIFT_REMOVE' (bỏ/đổi quà tự chèn ở POS).
 
 INSERT INTO warehouses(code, name) VALUES ('MAIN', 'Sỹ Mai Shop');
 INSERT INTO member_tiers(code, name, min_spend_12m, earn_multiplier, sort_order) VALUES

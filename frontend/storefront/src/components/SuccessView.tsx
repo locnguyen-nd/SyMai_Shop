@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { StoreOrderResult } from '../lib/types'
 import { formatVND } from '../lib/format'
 import { loadLastOrder } from '../lib/storage'
+import WheelBanner from './lottery/WheelBanner'
 import { orderGifts } from '../lib/gifts'
 import { OrderGifts } from './GiftPromo'
 
@@ -90,6 +91,7 @@ export default function SuccessView() {
       <a href={order.messenger_link} target="_blank" rel="noopener noreferrer" className="btn w-full bg-messenger !text-white">
         Gửi qua Messenger
       </a>
+      <WheelBanner />
       <a href="/danh-muc" className="inline-flex min-h-11 min-w-11 items-center font-semibold">
         Tiếp tục mua sắm
       </a>

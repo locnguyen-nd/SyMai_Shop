@@ -97,3 +97,6 @@ Lưu ý spec mới (0.6.2): thêm bảng `order_returns`/`order_return_items`/`o
 
 ## Hàng đợi lô 6 (chưa làm)
 Endpoint admin cho khuyến mãi / voucher / banner / bài viết; kiểm kho (stocktake) mobile; `batch-profit`; `stock-value`; loyalty; `suppliers/{id}/debt`; `product-groups`; `receipt-suggestions`; CORS /v1 (luồng Oracle); badge PENDING `/me/home`; PDF đơn đặt hàng NCC; đo p95 trên VPS.
+
+## Nhánh feat/lucky-draw (08/12): TASK-P-03 chương trình B "Quay lấy số"
+Code xong, IN_TEST: migration `0280_campaigns.sql`, `internal/campaign`, openapi/schema 0.7.0. Chưa chạy được test tích hợp (không có Postgres): chạy `go test ./internal/campaign/` trên DB thật trước khi review. Chương trình A (check/spin) chưa làm. Chi tiết: `handoff/TASK-P-03.md`.

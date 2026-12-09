@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/symaishop/symaishop/internal/campaign"
 	"github.com/symaishop/symaishop/internal/cash"
 	"github.com/symaishop/symaishop/internal/catalog"
 	"github.com/symaishop/symaishop/internal/label"
@@ -210,6 +211,11 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	go receiptscan.NewService(pool, receiptscan.R2Fetcher{Cfg: catalog.R2FromEnv(os.Getenv)}).Run(ctx)
 
 	go outbox.New(pool, log, notifySvc.Notifiers()...).Run(ctx) // I-02: dispatcher outbox
+
+	// P-03: hết hạn nhận quà (quay lấy số/vòng quay) mỗi giờ
+	go campaign.NewService(pool, log, campaign.ConfigFromEnv(os.Getenv), nil).RunExpiry(ctx, time.Hour,
+		func(err error) { log.Warn("campaign pickup expiry failed", "err", err) },
+		func(n int64) { log.Info("campaign prizes expired", "count", n) })
 
 	go printing.NewService(pool).RunReaper(ctx, 10*time.Second, func(err error) { log.Warn("print reaper failed", "err", err) })
 

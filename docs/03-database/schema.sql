@@ -155,6 +155,7 @@ CREATE TABLE suppliers (
     address         TEXT,
     note            TEXT,
     kv_supplier_id  TEXT,
+    is_active       BOOLEAN NOT NULL DEFAULT true,  -- xóa mềm (migration 0290)
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -273,6 +274,7 @@ CREATE TABLE customers (
     zalo_user_id    TEXT,                           -- follower OA (nếu có)
     messenger_psid  TEXT,
     kv_customer_id  TEXT,
+    is_active       BOOLEAN NOT NULL DEFAULT true,  -- xóa mềm (migration 0290)
     search_text     TEXT GENERATED ALWAYS AS (f_unaccent(name || ' ' || coalesce(phone,'') || ' ' || coalesce(code,''))) STORED,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()

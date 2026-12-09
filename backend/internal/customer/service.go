@@ -224,7 +224,7 @@ func getCustomer(ctx context.Context, q queryer, id int64) (*Customer, error) {
 
 // List tìm theo SĐT/tên/mã không dấu. hasDebt lọc khách có số dư > 0.
 func (s *Service) List(ctx context.Context, q string, hasDebt bool, limit, offset int) ([]Customer, error) {
-	var conds []string
+	conds := []string{"c.is_active"}
 	var args []any
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
 	for _, t := range strings.Fields(q) {
@@ -504,4 +504,22 @@ func (s *Service) PayDebt(ctx context.Context, p auth.Principal, customerID int6
 		return nil, err
 	}
 	return &out, nil
+}
+
+// Deactivate xóa mềm khách (is_active=false). Còn công nợ khác 0 -> 409 CUSTOMER_HAS_DEBT. SĐT vẫn giữ nên không tạo trùng.
+func (s *Service) Deactivate(ctx context.Context, id int64) error {
+	var bal int64
+	err := s.pool.QueryRow(ctx,
+		`SELECT COALESCE(d.balance,0)::bigint FROM customers c LEFT JOIN v_customer_debt d ON d.customer_id = c.id WHERE c.id=$1 AND c.is_active`, id).Scan(&bal)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpx.NotFound("customer not found")
+	}
+	if err != nil {
+		return err
+	}
+	if bal != 0 {
+		return httpx.Conflict("CUSTOMER_HAS_DEBT", "Khách còn công nợ", fmt.Sprintf("debt balance %d must be settled before deleting", bal))
+	}
+	_, err = s.pool.Exec(ctx, `UPDATE customers SET is_active=false, updated_at=now() WHERE id=$1`, id)
+	return err
 }

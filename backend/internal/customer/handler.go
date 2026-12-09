@@ -22,6 +22,7 @@ func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.
 		c.Get("/", httpx.Handle(h.List))
 		c.Post("/", httpx.Handle(h.Create))
 		c.Get("/lookup", httpx.Handle(h.Lookup))
+		c.With(auth.RequireRole(auth.RoleOwner)).Delete("/{id}", httpx.Handle(h.Delete))
 		c.Get("/{id}/history", httpx.Handle(h.History))
 		c.Get("/{id}/debt", httpx.Handle(h.Debt))
 		c.With(idem.Middleware("payment")).Post("/{id}/debt-payments", httpx.Handle(h.PayDebt))
@@ -145,5 +146,17 @@ func (h *Handler) PayDebt(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusCreated, res)
+	return nil
+}
+
+func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if err := h.Svc.Deactivate(r.Context(), id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

@@ -42,6 +42,8 @@ export const CODE_MESSAGE: Record<string, string> = {
   STOCKTAKE_NOT_CANCELLABLE: 'Phiên đã duyệt hoặc đã hủy nên không hủy được nữa.',
   INSUFFICIENT_POINTS: 'Khách không đủ điểm để đổi.',
   AMOUNT_EXCEEDS_DEBT: 'Số tiền lớn hơn công nợ còn lại.',
+  SUPPLIER_HAS_DEBT: 'Nhà cung cấp còn công nợ. Thanh toán hết nợ rồi mới xóa được.',
+  CUSTOMER_HAS_DEBT: 'Khách còn công nợ. Thu hết nợ rồi mới xóa được.',
   LAST_OWNER: 'Không thể khóa hoặc hạ quyền chủ shop cuối cùng.',
 }
 

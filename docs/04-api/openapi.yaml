@@ -1522,6 +1522,15 @@ paths:
       responses:
         '201': { description: Created }
         '409': { description: PHONE_EXISTS }
+  /customers/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    delete:
+      tags: [customers]
+      description: OWNER. Xóa mềm (is_active=false), ẩn khỏi danh sách; còn công nợ khác 0 -> 409 `CUSTOMER_HAS_DEBT`.
+      responses:
+        '204': { description: Đã xóa }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
   /customers/{id}/debt:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     get:
@@ -2685,6 +2694,15 @@ paths:
       tags: [suppliers]
       requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/Supplier' } } } }
       responses: { '201': { description: Created } }
+  /suppliers/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    delete:
+      tags: [suppliers]
+      description: OWNER. Xóa mềm (is_active=false), ẩn khỏi danh sách; còn công nợ khác 0 -> 409 `SUPPLIER_HAS_DEBT`.
+      responses:
+        '204': { description: Đã xóa }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
   /suppliers/{id}/debt:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     get:

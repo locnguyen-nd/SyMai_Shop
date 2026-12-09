@@ -4,8 +4,8 @@ Workspace pnpm gồm:
 
 | Thư mục | Nội dung | Stack |
 |---|---|---|
-| `pos/` | App POS + Admin + kiểm kho (một app, phân quyền theo role), PWA — `pos.symaishop.vn` | React 18, Vite 8, Tailwind 4, React Router 7, TanStack Query, Zustand |
-| `storefront/` | Website đặt hàng — `shop.symaishop.vn` (làm từ F-04/F-07) | Astro + React islands |
+| `pos/` | App POS + Admin + kiểm kho (một app, phân quyền theo role), PWA — `pos.symaishop.com` | React 18, Vite 8, Tailwind 4, React Router 7, TanStack Query, Zustand |
+| `storefront/` | Website đặt hàng — `symaishop.com` (làm từ F-04/F-07) | Astro + React islands |
 | `packages/api/` | Types sinh từ `docs/04-api/openapi.yaml`, client `openapi-fetch`, mock MSW bám spec | TypeScript, MSW 3 |
 
 Yêu cầu: Node 24 (có sẵn). Không cần cài pnpm toàn cục, gọi qua `npx pnpm@10.26.0`.

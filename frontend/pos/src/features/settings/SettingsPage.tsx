@@ -10,17 +10,19 @@ import { errMsg } from '../admin/http'
 import { Notice, Tabs, Toggle, toNum } from '../admin/ui'
 import { PrintersTab } from './PrintersTab'
 import { OutboxTab } from './OutboxTab'
+import { MenuTab } from './MenuTab'
 import { LabelsAdmin } from '../labels/LabelsAdmin'
 import { UsersTab } from './UsersTab'
 import { BANKS, SECRET_MASK, changedKeys, type Settings } from './types'
 
-type Tab = 'shop' | 'bank' | 'users' | 'notify' | 'outbox' | 'limits' | 'loyalty' | 'printers' | 'labels' | 'flags'
+type Tab = 'shop' | 'bank' | 'users' | 'notify' | 'outbox' | 'menu' | 'limits' | 'loyalty' | 'printers' | 'labels' | 'flags'
 const TABS = [
   { key: 'shop', label: 'Thông tin shop' },
   { key: 'bank', label: 'Ngân hàng VietQR' },
   { key: 'users', label: 'Người dùng' },
   { key: 'notify', label: 'Kênh thông báo' },
   { key: 'outbox', label: 'Zalo Bot & gửi lỗi' },
+  { key: 'menu', label: 'Menu hiển thị' },
   { key: 'limits', label: 'Ngưỡng' },
   { key: 'loyalty', label: 'Điểm thưởng' },
   { key: 'printers', label: 'Máy in' },
@@ -40,7 +42,7 @@ export function SettingsPage() {
     <div>
       <PageHeader title="Cài đặt" />
       <Tabs tabs={[...TABS]} value={tab} onChange={setTab} label="Nhóm cài đặt" />
-      {tab === 'outbox' ? <OutboxTab /> : tab === 'users' ? <UsersTab pinMax={q.data?.pin_max_attempts ?? 5} lockMin={q.data?.pin_lock_minutes ?? 15} /> : tab === 'labels' ? <LabelsAdmin /> : tab === 'printers' ? <PrintersTab flags={q.data?.feature_flags} shopName={q.data?.shop_name} /> : q.error ? (
+      {tab === 'menu' ? <MenuTab hidden={q.data?.menu_hidden} /> : tab === 'outbox' ? <OutboxTab /> : tab === 'users' ? <UsersTab pinMax={q.data?.pin_max_attempts ?? 5} lockMin={q.data?.pin_lock_minutes ?? 15} /> : tab === 'labels' ? <LabelsAdmin /> : tab === 'printers' ? <PrintersTab flags={q.data?.feature_flags} shopName={q.data?.shop_name} /> : q.error ? (
         <ErrorState error={q.error} onRetry={() => void q.refetch()} />
       ) : !q.data ? (
         <Spinner />
@@ -51,7 +53,7 @@ export function SettingsPage() {
   )
 }
 
-function Section({ tab, settings }: { tab: Exclude<Tab, 'users' | 'printers' | 'labels' | 'outbox'>; settings: Settings }) {
+function Section({ tab, settings }: { tab: Exclude<Tab, 'users' | 'printers' | 'labels' | 'outbox' | 'menu'>; settings: Settings }) {
   const qc = useQueryClient()
   const [draft, setDraft] = useState<Settings>(structuredClone(settings))
   const [saved, setSaved] = useState(false)

@@ -9329,6 +9329,11 @@ export interface components {
              */
             shop_zalo_url?: string;
             /**
+             * @description Đường dẫn menu quản trị bị ẩn (bỏ dấu / đầu), cách nhau dấu phẩy. Chỉ OWNER đổi; có trong /settings/public. Tổng quan và Cài đặt không ẩn được.
+             * @example labels,migrate
+             */
+            menu_hidden?: string;
+            /**
              * @description Link Messenger (m.me), ?ref=order_<mã> được thêm ở client. Rỗng → client dùng shop_facebook_url cho nút Messenger (không gắn ref)
              * @example https://m.me/<page>
              */
@@ -9946,6 +9951,9 @@ export interface components {
             tags?: string[];
             min_stock?: number;
             track_expiry?: boolean;
+            /** @description Vắng = giữ nguyên (tạo mới mặc định true). false = ngừng bán (xóa mềm). */
+            is_active?: boolean;
+            is_web_visible?: boolean;
             /** @description Phải có đúng 1 unit is_base=true, factor=1. */
             units: {
                 id?: number;

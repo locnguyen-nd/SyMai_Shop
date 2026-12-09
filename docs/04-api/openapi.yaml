@@ -3108,6 +3108,7 @@ components:
         shop_facebook_url: { type: string, example: 'https://www.facebook.com/share/18cKb1k1kH/', description: 'Link trang Facebook của shop (không kèm tham số theo dõi như mibextid)' }
         shop_hours: { type: string, example: '07:30–21:00 hằng ngày', description: 'Giờ mở cửa, hiển thị footer/trang giới thiệu/hóa đơn; chuỗi rỗng = không hiển thị' }
         shop_zalo_url: { type: string, example: 'https://zalo.me/0965789728', description: 'Link Zalo cho nút nổi và trang thành công' }
+        menu_hidden: { type: string, example: 'labels,migrate', description: 'Đường dẫn menu quản trị bị ẩn (bỏ dấu / đầu), cách nhau dấu phẩy. Chỉ OWNER đổi; có trong /settings/public. Tổng quan và Cài đặt không ẩn được.' }
         shop_messenger_url: { type: string, example: 'https://m.me/<page>', description: 'Link Messenger (m.me), ?ref=order_<mã> được thêm ở client. Rỗng → client dùng shop_facebook_url cho nút Messenger (không gắn ref)' }
         shop_phone: { type: string }
         shop_address: { type: string }
@@ -3659,6 +3660,8 @@ components:
         tags: { type: array, items: { type: string } }
         min_stock: { type: integer }
         track_expiry: { type: boolean }
+        is_active: { type: boolean, description: 'Vắng = giữ nguyên (tạo mới mặc định true). false = ngừng bán (xóa mềm).' }
+        is_web_visible: { type: boolean }
         units:
           type: array
           minItems: 1

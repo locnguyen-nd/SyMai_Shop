@@ -1,4 +1,4 @@
-export const SITE_URL = 'https://shop.symaishop.vn'
+export const SITE_URL = 'https://symaishop.com'
 export const SITE_NAME = 'Sỹ Mai Shop'
 export const API_URL: string = import.meta.env.PUBLIC_API_URL ?? '/v1'
 

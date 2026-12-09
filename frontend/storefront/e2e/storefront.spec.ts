@@ -179,7 +179,7 @@ test.describe('Storefront F-04', () => {
   test('SEO: title, canonical, OG, schema.org Product', async ({ page }) => {
     await page.goto('/san-pham/sua-meiji-so-0-800g')
     await expect(page).toHaveTitle(/Sữa Meiji số 0 800g \| Sỹ Mai Shop/)
-    expect(await page.locator('link[rel=canonical]').getAttribute('href')).toBe('https://shop.symaishop.vn/san-pham/sua-meiji-so-0-800g')
+    expect(await page.locator('link[rel=canonical]').getAttribute('href')).toBe('https://symaishop.com/san-pham/sua-meiji-so-0-800g')
     expect(await page.locator('meta[property="og:title"]').getAttribute('content')).toContain('Meiji')
     const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent())!)
     expect(ld['@type']).toBe('Product')

@@ -27,7 +27,7 @@ const stripMock = {
 
 // Storefront SSG (ADR-11): HTML dựng sẵn, React islands cho giỏ/lọc/checkout.
 export default defineConfig({
-  site: 'https://shop.symaishop.vn',
+  site: 'https://symaishop.com',
   output: 'static',
   trailingSlash: 'never',
   build: { format: 'file' },

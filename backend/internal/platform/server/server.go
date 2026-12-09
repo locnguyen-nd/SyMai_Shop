@@ -19,6 +19,8 @@ import (
 	"github.com/symaishop/symaishop/internal/customer"
 	"github.com/symaishop/symaishop/internal/inventory"
 	"github.com/symaishop/symaishop/internal/label"
+	"github.com/symaishop/symaishop/internal/loyalty"
+	"github.com/symaishop/symaishop/internal/marketing"
 	"github.com/symaishop/symaishop/internal/notify"
 	"github.com/symaishop/symaishop/internal/order"
 	"github.com/symaishop/symaishop/internal/payment/bank"
@@ -120,7 +122,7 @@ func New(d Deps) *chi.Mux {
 		})
 		catalog.Mount(v1, d.Pool, d.Tokens, catalog.R2FromEnv(os.Getenv))
 		catalog.MountLookup(v1, d.Pool, d.Tokens, catalog.R2FromEnv(os.Getenv))
-		(&inventory.Handler{Svc: inventory.NewService(d.Pool)}).Mount(v1, d.Tokens)
+		(&inventory.Handler{Svc: inventory.NewService(d.Pool), Idem: d.Idempotency}).Mount(v1, d.Tokens)
 		bank.Mount(v1, d.Pool, d.Tokens, d.Log, os.Getenv)
 		customer.Mount(v1, customer.NewService(d.Pool), d.Tokens, d.Idempotency)
 		orderSvc := order.NewService(d.Pool)
@@ -128,14 +130,19 @@ func New(d Deps) *chi.Mux {
 			_, err := printing.AutoPrintPacking(ctx, tx, orderID)
 			return err
 		})
+		orderSvc.AfterComplete = append(orderSvc.AfterComplete, loyalty.EarnHook(time.Now))
+		orderSvc.AfterReturn = append(orderSvc.AfterReturn, loyalty.ReverseHook())
 		order.Mount(v1, orderSvc, d.Tokens, d.Idempotency)
 		shift.Mount(v1, shift.NewService(d.Pool), d.Tokens, d.Idempotency)
 		report.Mount(v1, report.NewService(d.Pool), d.Tokens)
-		supplier.Mount(v1, supplier.NewService(d.Pool), d.Tokens)
+		supplier.Mount(v1, supplier.NewService(d.Pool), d.Tokens, d.Idempotency)
 		cash.Mount(v1, cash.NewService(d.Pool), d.Tokens, d.Idempotency)
 		purchasing.Mount(v1, purchasing.NewService(d.Pool), d.Tokens)
 		receiptscan.Mount(v1, receiptscan.NewService(d.Pool, receiptscan.R2Fetcher{Cfg: catalog.R2FromEnv(os.Getenv)}), d.Tokens, d.Idempotency)
 		label.Mount(v1, label.NewService(d.Pool), d.Tokens)
+		loyalty.Mount(v1, loyalty.NewService(d.Pool), d.Tokens)
+		marketing.Mount(v1, marketing.NewService(d.Pool), d.Tokens)
+		inventory.MountSuggestions(v1, inventory.NewSuggester(d.Pool), d.Tokens)
 		printing.Mount(v1, printing.NewService(d.Pool), d.Tokens)
 		promo.Mount(v1, promo.NewService(d.Pool), d.Tokens) // TASK-P-01: /pos/quote, /admin/gift-promotions
 		store.Mount(v1, d.Store, d.Idempotency)

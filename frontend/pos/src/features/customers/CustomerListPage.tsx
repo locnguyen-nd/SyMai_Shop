@@ -1,6 +1,6 @@
 import { useDeferredValue, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from '@symai/api'
 import { api } from '../../lib/api'
 import { formatVND } from '../../lib/format'
@@ -9,6 +9,8 @@ import { Button } from '../../components/Button'
 import { DataTable, type Column } from '../../components/DataTable'
 import { TextField } from '../../components/Field'
 import { Modal } from '../pos/Modal'
+import { useAuth } from '../../auth/store'
+import { call, errMsg } from '../admin/http'
 import { custKeys, type Customer } from './api'
 import { CustomerForm } from './CustomerForm'
 
@@ -18,6 +20,12 @@ export function CustomerListPage() {
   const [debtOnly, setDebtOnly] = useState(false)
   const [adding, setAdding] = useState(false)
   const dq = useDeferredValue(text.trim())
+  const isOwner = useAuth((s) => s.user?.role === 'OWNER')
+  const qc = useQueryClient()
+  const del = useMutation({
+    mutationFn: (c: Customer) => call('DELETE', `/customers/${c.id}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: custKeys.all }),
+  })
   const q = useQuery({
     queryKey: [...custKeys.all, 'list', dq, debtOnly],
     queryFn: () => unwrap(api.GET('/customers', { params: { query: { q: dq || undefined, has_debt: debtOnly || undefined } } })),
@@ -45,8 +53,12 @@ export function CustomerListPage() {
           </label>
         </div>
       </Card>
+      {del.error && <p role="alert" className="mb-3 mt-0 text-red-800">{errMsg(del.error)}</p>}
       <DataTable
         label="Danh sách khách hàng" rows={q.data?.items} columns={cols} rowKey={(c) => c.id ?? 0}
+        actions={isOwner ? (c) => (
+          <Button variant="ghost" loading={del.isPending && del.variables?.id === c.id} onClick={() => { if (window.confirm(`Xóa khách "${c.name}"? Lịch sử mua hàng vẫn được giữ.`)) del.mutate(c) }}>Xóa</Button>
+        ) : undefined}
         loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} onRowClick={(c) => nav(`/customers/${c.id}`)}
         empty="Không có khách phù hợp"
       />

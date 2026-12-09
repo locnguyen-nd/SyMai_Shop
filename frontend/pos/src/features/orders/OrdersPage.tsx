@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from '@symai/api'
 import { api } from '../../lib/api'
 import { formatDateTime, formatVND } from '../../lib/format'
 import { Card, PageHeader } from '../../components/Card'
+import { Button } from '../../components/Button'
 import { DataTable, type Column } from '../../components/DataTable'
 import { SelectField, TextField } from '../../components/Field'
 import { cx } from '../../components/cx'
@@ -78,13 +79,47 @@ function AllOrders() {
   )
 }
 
+function ConfirmAll({ count }: { count: number }) {
+  const qc = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  async function run() {
+    if (!window.confirm(`Xác nhận ${count} đơn web mới?`)) return
+    setBusy(true)
+    setMsg(null)
+    let ok = 0
+    let fail = 0
+    try {
+      const r = await unwrap(api.GET('/orders', { params: { query: { channel: 'WEB', status: 'NEW', limit: 200 } } }))
+      for (const o of r.items ?? []) {
+        try {
+          await unwrap(api.POST('/orders/{id}/transition', {
+            params: { path: { id: o.id as number }, header: { 'If-Match': o.updated_at } as never },
+            body: { to: 'CONFIRMED', notify_customer: true },
+          }))
+          ok++
+        } catch { fail++ }
+      }
+    } catch { fail++ }
+    setBusy(false)
+    setMsg(`Đã xác nhận ${ok} đơn${fail ? `, ${fail} đơn lỗi (thiếu hàng hoặc vừa đổi)` : ''}`)
+    void qc.invalidateQueries({ queryKey: orderKeys.all })
+  }
+  return (
+    <div className="flex items-center gap-3">
+      <Button loading={busy} disabled={count === 0} onClick={() => void run()}>Xác nhận tất cả ({count})</Button>
+      {msg && <span role="status" className="text-sm text-ink-2">{msg}</span>}
+    </div>
+  )
+}
+
 export function OrdersPage() {
   const [sp, setSp] = useSearchParams()
   const tab = sp.get('tab') === 'all' ? 'all' : 'web'
   const count = useNewWebOrderCount()
   return (
     <div>
-      <PageHeader title="Đơn hàng" subtitle={count.data ? `${count.data} đơn web mới chờ xác nhận` : 'Không có đơn web mới'} />
+      <PageHeader title="Đơn hàng" subtitle={count.data ? `${count.data} đơn web mới chờ xác nhận` : 'Không có đơn web mới'} actions={tab === 'web' ? <ConfirmAll count={count.data ?? 0} /> : undefined} />
       <div role="tablist" aria-label="Chế độ xem" className="mb-4 flex gap-2">
         {([['web', 'Đơn web'], ['all', 'Tất cả']] as const).map(([k, label]) => (
           <button

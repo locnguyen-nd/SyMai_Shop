@@ -11,10 +11,14 @@ import (
 
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
+	"github.com/symaishop/symaishop/internal/platform/idempotency"
 )
 
 // Handler là HTTP handler cho /inventory.
-type Handler struct{ Svc *Service }
+type Handler struct {
+	Svc  *Service
+	Idem *idempotency.Store // nil = không bắt Idempotency-Key ở apply kiểm kho (chỉ dùng trong test)
+}
 
 // Mount gắn route vào router /v1 (đã bọc Authenticate bên trong).
 func (h *Handler) Mount(r chi.Router, tm *auth.TokenManager) {
@@ -30,6 +34,7 @@ func (h *Handler) Mount(r chi.Router, tm *auth.TokenManager) {
 		})
 		inv.With(auth.RequireRole(auth.RoleOwner)).
 			Post("/adjustments/{id}/complete", httpx.Handle(h.CompleteAdjustment))
+		h.mountStocktakes(inv)
 	})
 }
 

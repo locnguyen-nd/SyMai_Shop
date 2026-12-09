@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
+	"github.com/symaishop/symaishop/internal/platform/idempotency"
 )
 
 // Supplier là openapi Supplier.
@@ -46,11 +48,23 @@ type Service struct{ pool *pgxpool.Pool }
 func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
 
 // Mount: GET /suppliers (OWNER/STAFF), POST /suppliers (OWNER).
-func Mount(r chi.Router, svc *Service, tm *auth.TokenManager) {
+func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.Store) {
 	r.Group(func(g chi.Router) {
 		g.Use(auth.Authenticate(tm))
 		g.With(auth.RequireRole(auth.RoleOwner, auth.RoleStaff)).Get("/suppliers", httpx.Handle(svc.handleList))
 		g.With(auth.RequireRole(auth.RoleOwner)).Post("/suppliers", httpx.Handle(svc.handleCreate))
+		g.With(auth.RequireRole(auth.RoleOwner)).Delete("/suppliers/{id}", httpx.Handle(svc.handleDelete))
+		g.With(auth.RequireRole(auth.RoleOwner)).Get("/suppliers/{id}/debt", httpx.Handle(svc.handleDebt))
+		pay := g.With(auth.RequireRole(auth.RoleOwner))
+		if idem != nil {
+			pay = pay.With(func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					p, _ := auth.FromContext(r.Context())
+					idem.Middleware("supplier.payment:"+strconv.FormatInt(p.UserID, 10))(next).ServeHTTP(w, r)
+				})
+			})
+		}
+		pay.Post("/suppliers/{id}/payments", httpx.Handle(svc.handlePay))
 	})
 }
 
@@ -70,7 +84,7 @@ func escapeLike(s string) string {
 
 // List lọc theo tên/mã/SĐT (q) và chỉ NCC còn nợ (hasDebt).
 func (s *Service) List(ctx context.Context, q string, hasDebt bool) ([]Supplier, error) {
-	sql := `SELECT ` + selectCols + ` FROM suppliers s LEFT JOIN v_supplier_debt d ON d.supplier_id = s.id WHERE true`
+	sql := `SELECT ` + selectCols + ` FROM suppliers s LEFT JOIN v_supplier_debt d ON d.supplier_id = s.id WHERE s.is_active`
 	var args []any
 	if q = strings.TrimSpace(q); q != "" {
 		args = append(args, "%"+escapeLike(q)+"%")
@@ -195,5 +209,35 @@ func (s *Service) handleCreate(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusCreated, sp)
+	return nil
+}
+
+// Deactivate xóa mềm NCC (is_active=false). Còn công nợ khác 0 -> 409 SUPPLIER_HAS_DEBT.
+func (s *Service) Deactivate(ctx context.Context, id int64) error {
+	var bal int64
+	err := s.pool.QueryRow(ctx,
+		`SELECT COALESCE(d.balance,0)::bigint FROM suppliers s LEFT JOIN v_supplier_debt d ON d.supplier_id = s.id WHERE s.id=$1 AND s.is_active`, id).Scan(&bal)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpx.NotFound("supplier not found")
+	}
+	if err != nil {
+		return err
+	}
+	if bal != 0 {
+		return httpx.Conflict("SUPPLIER_HAS_DEBT", "Nhà cung cấp còn công nợ", fmt.Sprintf("debt balance %d must be settled before deleting", bal))
+	}
+	_, err = s.pool.Exec(ctx, `UPDATE suppliers SET is_active=false WHERE id=$1`, id)
+	return err
+}
+
+func (s *Service) handleDelete(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathSupplierID(r)
+	if err != nil {
+		return err
+	}
+	if err := s.Deactivate(r.Context(), id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

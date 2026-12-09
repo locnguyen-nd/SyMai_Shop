@@ -15,6 +15,7 @@ import { cashHandlers } from './cash'
 import { purchasingHandlers } from './purchasing'
 import { notifyHandlers } from './notify'
 import { campaignsHandlers } from './campaigns'
+import { shiftHandlers } from './shift'
 import { giftsHandlers } from './gifts'
 import { labelIdsForProduct, labelsHandlers } from './labels'
 import { MOCK_PASSWORD, batches, customers, daysLeft, fold, products, users } from './data'
@@ -158,6 +159,7 @@ const coreHandlers = [
  */
 const extraHandlers: HttpHandler[] = [
   ...campaignsHandlers,
+  ...shiftHandlers,
   // Admin lô B: đặt TRƯỚC catalogHandlers để ghi đè /suppliers & /reports/sales sơ sài của F-02.
   ...giftsHandlers,
   ...suppliersHandlers,

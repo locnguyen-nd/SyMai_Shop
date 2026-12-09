@@ -7,6 +7,8 @@ export interface CartLine {
   name: string
   unit_name: string
   price: number
+  /** Giá gốc (gạch ngang) nếu SP đang giảm; chỉ để hiển thị. */
+  compare_at?: number | null
   image: string
   qty: number
   /** Đánh dấu từ 409 OUT_OF_STOCK; available = số còn lại shop báo. */

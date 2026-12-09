@@ -3,7 +3,10 @@ import { useStore } from '@nanostores/react'
 import { cartTotal, clearCart, markOutOfStock, removeLine, setQty } from '../lib/cart'
 import { useCart } from '../lib/useCart'
 import { track } from '../lib/analytics'
-import { formatVND, isValidVnPhone, normalizePhone } from '../lib/format'
+import { compactVND, formatVND, isValidVnPhone, normalizePhone, voucherBadge } from '../lib/format'
+import { voucherSaving, voucherShortfall } from '../lib/vouchers'
+import { CUTOFF_TEXT, FREE_SHIP_TEXT } from '../lib/config'
+import type { Voucher } from '../lib/data'
 import { ApiError, createOrder, validateVoucher, getTurnstileToken, preloadTurnstile, newIdempotencyKey, shortagesOf, type OrderPayload } from '../lib/api'
 import { loadContact, loadRedeem, loadSavedVouchers, saveContact, saveLastOrder, type RedeemSession } from '../lib/storage'
 import { FLAGS } from '../lib/flags'
@@ -14,7 +17,12 @@ import { CartGiftLines, GiftNotices } from './GiftPromo'
 type Errors = Partial<Record<'name' | 'phone' | 'address' | 'form', string>>
 
 /** Giỏ hàng + checkout 1 trang, không tài khoản (C-03). */
-export default function CheckoutView() {
+interface Props {
+  vouchers?: Voucher[]
+  promos?: { slug: string; name: string; ends_at: string | null }[]
+}
+
+export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
   const { lines, ready } = useCart()
   const total = useStore(cartTotal)
   const [name, setName] = useState('')
@@ -67,6 +75,8 @@ export default function CheckoutView() {
   const discount = voucherRes?.discount ?? 0
   const maxPoints = redeem ? Math.min(redeem.balance, Math.floor(((total - discount) * 0.5) / 100)) : 0
   const payable = Math.max(0, total - discount - points * 100)
+  const listSaving = lines.reduce((n, l) => n + (l.compare_at && l.compare_at > l.price ? (l.compare_at - l.price) * l.qty : 0), 0)
+  const totalSaving = listSaving + discount + points * 100
 
   async function applyVoucher(code = voucher) {
     setVoucherMsg('')
@@ -80,6 +90,12 @@ export default function CheckoutView() {
     } catch (e) {
       setVoucherMsg(e instanceof ApiError ? e.message : 'Không kiểm tra được mã, thử lại sau.')
     }
+  }
+
+  const noteHasCode = (c: string) => note.includes(c)
+  /** Backend chưa áp mã online: đưa mã vào ghi chú để shop áp khi xác nhận đơn. */
+  function useCodeInNote(c: string) {
+    if (!noteHasCode(c)) setNote((n) => (n ? `${n} · ` : '') + `Mã giảm giá: ${c}`)
   }
 
   const hasOos = lines.some((l) => l.oos)
@@ -180,40 +196,107 @@ export default function CheckoutView() {
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-3 md:grid md:grid-cols-[1fr_380px] md:items-start md:gap-6">
       <div className="flex flex-col gap-3">
-      <ul className="m-0 flex list-none flex-col gap-2 rounded-xl border border-line-soft bg-white p-3" aria-label="Giỏ hàng">
-        {lines.map((l) => (
-          <li key={l.unit_id} className="flex flex-col gap-1.5 border-b border-line-soft pb-2 last:border-0 last:pb-0" data-oos={l.oos ? 'true' : undefined}>
-            <div className="flex items-start justify-between gap-2">
-              <span>
-                {l.name} · {l.unit_name}
-                {l.oos && (
-                  <span className="ml-2 badge bg-red-50 font-semibold text-red-700" role="alert">
-                    {l.oos.available > 0 ? `Chỉ còn ${l.oos.available}` : 'Hết hàng'}
+      <section className="flex flex-col gap-2 rounded-2xl border border-line-soft bg-white p-3 md:p-4">
+        <h2 className="m-0 flex items-center gap-2 text-base font-bold">
+          <span className="grid h-6 w-6 place-items-center rounded-full bg-brand-700 text-xs text-white">1</span>
+          Sản phẩm ({lines.reduce((n, l) => n + l.qty, 0)})
+        </h2>
+        <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Giỏ hàng">
+          {lines.map((l) => (
+            <li key={l.unit_id} className="flex gap-3 border-b border-line-soft pb-3 last:border-0 last:pb-0" data-oos={l.oos ? 'true' : undefined}>
+              <img src={l.image || '/img/box.svg'} alt="" width={72} height={72} loading="lazy" decoding="async" className="h-[72px] w-[72px] flex-none rounded-xl border border-line-soft bg-brand-50 object-contain" />
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0">
+                    <span className="line-clamp-2 font-medium leading-5">{l.name}</span>
+                    <span className="text-sm text-muted">{l.unit_name}</span>
+                    {l.oos && (
+                      <span className="ml-2 badge bg-red-50 font-semibold text-red-700" role="alert">
+                        {l.oos.available > 0 ? `Chỉ còn ${l.oos.available}` : 'Hết hàng'}
+                      </span>
+                    )}
                   </span>
-                )}
-              </span>
-              <b>{formatVND(l.qty * l.price)}</b>
-            </div>
-            <div className="flex items-center gap-2">
-              <button type="button" aria-label={`Giảm ${l.name}`} className="h-11 w-11 rounded-[10px] border border-line bg-white" onClick={() => setQty(l.unit_id, l.qty - 1)}>
-                −
-              </button>
-              <b className="w-8 text-center">{l.qty}</b>
-              <button type="button" aria-label={`Tăng ${l.name}`} className="h-11 w-11 rounded-[10px] border border-line bg-white" onClick={() => setQty(l.unit_id, l.qty + 1)}>
-                +
-              </button>
-              <button type="button" className="ml-auto inline-flex min-h-11 min-w-11 items-center justify-center px-2 font-semibold text-red-700" onClick={() => removeLine(l.unit_id)}>
-                Xóa<span className="sr-only"> {l.name}</span>
-              </button>
-            </div>
-          </li>
-        ))}
-      </ul>
+                  <span className="flex flex-none flex-col items-end">
+                    <b>{formatVND(l.qty * l.price)}</b>
+                    {l.compare_at && l.compare_at > l.price && <s className="text-xs text-muted">{formatVND(l.qty * l.compare_at)}</s>}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button type="button" aria-label={`Giảm ${l.name}`} className="h-11 w-11 rounded-[10px] border border-line bg-white" onClick={() => setQty(l.unit_id, l.qty - 1)}>
+                    −
+                  </button>
+                  <b className="w-8 text-center">{l.qty}</b>
+                  <button type="button" aria-label={`Tăng ${l.name}`} className="h-11 w-11 rounded-[10px] border border-line bg-white" onClick={() => setQty(l.unit_id, l.qty + 1)}>
+                    +
+                  </button>
+                  <button type="button" className="ml-auto inline-flex min-h-11 min-w-11 items-center justify-center px-2 font-semibold text-red-700" onClick={() => removeLine(l.unit_id)}>
+                    Xóa<span className="sr-only"> {l.name}</span>
+                  </button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
       <CartGiftLines gifts={gifts} />
       <GiftNotices hints={quote.hints} warnings={quote.warnings} />
+      {(vouchers.length > 0 || promos.length > 0) && (
+        <section aria-labelledby="h-offers" className="flex flex-col gap-2 rounded-2xl border border-brand-300 bg-brand-50 p-3 md:p-4" data-testid="checkout-offers">
+          <h2 id="h-offers" className="m-0 flex items-center gap-2 text-base font-bold text-brand-800">
+            <span aria-hidden="true">🎟️</span> Ưu đãi dành cho bạn
+          </h2>
+          {vouchers.length > 0 && (
+            <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
+              {vouchers.map((v) => {
+                const save = voucherSaving(v, total)
+                const lack = voucherShortfall(v, total)
+                const code = v.code ?? ''
+                const used = voucherRes?.code === code || (!FLAGS.voucher && noteHasCode(code))
+                return (
+                  <li key={code} className="flex items-center gap-3 rounded-xl border border-dashed border-brand-300 bg-white p-2.5" data-testid="offer-voucher">
+                    <span className="flex w-16 flex-none flex-col items-center rounded-lg bg-brand-50 py-2 text-center">
+                      <b className="text-base text-brand-800">{voucherBadge(v)}</b>
+                      {!!v.min_order && <span className="text-[10px] text-muted">từ {compactVND(v.min_order)}</span>}
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col text-sm">
+                      <b className="line-clamp-2 leading-5">{v.name || v.code}</b>
+                      <span className="text-muted">Mã {v.code}</span>
+                      {lack > 0 ? <span className="text-amber-700">Mua thêm {formatVND(lack)} để dùng</span> : save > 0 ? <span className="font-semibold text-mint-700">Giảm khoảng {formatVND(save)}</span> : null}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn !min-h-11 border border-brand-700 bg-white px-3 !text-brand-700 disabled:opacity-50"
+                      disabled={lack > 0 || used}
+                      onClick={() => (FLAGS.voucher ? applyVoucher(code) : useCodeInNote(code))}
+                    >
+                      {used ? 'Đã dùng' : 'Dùng mã'}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          {!FLAGS.voucher && vouchers.length > 0 && <p className="m-0 text-xs text-muted">Mã sẽ được ghi vào đơn, shop áp giảm giá khi gọi xác nhận.</p>}
+          {promos.length > 0 && (
+            <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+              {promos.map((p) => (
+                <li key={p.slug}>
+                  <a href={`/khuyen-mai/${p.slug}`} className="chip no-underline">
+                    {p.name}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       </div>
 
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 rounded-2xl border border-line-soft bg-white p-3 md:p-4">
+        <h2 className="m-0 flex items-center gap-2 text-base font-bold">
+          <span className="grid h-6 w-6 place-items-center rounded-full bg-brand-700 text-xs text-white">2</span>
+          Thông tin nhận hàng
+        </h2>
         <label className="flex flex-col gap-1 text-sm text-muted">
           Họ tên
           <input className="input text-ink" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!errors.name} aria-describedby="e-name" maxLength={100} />
@@ -243,6 +326,7 @@ export default function CheckoutView() {
             Địa chỉ giao
             <input className="input text-ink" autoComplete="street-address" value={address} onChange={(e) => setAddress(e.target.value)} aria-invalid={!!errors.address} aria-describedby="e-address" />
             {fieldErr(errors.address, 'e-address')}
+            <span className="text-xs">{FREE_SHIP_TEXT}. Ngoài huyện, shop báo phí khi gọi xác nhận. {CUTOFF_TEXT}.</span>
           </label>
         )}
         <fieldset className="m-0 grid grid-cols-2 gap-2 border-0 p-0">
@@ -310,8 +394,16 @@ export default function CheckoutView() {
         )}
 
         <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2 border-t border-line-soft bg-white px-4 pb-3 pt-3 md:static md:border-0 md:p-0">
+          {(discount > 0 || points > 0 || listSaving > 0) && (
+            <dl className="m-0 hidden text-sm md:block">
+              <div className="flex justify-between"><dt className="text-muted">Tạm tính</dt><dd className="m-0">{formatVND(total)}</dd></div>
+              {discount > 0 && <div className="flex justify-between"><dt className="text-muted">Mã {voucherRes?.code}</dt><dd className="m-0 text-mint-700">−{formatVND(discount)}</dd></div>}
+              {points > 0 && <div className="flex justify-between"><dt className="text-muted">Đổi điểm</dt><dd className="m-0 text-mint-700">−{formatVND(points * 100)}</dd></div>}
+              {totalSaving > 0 && <div className="flex justify-between font-semibold text-mint-700"><dt>Bạn tiết kiệm</dt><dd className="m-0">{formatVND(totalSaving)}</dd></div>}
+            </dl>
+          )}
           <div className="flex items-baseline justify-between">
-            <span>Tổng (miễn phí giao hàng)</span>
+            <span>Tổng cộng</span>
             <b className="text-xl text-brand-800" data-testid="total">
               {formatVND(payable)}
             </b>

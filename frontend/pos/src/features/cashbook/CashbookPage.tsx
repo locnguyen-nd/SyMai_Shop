@@ -5,7 +5,9 @@ import { Button } from '../../components/Button'
 import { DataTable, type Column } from '../../components/DataTable'
 import { FormGrid, SelectField, TextField } from '../../components/Field'
 import { formatDate, formatVND } from '../../lib/format'
-import { listOf } from '../../lib/listOf'
+import { listOf, pageOf } from '../../lib/listOf'
+import { Pagination } from '../../components/Pagination'
+import { usePager } from '../../lib/usePager'
 import { Modal } from '../pos/Modal'
 import { call, errMsg } from '../admin/http'
 import { Notice, Tabs } from '../admin/ui'
@@ -63,13 +65,26 @@ function EntriesTab({ onDone }: { onDone: (m: string) => void }) {
   const [status, setStatus] = useState<'' | EntryStatus>('')
   const [confirming, setConfirming] = useState<CashEntry | null>(null)
   const cats = useCategories()
+  const pager = usePager(JSON.stringify([from, to, status]))
   const q = useQuery({
-    queryKey: ['cash', 'entries', from, to, status],
+    queryKey: ['cash', 'entries', from, to, status, pager.cursor ?? '', pager.limit],
     queryFn: async () => {
-      const p = new URLSearchParams()
+      const p = new URLSearchParams({ limit: String(pager.limit) })
       if (from) p.set('from', from)
       if (to) p.set('to', to)
       if (status) p.set('status', status)
+      if (pager.cursor) p.set('cursor', pager.cursor)
+      return pageOf(await call<CashEntry[] | { items: CashEntry[]; next_cursor?: string | null }>('GET', `/cash/entries?${p}`))
+    },
+  })
+  // Khoản chi định kỳ chờ xác nhận: đếm riêng để không bị lệch theo trang đang xem.
+  const pendingQ = useQuery({
+    queryKey: ['cash', 'entries', 'pending', from, to],
+    enabled: status !== 'PENDING',
+    queryFn: async () => {
+      const p = new URLSearchParams({ status: 'PENDING', limit: '200' })
+      if (from) p.set('from', from)
+      if (to) p.set('to', to)
       return listOf(await call<CashEntry[] | { items: CashEntry[] }>('GET', `/cash/entries?${p}`))
     },
   })
@@ -80,7 +95,7 @@ function EntriesTab({ onDone }: { onDone: (m: string) => void }) {
     onError: (e) => onDone(errMsg(e)),
   })
   const catName = (id: number) => cats.data?.find((c) => c.id === id)?.name ?? `#${id}`
-  const pending = (q.data ?? []).filter((e) => e.status === 'PENDING')
+  const pending = status === 'PENDING' ? (q.data?.items ?? []) : (pendingQ.data ?? []).filter((e) => e.status === 'PENDING')
   const columns: Column<CashEntry>[] = [
     { key: 'date', header: 'Ngày', cell: (e) => formatDate(e.entry_date), card: 'subtitle' },
     { key: 'cat', header: 'Danh mục', cell: (e) => catName(e.category_id), card: 'title' },
@@ -109,7 +124,7 @@ function EntriesTab({ onDone }: { onDone: (m: string) => void }) {
       )}
       <DataTable
         label="Phiếu thu chi"
-        rows={q.data}
+        rows={q.data?.items}
         columns={columns}
         rowKey={(e) => e.id ?? `${e.entry_date}${e.amount}`}
         loading={q.isLoading}
@@ -125,6 +140,7 @@ function EntriesTab({ onDone }: { onDone: (m: string) => void }) {
           </div>
         )}
       />
+      <Pagination pager={pager} count={q.data?.items.length ?? 0} nextCursor={q.data?.next_cursor} loading={q.isFetching} />
       <ConfirmDialog entry={confirming} catName={confirming ? catName(confirming.category_id) : ''} onClose={() => setConfirming(null)} onDone={(t) => { setConfirming(null); onDone(t) }} />
     </ApiGate>
   )

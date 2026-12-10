@@ -6,6 +6,8 @@ import { Badge, Card, CardHeader, ErrorState, PageHeader, Spinner } from '../../
 import { Button } from '../../components/Button'
 import { DataTable, type Column } from '../../components/DataTable'
 import { TextField } from '../../components/Field'
+import { Pagination } from '../../components/Pagination'
+import { usePager } from '../../lib/usePager'
 import { useAuth } from '../../auth/store'
 import { can } from '../../auth/roles'
 import { formatDateTime, formatVND } from '../../lib/format'
@@ -94,10 +96,9 @@ function Overview({ c }: { c: Campaign }) {
 function NumbersTab({ c, canCsv }: { c: Campaign; canCsv: boolean }) {
   const [input, setInput] = useState('')
   const [search, setSearch] = useState('')
-  const [cursor, setCursor] = useState<string[]>([])
+  const pager = usePager(search, 25)
   const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string }>()
-  const key = cursor[cursor.length - 1] ?? ''
-  const q = useQuery({ queryKey: [...campaignKeys.numbers(c.id, search), key], queryFn: () => campaignApi.numbers(c.id, { search: search || undefined, cursor: key || undefined, limit: 20 }) })
+  const q = useQuery({ queryKey: [...campaignKeys.numbers(c.id, search), pager.cursor ?? '', pager.limit], queryFn: () => campaignApi.numbers(c.id, { search: search || undefined, cursor: pager.cursor, limit: pager.limit }) })
   const cols: Column<NumberRow>[] = [
     { key: 'n', header: 'Số', card: 'title', cell: (r) => <b className="tabular-nums">{r.number_text}</b> },
     { key: 'name', header: 'Họ tên', card: 'subtitle', cell: (r) => r.full_name },
@@ -108,7 +109,7 @@ function NumbersTab({ c, canCsv }: { c: Campaign; canCsv: boolean }) {
   ]
   return (
     <Card>
-      <form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); setCursor([]); setSearch(input.trim()) }} role="search" aria-label="Tìm số đã cấp">
+      <form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(input.trim()) }} role="search" aria-label="Tìm số đã cấp">
         <div className="min-w-0 flex-1 sm:max-w-sm"><TextField label="Tìm theo số, SĐT hoặc tên" value={input} onChange={(e) => setInput(e.target.value)} /></div>
         <Button type="submit" variant="secondary">Tìm</Button>
         {canCsv && (
@@ -117,10 +118,7 @@ function NumbersTab({ c, canCsv }: { c: Campaign; canCsv: boolean }) {
       </form>
       {msg && <div className="mb-3"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
       <DataTable label="Số đã cấp" rows={q.data?.items} columns={cols} rowKey={(r) => r.id} loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty="Chưa có số nào phù hợp" />
-      <div className="mt-3 flex gap-2">
-        <Button variant="secondary" disabled={cursor.length === 0} onClick={() => setCursor((x) => x.slice(0, -1))}>Trang trước</Button>
-        <Button variant="secondary" disabled={!q.data?.next_cursor} onClick={() => setCursor((x) => [...x, q.data!.next_cursor!])}>Trang sau</Button>
-      </div>
+      <Pagination pager={pager} count={q.data?.items.length ?? 0} nextCursor={q.data?.next_cursor} loading={q.isFetching} />
     </Card>
   )
 }
@@ -200,7 +198,8 @@ function AnnounceTab({ c }: { c: Campaign }) {
 function SpinsTab({ c }: { c: Campaign }) {
   const [input, setInput] = useState('')
   const [phone, setPhone] = useState('')
-  const q = useQuery({ queryKey: campaignKeys.spins(c.id, phone), queryFn: () => campaignApi.spins(c.id, { phone: phone || undefined, limit: 50 }) })
+  const pager = usePager(phone)
+  const q = useQuery({ queryKey: [...campaignKeys.spins(c.id, phone), pager.cursor ?? '', pager.limit], queryFn: () => campaignApi.spins(c.id, { phone: phone || undefined, cursor: pager.cursor ? Number(pager.cursor) : undefined, limit: pager.limit }) })
   const cols: Column<SpinRow>[] = [
     { key: 't', header: 'Lúc quay', card: 'subtitle', cell: (r) => formatDateTime(r.created_at) },
     { key: 'p', header: 'SĐT', card: 'title', cell: (r) => r.phone },
@@ -216,6 +215,7 @@ function SpinsTab({ c }: { c: Campaign }) {
         <Button type="submit" variant="secondary">Lọc</Button>
       </form>
       <DataTable label="Lượt quay" rows={q.data?.items} columns={cols} rowKey={(r) => r.id} loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty="Chưa có lượt quay nào" />
+      <Pagination pager={pager} count={q.data?.items.length ?? 0} nextCursor={q.data?.next_cursor != null ? String(q.data.next_cursor) : null} loading={q.isFetching} />
     </Card>
   )
 }

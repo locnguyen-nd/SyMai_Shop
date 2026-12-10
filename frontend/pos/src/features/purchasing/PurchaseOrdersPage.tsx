@@ -4,9 +4,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge, Card, PageHeader } from '../../components/Card'
 import { Button } from '../../components/Button'
 import { DataTable, type Column } from '../../components/DataTable'
+import { Pagination } from '../../components/Pagination'
+import { usePager } from '../../lib/usePager'
 import { FormGrid, TextField } from '../../components/Field'
 import { formatDate, formatVND } from '../../lib/format'
-import { listOf } from '../../lib/listOf'
+import { pageOf } from '../../lib/listOf'
 import { Modal } from '../pos/Modal'
 import { call, errMsg } from '../admin/http'
 import { Notice, Tabs } from '../admin/ui'
@@ -49,9 +51,15 @@ export function PurchaseOrdersPage() {
   const [suggesting, setSuggesting] = useState(false)
   const [sent, setSent] = useState<{ code: string; result: SendResult } | null>(null)
   const refresh = () => void qc.invalidateQueries({ queryKey: ['purchase-orders'] })
+  const pager = usePager(filter)
   const q = useQuery({
-    queryKey: ['purchase-orders', filter],
-    queryFn: async () => listOf(await call<PurchaseOrder[] | { items: PurchaseOrder[] }>('GET', `/purchase-orders${filter ? `?status=${filter}` : ''}`)),
+    queryKey: ['purchase-orders', filter, pager.cursor ?? '', pager.limit],
+    queryFn: async () => {
+      const p = new URLSearchParams({ limit: String(pager.limit) })
+      if (filter) p.set('status', filter)
+      if (pager.cursor) p.set('cursor', pager.cursor)
+      return pageOf(await call<PurchaseOrder[] | { items: PurchaseOrder[]; next_cursor?: string | null }>('GET', `/purchase-orders?${p}`))
+    },
   })
   const send = useMutation({
     mutationFn: (po: PurchaseOrder) => call<SendResult>('POST', `/purchase-orders/${po.id}/send`),
@@ -89,7 +97,8 @@ export function PurchaseOrdersPage() {
       {receive.error && <div className="mb-3"><Notice tone="error">{errMsg(receive.error)}</Notice></div>}
       <Tabs tabs={TABS} value={filter} onChange={setFilter} label="Trạng thái đơn đặt hàng" />
       <ApiGate error={q.error}>
-        <DataTable label="Đơn đặt hàng NCC" rows={q.data} columns={columns} rowKey={(p) => p.id} loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} onRowClick={setDetail} empty="Chưa có đơn đặt hàng" />
+        <DataTable label="Đơn đặt hàng NCC" rows={q.data?.items} columns={columns} rowKey={(p) => p.id} loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} onRowClick={setDetail} empty="Chưa có đơn đặt hàng" />
+        <Pagination pager={pager} count={q.data?.items.length ?? 0} nextCursor={q.data?.next_cursor} loading={q.isFetching} />
       </ApiGate>
 
       <Modal open={!!detail} wide title={detail ? `${detail.code} · ${detail.supplier_name}` : ''} onClose={() => setDetail(null)}>

@@ -8,6 +8,8 @@ import { Badge, Card, PageHeader } from '../../components/Card'
 import { Button } from '../../components/Button'
 import { DataTable, type Column } from '../../components/DataTable'
 import { TextField } from '../../components/Field'
+import { Pagination } from '../../components/Pagination'
+import { usePager } from '../../lib/usePager'
 import { Modal } from '../pos/Modal'
 import { useAuth } from '../../auth/store'
 import { call, errMsg } from '../admin/http'
@@ -28,9 +30,10 @@ export function CustomerListPage() {
     mutationFn: (c: Customer) => call('DELETE', `/customers/${c.id}`),
     onSuccess: () => void qc.invalidateQueries({ queryKey: custKeys.all }),
   })
+  const pager = usePager(JSON.stringify([dq, debtOnly]))
   const q = useQuery({
-    queryKey: [...custKeys.all, 'list', dq, debtOnly],
-    queryFn: () => unwrap(api.GET('/customers', { params: { query: { q: dq || undefined, has_debt: debtOnly || undefined } } })),
+    queryKey: [...custKeys.all, 'list', dq, debtOnly, pager.cursor ?? '', pager.limit],
+    queryFn: () => unwrap(api.GET('/customers', { params: { query: { q: dq || undefined, has_debt: debtOnly || undefined, cursor: pager.cursor, limit: pager.limit } } })),
   })
   const cols: Column<Customer>[] = [
     { key: 'name', header: 'Khách', card: 'title', cell: (c) => <b>{c.name}</b> },
@@ -64,6 +67,7 @@ export function CustomerListPage() {
         loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} onRowClick={(c) => nav(`/customers/${c.id}`)}
         empty="Không có khách phù hợp"
       />
+      <Pagination pager={pager} count={q.data?.items?.length ?? 0} nextCursor={q.data?.next_cursor} loading={q.isFetching} />
       <Modal open={adding} title="Thêm khách hàng" onClose={() => setAdding(false)}>
         {adding && <CustomerForm onCancel={() => setAdding(false)} onDone={(c) => { setAdding(false); nav(`/customers/${c.id}`) }} />}
       </Modal>

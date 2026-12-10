@@ -16,7 +16,7 @@ export function useHiddenMenu(): Set<string> {
     staleTime: 60_000,
     queryFn: async () => {
       try {
-        const r = await fetch(`${env.apiBase}/settings/public`)
+        const r = await fetch(`${env.apiBase}/settings/public`, { cache: 'no-cache' }) // bỏ cache HTTP 60s của server để lưu xong thấy ngay
         return r.ok ? ((await r.json()) as { menu_hidden?: string }).menu_hidden ?? '' : ''
       } catch {
         return ''

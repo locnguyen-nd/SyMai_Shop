@@ -155,9 +155,18 @@ func (s *Service) ListOutbox(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return httpx.Validation(httpx.FieldError{Field: "status", Message: "PENDING|PROCESSING|SENT|DEAD"})
 	}
+	// limit/cursor tùy chọn (cursor = id cuối trang trước); không gửi → mảng tối đa 200 như cũ.
+	pg, err := httpx.ParsePage(r.URL.Query(), 200, 200)
+	if err != nil {
+		return err
+	}
+	fetch := 200
+	if pg.Paged {
+		fetch = pg.Limit + 1
+	}
 	rows, err := s.Pool.Query(r.Context(), `
 		SELECT id, event_type, channel, status::text, attempts, last_error, payload, next_attempt_at, created_at, sent_at
-		FROM outbox_events WHERE status=$1::outbox_status ORDER BY id DESC LIMIT 200`, st)
+		FROM outbox_events WHERE status=$1::outbox_status AND ($2::bigint = 0 OR id < $2) ORDER BY id DESC LIMIT $3`, st, pg.After, fetch)
 	if err != nil {
 		return err
 	}
@@ -184,6 +193,11 @@ func (s *Service) ListOutbox(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err := rows.Err(); err != nil {
 		return err
+	}
+	if pg.Paged {
+		keep, next := pg.Trim(len(out), func(i int) int64 { return out[i].ID })
+		httpx.WritePage(w, out[:keep], next)
+		return nil
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil

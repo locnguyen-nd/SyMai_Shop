@@ -235,6 +235,13 @@ func TestPurchaseOrder_CancelAndValidation(t *testing.T) {
 	if c, _ := e.call(auth.RoleOwner, "GET", "/purchase-orders?status=DRAFT", ""); c != 200 {
 		t.Fatalf("list %d", c)
 	}
+	// Phân trang: có limit → {items,next_cursor}; trang cuối next_cursor = null.
+	if c, pm := e.call(auth.RoleOwner, "GET", "/purchase-orders?limit=1", ""); c != 200 || len(pm["items"].([]any)) != 1 || pm["next_cursor"] != nil {
+		t.Fatalf("paged list %d %v", c, pm)
+	}
+	if c, _ := e.call(auth.RoleOwner, "GET", "/purchase-orders?limit=0", ""); c != 422 {
+		t.Fatalf("limit 0 %d", c)
+	}
 	if c, _ := e.call(auth.RoleOwner, "GET", "/purchase-orders?status=XX", ""); c != 422 {
 		t.Fatalf("bad status %d", c)
 	}

@@ -296,7 +296,16 @@ func (s *Service) hList(w http.ResponseWriter, r *http.Request) error {
 			return bad("status", "invalid status")
 		}
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT id FROM purchase_orders WHERE ($1::text IS NULL OR status::text = $1) ORDER BY id DESC LIMIT 200`, status)
+	// limit/cursor tùy chọn (cursor = id đơn cuối trang trước); không gửi → mảng tối đa 200 đơn như cũ.
+	pg, err := httpx.ParsePage(r.URL.Query(), 200, 200)
+	if err != nil {
+		return err
+	}
+	fetch := 200
+	if pg.Paged {
+		fetch = pg.Limit + 1
+	}
+	rows, err := s.pool.Query(r.Context(), `SELECT id FROM purchase_orders WHERE ($1::text IS NULL OR status::text = $1) AND ($2::bigint = 0 OR id < $2) ORDER BY id DESC LIMIT $3`, status, pg.After, fetch)
 	if err != nil {
 		return err
 	}
@@ -313,6 +322,11 @@ func (s *Service) hList(w http.ResponseWriter, r *http.Request) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	keep, next := len(ids), (*string)(nil)
+	if pg.Paged {
+		keep, next = pg.Trim(len(ids), func(i int) int64 { return ids[i] })
+		ids = ids[:keep]
+	}
 	out := make([]*Order, 0, len(ids))
 	for _, id := range ids {
 		o, err := loadOrder(r.Context(), s.pool, id, p.Role)
@@ -320,6 +334,10 @@ func (s *Service) hList(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		out = append(out, o)
+	}
+	if pg.Paged {
+		httpx.WritePage(w, out, next)
+		return nil
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil

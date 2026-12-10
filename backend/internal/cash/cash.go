@@ -232,7 +232,21 @@ func (s *Service) hListEntries(w http.ResponseWriter, r *http.Request) error {
 		}
 		add("status = ?", v)
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT `+entryCols+` FROM cash_entries WHERE `+strings.Join(where, " AND ")+` ORDER BY entry_date DESC, id DESC LIMIT 500`, args...)
+	// Phân trang (limit/cursor tùy chọn): cursor = id phiếu cuối trang trước, thứ tự (entry_date, id) giảm dần.
+	// Không gửi limit/cursor → mảng tối đa 500 phiếu như cũ.
+	pg, err := httpx.ParsePage(q, 500, 200)
+	if err != nil {
+		return err
+	}
+	fetch := 500
+	if pg.Paged {
+		fetch = pg.Limit + 1
+		if pg.After > 0 {
+			args = append(args, pg.After)
+			where = append(where, "(entry_date, id) < (SELECT a.entry_date, a.id FROM cash_entries a WHERE a.id = $"+strconv.Itoa(len(args))+")")
+		}
+	}
+	rows, err := s.pool.Query(r.Context(), `SELECT `+entryCols+` FROM cash_entries WHERE `+strings.Join(where, " AND ")+` ORDER BY entry_date DESC, id DESC LIMIT `+strconv.Itoa(fetch), args...)
 	if err != nil {
 		return err
 	}
@@ -248,7 +262,12 @@ func (s *Service) hListEntries(w http.ResponseWriter, r *http.Request) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, out)
+	if !pg.Paged {
+		httpx.WriteJSON(w, http.StatusOK, out)
+		return nil
+	}
+	keep, next := pg.Trim(len(out), func(i int) int64 { return out[i].ID })
+	httpx.WritePage(w, out[:keep], next)
 	return nil
 }
 

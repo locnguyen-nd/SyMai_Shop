@@ -13,8 +13,10 @@ import { useAuth } from '../../auth/store'
 import { call, errMsg } from '../admin/http'
 import { custKeys, type Customer } from './api'
 import { CustomerForm } from './CustomerForm'
+import { useConfirm } from '../../components/Confirm'
 
 export function CustomerListPage() {
+  const confirm = useConfirm()
   const nav = useNavigate()
   const [text, setText] = useState('')
   const [debtOnly, setDebtOnly] = useState(false)
@@ -57,7 +59,7 @@ export function CustomerListPage() {
       <DataTable
         label="Danh sách khách hàng" rows={q.data?.items} columns={cols} rowKey={(c) => c.id ?? 0}
         actions={isOwner ? (c) => (
-          <Button variant="ghost" loading={del.isPending && del.variables?.id === c.id} onClick={() => { if (window.confirm(`Xóa khách "${c.name}"? Lịch sử mua hàng vẫn được giữ.`)) del.mutate(c) }}>Xóa</Button>
+          <Button variant="ghost" loading={del.isPending && del.variables?.id === c.id} onClick={() => { void confirm({ title: `Xóa khách "${c.name}"?`, message: 'Lịch sử mua hàng vẫn được giữ.', confirmLabel: 'Xóa', tone: 'danger' }).then((ok) => { if (ok) del.mutate(c) }) }}>Xóa</Button>
         ) : undefined}
         loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} onRowClick={(c) => nav(`/customers/${c.id}`)}
         empty="Không có khách phù hợp"

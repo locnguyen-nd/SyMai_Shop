@@ -14,6 +14,7 @@ import { ApiGate } from '../cashbook/ApiGate'
 import { PoEditor } from './PoEditor'
 import { canEditPo, canReceivePo, canSendPo, poTotal, receiptDraftPath } from './poLogic'
 import { PO_STATUS_LABEL, type LowStockResult, type PoItem, type PoStatus, type PurchaseOrder, type ReceiptDraft, type SendResult } from './types'
+import { useConfirm } from '../../components/Confirm'
 
 type Filter = '' | PoStatus
 const TABS: { key: Filter; label: string }[] = [
@@ -38,6 +39,7 @@ const itemCols: Column<PoItem>[] = [
  * Luồng: nháp (tạo tay hoặc "Gợi ý từ hàng sắp hết") → Gửi (văn bản dán Zalo + PDF) → Nhận hàng → phiếu nhập nháp.
  */
 export function PurchaseOrdersPage() {
+  const confirm = useConfirm()
   const nav = useNavigate()
   const qc = useQueryClient()
   const [filter, setFilter] = useState<Filter>('')
@@ -106,7 +108,7 @@ export function PurchaseOrdersPage() {
               <Button variant="secondary" onClick={() => setDetail(null)}>Đóng</Button>
               {canEditPo(detail.status) && <Button variant="secondary" onClick={() => { setEditing(detail); setDetail(null) }}>Sửa</Button>}
               {detail.status !== 'RECEIVED' && detail.status !== 'CANCELLED' && (
-                <Button variant="ghost" loading={cancel.isPending} onClick={() => { if (window.confirm(`Hủy đơn ${detail.code}?`)) cancel.mutate(detail) }}>Hủy đơn</Button>
+                <Button variant="ghost" loading={cancel.isPending} onClick={() => { void confirm({ title: `Hủy đơn ${detail.code}?`, message: 'Đơn sẽ chuyển sang trạng thái đã hủy.', confirmLabel: 'Hủy đơn', cancelLabel: 'Giữ lại', tone: 'danger' }).then((ok) => { if (ok) cancel.mutate(detail) }) }}>Hủy đơn</Button>
               )}
               {canSendPo(detail.status) && <Button loading={send.isPending} onClick={() => send.mutate(detail)}>Gửi NCC</Button>}
               {canReceivePo(detail.status) && <Button loading={receive.isPending} onClick={() => receive.mutate(detail)}>Nhận hàng</Button>}

@@ -79,6 +79,20 @@ func (h *Handler) ListProducts(w http.ResponseWriter, r *http.Request) error {
 			f.IsActive = &b
 		}
 	}
+	if v := qs.Get("in_stock"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			errs = append(errs, httpx.FieldError{Field: "in_stock", Message: "must be boolean"})
+		} else {
+			f.InStock = &b
+		}
+	}
+	if v := qs.Get("label"); v != "" {
+		if len(v) > 40 {
+			errs = append(errs, httpx.FieldError{Field: "label", Message: "too long (max 40)"})
+		}
+		f.Label = v
+	}
 	if v := qs.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 200 {

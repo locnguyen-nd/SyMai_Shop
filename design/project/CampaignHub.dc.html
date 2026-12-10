@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chiến dịch — Sỹ Mai Shop (mockup)</title>
+<meta name="claude:search" content="Bản mockup trang quản trị Chiến dịch cho cửa hàng mẹ và bé: tổng quan, danh sách chiến dịch hợp nhất, màn riêng cho vòng quay, tặng quà, khuyến mãi, flash sale, voucher. Có chế độ desktop, mobile và trạng thái rỗng. Giao diện hồng đậm, tiếng Việt.">
+<style>
+:root{--b50:#fdf2f8;--b100:#fce7f3;--b300:#f9a8d4;--b600:#db2777;--b700:#be185d;--b800:#9d174d;--ink:#1f2937;--mut:#6b7280;--line:#e5e7eb;--ok:#047857;--okbg:#d1fae5;--warn:#b45309;--warnbg:#fef3c7;--bad:#b91c1c;--badbg:#fee2e2}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 "Be Vietnam Pro",system-ui,sans-serif;color:var(--ink);background:#f3f4f6}
+button,input,select{font:inherit}
+.bar{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 14px;background:#111827;color:#fff;flex-wrap:wrap}
+.bar b{font-weight:600}.bar .sw button{background:#374151;color:#fff;border:0;padding:6px 14px;border-radius:8px;cursor:pointer;margin-left:4px}.bar .sw button.on{background:var(--b600)}
+.stage{display:flex;justify-content:center;padding:16px}
+.app{width:100%;max-width:1280px;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;min-height:760px;position:relative}
+.mobile .app{max-width:390px;flex-direction:column;min-height:820px}
+.side{width:210px;background:#fff;border-right:1px solid var(--line);padding:14px 10px;flex:none;font-size:14px}
+.mobile .side{display:none}
+.side .logo{font-weight:700;color:var(--b700);padding:4px 10px 12px}
+.side a{display:block;padding:8px 10px;border-radius:8px;color:var(--ink);text-decoration:none;margin-bottom:2px;cursor:default}
+.side a.act{background:var(--b50);color:var(--b700);font-weight:600}
+.side a.old{color:var(--mut);text-decoration:line-through;font-size:12px}
+.side small{display:block;color:var(--mut);padding:10px 10px 4px;text-transform:uppercase;font-size:11px}
+.main{flex:1;min-width:0;padding:18px 22px;overflow:auto}.mobile .main{padding:12px 12px 80px}
+.tabbar{display:none}.mobile .tabbar{display:flex;position:sticky;bottom:0;background:#fff;border-top:1px solid var(--line);justify-content:space-around;padding:8px 0;font-size:11px;color:var(--mut);margin-top:auto}
+.tabbar span.act{color:var(--b700);font-weight:700}
+.mobile .app{position:relative}
+h1{font-size:22px;margin:0}.sub{color:var(--mut);margin:2px 0 14px}
+.head{display:flex;gap:10px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);font-weight:600;cursor:pointer}
+.btn.pri{background:var(--b700);border-color:var(--b700);color:#fff}.btn.pri:hover{background:var(--b800)}.btn.sm{min-height:34px;padding:0 10px;font-size:13px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:6px 0 14px;overflow-x:auto}
+.tabs button{border:0;background:none;padding:10px 14px;cursor:pointer;color:var(--mut);white-space:nowrap;border-bottom:3px solid transparent;font-weight:600}
+.tabs button.on{color:var(--b700);border-color:var(--b700)}
+.tabs i{font-style:normal;background:var(--b100);color:var(--b800);border-radius:999px;padding:0 7px;font-size:12px;margin-left:4px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.chip{min-height:38px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:0 14px;cursor:pointer;color:var(--ink)}
+.chip.on{background:var(--b700);border-color:var(--b700);color:#fff;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}.mobile .grid{grid-template-columns:1fr 1fr}
+.kpi{border:1px solid var(--line);border-radius:12px;padding:12px;background:#fff}
+.kpi .t{font-size:12px;color:var(--mut);display:flex;justify-content:space-between}.kpi .v{font-size:22px;font-weight:700;margin-top:4px}.kpi .s{font-size:12px;color:var(--mut)}
+.mobile .kpi .v{font-size:18px}
+.tag{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600;white-space:nowrap}
+.k-wheel{background:#ede9fe;color:#5b21b6}.k-gift{background:var(--b100);color:var(--b800)}.k-promo{background:#dbeafe;color:#1e40af}.k-flash{background:var(--badbg);color:var(--bad)}.k-voucher{background:var(--okbg);color:var(--ok)}
+.s-run{background:var(--okbg);color:var(--ok)}.s-soon{background:var(--warnbg);color:var(--warn)}.s-end{background:#e5e7eb;color:#4b5563}.s-pause{background:var(--warnbg);color:var(--warn)}.s-draft{background:#e5e7eb;color:#4b5563}
+table{width:100%;border-collapse:collapse}th{text-align:left;font-size:12px;color:var(--mut);padding:8px;border-bottom:1px solid var(--line);font-weight:600}td{padding:10px 8px;border-bottom:1px solid #f3f4f6;vertical-align:middle}
+tr.row{cursor:pointer}tr.row:hover{background:var(--b50)}
+.cards{display:none}.mobile table.tbl{display:none}.mobile .cards{display:block}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}.card .r{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.bar2{height:6px;background:#f3f4f6;border-radius:9px;overflow:hidden;margin-top:6px}.bar2 i{display:block;height:100%;background:var(--b600)}
+.pager{display:flex;justify-content:space-between;align-items:center;padding:10px 0;color:var(--mut);font-size:13px}
+.panel{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}.panel h3{margin:0 0 10px;font-size:15px}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:12px}.mobile .form{grid-template-columns:1fr}
+label{display:block;font-size:13px;font-weight:600}label input,label select{display:block;width:100%;min-height:44px;margin-top:4px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:#fff;font-weight:400}
+.hint{font-weight:400;color:var(--mut);font-size:12px}.full{grid-column:1/-1}
+.note{background:var(--warnbg);color:#78350f;border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:12px}
+.info{background:var(--b50);color:var(--b800);border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:12px}
+.empty{text-align:center;padding:40px 16px;color:var(--mut)}.empty .ic{font-size:40px}.empty h3{color:var(--ink);margin:6px 0}
+.pick{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.mobile .pick{grid-template-columns:1fr}
+.pick .opt{border:1px solid var(--line);border-radius:12px;padding:12px;cursor:pointer;background:#fff}.pick .opt:hover{border-color:var(--b600);background:var(--b50)}.pick b{display:block;margin:4px 0}.pick small{color:var(--mut)}
+.crumb{color:var(--mut);font-size:13px;margin-bottom:8px}.crumb a{color:var(--b700);cursor:pointer}
+.split{display:grid;grid-template-columns:2fr 1fr;gap:14px}.mobile .split{grid-template-columns:1fr}
+.hidden{display:none!important}
+.legend{font-size:12px;color:var(--mut);margin:0 0 8px}
+</style></head><body>
+<div class="bar"><b>Mockup · Chiến dịch (hub quản trị) — bản nháp để duyệt</b>
+<div class="sw"><button id="vd" class="on" onclick="setView('d')">Desktop</button><button id="vm" onclick="setView('m')">Mobile</button><button onclick="toggleEmpty()" id="ve">Xem trạng thái rỗng</button></div></div>
+<div class="stage" id="stage"><div class="app">
+<nav class="side">
+ <div class="logo">Sỹ Mai Shop</div>
+ <a>Tổng quan</a><a>Bán hàng (POS)</a><a>Đơn hàng</a><a>Sản phẩm</a><a>Khách hàng &amp; công nợ</a><a>Báo cáo</a>
+ <small>Marketing</small>
+ <a class="act" id="navHub">Chiến dịch</a>
+ <a>Banner, Bài viết, Trang tĩnh</a>
+ <small>Menu cũ (sẽ redirect)</small>
+ <a class="old">Vòng quay &amp; Quay số</a><a class="old">Khuyến mãi tặng quà</a><a class="old">Marketing: KM / Flash / Voucher</a>
+ <a>Cài đặt</a>
+</nav>
+<main class="main" id="main"></main>
+<div class="tabbar"><span>Tổng quan</span><span>Bán hàng</span><span>Đơn</span><span class="act">Chiến dịch</span><span>Thêm</span></div>
+</div></div>
+
+<script>
+const KIND={wheel:['Vòng quay','k-wheel'],gift:['Tặng quà','k-gift'],promo:['Khuyến mãi','k-promo'],flash:['Flash sale','k-flash'],voucher:['Voucher','k-voucher']};
+const ST={run:['Đang chạy','s-run'],soon:['Sắp chạy','s-soon'],end:['Đã kết thúc','s-end'],pause:['Tạm dừng','s-pause'],draft:['Nháp','s-draft']};
+// kpi: [chỉ số chính, phụ] theo loại
+const DATA=[
+ {id:1,k:'wheel',n:'Vòng quay Tết Bính Ngọ',s:'run',t:'01/12 → 31/12',left:'còn 21 ngày',kpi:'1.284 lượt quay',sub:'Ngân sách 6,2tr / 10tr',pct:62},
+ {id:2,k:'flash',n:'Flash sale sữa Aptamil 12h',s:'run',t:'10/12 08:00 → 20:00',left:'còn 3 giờ',kpi:'41 / 60 suất',sub:'Doanh thu 38,5tr',pct:68},
+ {id:3,k:'voucher',n:'GIAM50K — giảm 50.000đ',s:'run',t:'01/12 → 31/01',left:'còn 52 ngày',kpi:'236 / 500 lượt dùng',sub:'Đã giảm 11,8tr',pct:47},
+ {id:4,k:'gift',n:'Mua 2 hộp sữa tặng bình nước',s:'run',t:'05/12 → 20/12',left:'còn 10 ngày',kpi:'87 quà đã tặng',sub:'Giá vốn 2,6tr · còn 33 quà',pct:72},
+ {id:5,k:'promo',n:'Giảm giá tã Bobby cuối năm',s:'soon',t:'15/12 → 25/12',left:'bắt đầu sau 5 ngày',kpi:'12 sản phẩm',sub:'Chưa có lượt',pct:0},
+ {id:6,k:'voucher',n:'NEWMOM10 — giảm 10% khách mới',s:'soon',t:'15/12 → 15/03',left:'bắt đầu sau 5 ngày',kpi:'0 / ∞ lượt dùng',sub:'Tối đa 100.000đ',pct:0},
+ {id:7,k:'wheel',n:'Quay lấy số — Ngày vàng 11/11',s:'end',t:'01/11 → 11/11',left:'đã kết thúc',kpi:'652 số đã cấp',sub:'Đã trao 12 giải',pct:100},
+ {id:8,k:'promo',n:'Combo sơ sinh tháng 11',s:'end',t:'01/11 → 30/11',left:'đã kết thúc',kpi:'94 đơn dùng',sub:'Doanh thu 21,7tr',pct:100},
+];
+let view='d',cur='overview',filter='all',kindFilter='all',empty=false,editing=null;
+const $=s=>document.querySelector(s);
+function setView(v){view=v;$('#stage').className='stage '+(v==='m'?'mobile':'');$('#vd').className=v==='d'?'on':'';$('#vm').className=v==='m'?'on':'';render()}
+function toggleEmpty(){empty=!empty;$('#ve').textContent=empty?'Quay lại có dữ liệu':'Xem trạng thái rỗng';render()}
+function go(t){cur=t;editing=null;render()}
+function edit(t,id){cur=t;editing=id||'new';render()}
+const tag=(k)=>`<span class="tag ${KIND[k][1]}">${KIND[k][0]}</span>`;
+const st=(s)=>`<span class="tag ${ST[s][1]}">${ST[s][0]}</span>`;
+const data=()=>empty?[]:DATA;
+const cnt=s=>data().filter(d=>s==='all'||d.s===s).length;
+const TABS=[['overview','Tổng quan'],['wheel','Vòng quay'],['gift','Tặng quà'],['promo','Khuyến mãi'],['flash','Flash sale'],['voucher','Voucher']];
+function tabs(){return `<div class="tabs" role="tablist">${TABS.map(([k,l])=>`<button class="${cur===k?'on':''}" onclick="go('${k}')">${l}${k!=='overview'&&!empty?`<i>${DATA.filter(d=>d.k===k).length}</i>`:''}</button>`).join('')}</div>`}
+function head(title,sub,btn){return `<div class="head"><div><h1>${title}</h1><p class="sub">${sub}</p></div>${btn||''}</div>`}
+function typePicker(){return `<div class="panel"><h3>Chọn loại chiến dịch</h3><div class="pick">
+${[['wheel','Vòng quay may mắn','Khách có đơn mới được quay; hoặc quay lấy số công bố tại shop.'],['gift','Tặng quà khi mua','Mua đủ SP/số lượng được tặng quà (tính giá vốn).'],['promo','Khuyến mãi','Giá KM, combo theo sản phẩm, có thời gian.'],['flash','Flash sale','Giá sốc, giới hạn số suất, đồng hồ đếm ngược.'],['voucher','Voucher','Mã giảm giá % hoặc tiền, nhập khi thanh toán.']].map(([k,t,d])=>`<div class="opt" onclick="edit('${k}')">${tag(k)}<b>${t}</b><small>${d}</small></div>`).join('')}</div></div>`}
+
+function overview(){
+ const f=filter, rows=data().filter(d=>(f==='all'||d.s===f)&&(kindFilter==='all'||d.k===kindFilter));
+ const kp=[['Lượt tham gia','1.936','vòng quay + quay số + quà','▲ 12%'],['Doanh thu từ chiến dịch','60,2tr','flash + KM + voucher (30 ngày)','▲ 8%'],['Ngân sách còn lại','3,8tr','vòng quay 62% đã dùng',''],['Sắp hết hạn','2','trong 3 ngày tới','']];
+ let h=head('Chiến dịch','Quản lý vòng quay, tặng quà, khuyến mãi, flash sale và voucher ở một nơi',`<button class="btn pri" onclick="go('new')">+ Tạo chiến dịch</button>`)+tabs();
+ if(empty) return h+`<div class="empty"><div class="ic">🎯</div><h3>Chưa có chiến dịch nào</h3><p>Tạo chiến dịch đầu tiên để kéo khách quay lại và tăng giá trị đơn.</p><button class="btn pri" onclick="go('new')">+ Tạo chiến dịch</button></div>`;
+ h+=`<div class="grid">${kp.map(([t,v,s,d])=>`<div class="kpi"><div class="t"><span>${t}</span><span style="color:var(--ok)">${d}</span></div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('')}</div>`;
+ h+=`<p class="legend">Chỉ số theo loại: Vòng quay = lượt quay · Tặng quà = quà đã tặng · KM = đơn dùng · Flash = suất đã bán · Voucher = lượt dùng</p>`;
+ h+=`<div class="chips" role="group" aria-label="Lọc trạng thái">${[['all','Tất cả'],['run','Đang chạy'],['soon','Sắp chạy'],['end','Đã kết thúc']].map(([k,l])=>`<button class="chip ${f===k?'on':''}" onclick="filter='${k}';render()">${l} (${cnt(k)})</button>`).join('')}</div>`;
+ h+=`<div class="chips" role="group" aria-label="Lọc loại"><button class="chip ${kindFilter==='all'?'on':''}" onclick="kindFilter='all';render()">Mọi loại</button>${Object.keys(KIND).map(k=>`<button class="chip ${kindFilter===k?'on':''}" onclick="kindFilter='${k}';render()">${KIND[k][0]}</button>`).join('')}</div>`;
+ if(!rows.length) return h+`<div class="empty"><div class="ic">🔍</div><h3>Không có chiến dịch phù hợp</h3><p>Đổi bộ lọc hoặc tạo mới.</p></div>`;
+ h+=`<table class="tbl"><thead><tr><th>Chiến dịch</th><th>Loại</th><th>Trạng thái</th><th>Thời gian</th><th>Chỉ số chính</th><th></th></tr></thead><tbody>${rows.map(d=>`<tr class="row" onclick="edit('${d.k}',${d.id})"><td><b>${d.n}</b><div class="bar2"><i style="width:${d.pct}%"></i></div></td><td>${tag(d.k)}</td><td>${st(d.s)}</td><td>${d.t}<br><small style="color:var(--mut)">${d.left}</small></td><td><b>${d.kpi}</b><br><small style="color:var(--mut)">${d.sub}</small></td><td><button class="btn sm" onclick="event.stopPropagation();edit('${d.k}',${d.id})">Mở</button></td></tr>`).join('')}</tbody></table>`;
+ h+=`<div class="cards">${rows.map(d=>`<div class="card" onclick="edit('${d.k}',${d.id})"><div class="r"><b>${d.n}</b>${st(d.s)}</div><div class="r" style="margin-top:6px">${tag(d.k)}<small style="color:var(--mut)">${d.left}</small></div><div style="margin-top:6px"><b>${d.kpi}</b><br><small style="color:var(--mut)">${d.sub}</small></div><div class="bar2"><i style="width:${d.pct}%"></i></div></div>`).join('')}</div>`;
+ h+=`<div class="pager"><span>Hiển thị ${rows.length} / ${rows.length} (phân trang server-side, 20/trang)</span><span><button class="btn sm" disabled>‹ Trước</button> <button class="btn sm" disabled>Sau ›</button></span></div>`;
+ return h;
+}
+
+const fld=(l,v,h,full)=>`<label class="${full?'full':''}">${l}<input value="${v||''}">${h?`<span class="hint">${h}</span>`:''}</label>`;
+const sel=(l,opts,h)=>`<label>${l}<select>${opts.map(o=>`<option>${o}</option>`).join('')}</select>${h?`<span class="hint">${h}</span>`:''}</label>`;
+const time=(a,b)=>fld('Bắt đầu',a)+fld('Kết thúc',b);
+const FORMS={
+ wheel:()=>`<div class="info">Vòng quay: khách có đơn mới được quay. Chọn "Quay lấy số" nếu công bố số trúng tại shop.</div><div class="form">${fld('Tên chiến dịch','Vòng quay Tết Bính Ngọ')}${sel('Hình thức',['Vòng quay (có đơn mới)','Quay lấy số'])}${time('01/12/2026 00:00','31/12/2026 23:59')}${fld('Tổng ngân sách quà (VND)','10.000.000','Hệ thống tự dừng khi hết ngân sách')}${fld('Đơn tối thiểu để được quay (VND)','200.000')}</div><div class="panel" style="margin-top:14px"><h3>Giải thưởng (tổng tỉ lệ = 100%)</h3><table><tr><th>Giải</th><th>Loại</th><th>Tỉ lệ</th><th>Số lượng</th></tr><tr><td>Voucher 20.000đ</td><td>Voucher</td><td>40%</td><td>∞</td></tr><tr><td>Bình nước</td><td>Quà</td><td>5%</td><td>30</td></tr><tr><td>Chúc may mắn lần sau</td><td>Không trúng</td><td>55%</td><td>∞</td></tr></table><button class="btn sm" style="margin-top:8px">+ Thêm giải</button></div>`,
+ gift:()=>`<div class="form">${fld('Tên chương trình','Mua 2 hộp sữa tặng bình nước')}${sel('Điều kiện',['Mua SP cụ thể','Mua theo nhóm/thương hiệu','Đơn từ X VND'])}${time('05/12/2026 08:00','20/12/2026 23:59')}${fld('Sản phẩm điều kiện','Sữa Aptamil 800g · Hộp')}${fld('Số lượng tối thiểu','2')}${fld('Quà tặng','Bình nước 500ml · SL 1')}${fld('Tổng số quà','120','Hết quà thì chương trình tự dừng')}</div><div class="note">Cảnh báo (nếu có): quà hết tồn kho, SP điều kiện bị trùng KM khác.</div>`,
+ promo:()=>`<div class="form">${fld('Tên chương trình','Giảm giá tã Bobby cuối năm')}${sel('Kiểu',['Giá khuyến mãi','Combo'])}${time('15/12/2026 00:00','25/12/2026 23:59')}${fld('Ưu tiên','0','Flash sale luôn thắng KM thường')}</div><div class="panel" style="margin-top:14px"><h3>Sản phẩm</h3><table><tr><th>Sản phẩm · đơn vị</th><th>Giá gốc</th><th>Giá KM</th><th>Giới hạn SL</th></tr><tr><td>Tã Bobby M · Bịch</td><td>245.000</td><td>219.000</td><td>∞</td></tr></table><button class="btn sm" style="margin-top:8px">+ Thêm sản phẩm</button></div>`,
+ flash:()=>`<div class="note">Flash sale đang tắt/bật theo cờ tính năng <b>flash_sale</b> (Cài đặt). Nếu tắt, tab hiển thị lời nhắc bật.</div><div class="form">${fld('Tên flash sale','Flash sale sữa Aptamil 12h')}${fld('Sản phẩm · đơn vị','Sữa Aptamil 800g · Hộp')}${time('10/12/2026 08:00','10/12/2026 20:00')}${fld('Giá sốc (VND)','559.000','Giá gốc 629.000')}${fld('Số suất','60')}${fld('Giới hạn / khách','2')}</div>`,
+ voucher:()=>`<div class="form">${fld('Mã voucher','GIAM50K','3–30 ký tự chữ/số, gạch')}${fld('Tên','Giảm 50.000đ đơn từ 500K')}${sel('Loại',['Giảm tiền','Giảm %'])}${fld('Giá trị (VND)','50.000')}${fld('Đơn tối thiểu (VND)','500.000')}${fld('Tổng số lượt','500','Để trống = không giới hạn')}${fld('Lượt / số điện thoại','1')}${sel('Đối tượng',['Mọi khách','Chỉ khách mới'])}${sel('Hiển thị',['Công khai trên web','Chỉ nhập mã'])}${time('01/12/2026 00:00','31/01/2027 23:59')}</div>`
+};
+const TITLE={wheel:'Vòng quay may mắn',gift:'Khuyến mãi tặng quà',promo:'Khuyến mãi',flash:'Flash sale',voucher:'Voucher'};
+function typeScreen(k){
+ const list=data().filter(d=>d.k===k);
+ if(editing){const d=DATA.find(x=>x.id===editing);
+  return `<div class="crumb"><a onclick="go('${k}')">Chiến dịch</a> › <a onclick="go('${k}')">${TITLE[k]}</a> › ${editing==='new'?'Tạo mới':'Sửa'}</div>`+head(editing==='new'?'Tạo '+TITLE[k].toLowerCase():(d?d.n:'Sửa'),d?`${tag(k)} ${st(d.s)}`:tag(k),'')
+  +(d?`<div class="grid">${[['Chỉ số chính',d.kpi],['Chi tiết',d.sub],['Thời gian',d.left],['Trạng thái',ST[d.s][0]]].map(([a,b])=>`<div class="kpi"><div class="t">${a}</div><div class="v" style="font-size:16px">${b}</div></div>`).join('')}</div>`:'')
+  +`<div class="panel"><h3>Thông tin</h3>${FORMS[k]()}</div>`
+  +`<div class="info"><b>Quy tắc mã giảm giá:</b> mỗi đơn chỉ áp dụng 1 voucher; mỗi khách tối đa <b>1</b> mã/ngày (đổi trong Cài đặt → Khuyến mãi).</div>`
+  +`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" onclick="go('${k}')">Lưu</button>${editing!=='new'?`<button class="btn">Tạm dừng</button><button class="btn">Nhân bản</button>`:''}<button class="btn" onclick="go('${k}')">Hủy</button></div>`;}
+ let h=head(TITLE[k],'Danh sách '+TITLE[k].toLowerCase()+' hiện có',`<button class="btn pri" onclick="edit('${k}')">+ Thêm</button>`)+tabs();
+ if(!list.length) return h+`<div class="empty"><div class="ic">📭</div><h3>Chưa có ${TITLE[k].toLowerCase()}</h3><button class="btn pri" onclick="edit('${k}')">+ Thêm</button></div>`;
+ return h+`<table class="tbl"><thead><tr><th>Tên</th><th>Trạng thái</th><th>Thời gian</th><th>Chỉ số</th></tr></thead><tbody>${list.map(d=>`<tr class="row" onclick="edit('${k}',${d.id})"><td><b>${d.n}</b></td><td>${st(d.s)}</td><td>${d.t}</td><td>${d.kpi}<br><small style="color:var(--mut)">${d.sub}</small></td></tr>`).join('')}</tbody></table><div class="cards">${list.map(d=>`<div class="card" onclick="edit('${k}',${d.id})"><div class="r"><b>${d.n}</b>${st(d.s)}</div><small style="color:var(--mut)">${d.t}</small><div><b>${d.kpi}</b></div></div>`).join('')}</div>`;
+}
+function render(){
+ let h;
+ if(cur==='new') h=`<div class="crumb"><a onclick="go('overview')">Chiến dịch</a> › Tạo mới</div>`+head('Tạo chiến dịch','Bước 1/2 · chọn loại, sau đó điền biểu mẫu tương ứng')+typePicker();
+ else if(cur==='overview') h=overview();
+ else h=typeScreen(cur);
+ $('#main').innerHTML=h;
+}
+render();
+</script></body></html>

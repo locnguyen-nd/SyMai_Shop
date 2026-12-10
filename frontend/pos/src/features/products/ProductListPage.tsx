@@ -9,6 +9,8 @@ import { can } from '../../auth/roles'
 import { Badge, Card, PageHeader } from '../../components/Card'
 import { Button } from '../../components/Button'
 import { DataTable, type Column } from '../../components/DataTable'
+import { Pagination } from '../../components/Pagination'
+import { usePager } from '../../lib/usePager'
 import { SelectField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
 import { useCatalogRefs } from './useCatalogRefs'
@@ -121,8 +123,9 @@ export function ProductListPage() {
     ...baseCols,
   ], [])
 
+  const pager = usePager(JSON.stringify([dq, brand, category, status, stock, labelCode]))
   const query = useQuery({
-    queryKey: ['products', { q: dq, brand, category, status }],
+    queryKey: ['products', { q: dq, brand, category, status, stock, labelCode, cursor: pager.cursor, limit: pager.limit }],
     queryFn: () =>
       unwrap(
         api.GET('/products', {
@@ -132,7 +135,10 @@ export function ProductListPage() {
               brand_id: brand ? Number(brand) : undefined,
               category_id: category ? Number(category) : undefined,
               is_active: status ? status === 'active' : undefined,
-              limit: 200,
+              in_stock: stock ? stock === 'in' : undefined,
+              label: labelCode || undefined,
+              cursor: pager.cursor,
+              limit: pager.limit,
             },
           },
         }),
@@ -140,13 +146,7 @@ export function ProductListPage() {
     placeholderData: keepPreviousData,
   })
 
-  const rows = useMemo(() => {
-    const items = query.data?.items
-    if (!items || (!stock && !labelCode)) return items
-    return items
-      .filter((p) => !stock || ((p.stock?.on_hand ?? 0) > 0) === (stock === 'in'))
-      .filter((p) => !labelCode || (p.labels ?? []).some((l) => l.code === labelCode))
-  }, [query.data, stock, labelCode])
+  const rows = query.data?.items
   const filtered = !!(dq || brand || category || status || stock || labelCode)
   const toggleOne = (p: Product) => setSelected((s) => { const n = new Set(s); if (n.has(p.id!)) n.delete(p.id!); else n.add(p.id!); return n })
   const toggleAll = () => setSelected((s) => (rows?.length && rows.every((p) => s.has(p.id!)) ? new Set() : new Set((rows ?? []).map((p) => p.id!))))
@@ -210,6 +210,7 @@ export function ProductListPage() {
           onRetry={() => void query.refetch()}
           empty={dq ? `Không tìm thấy “${dq}”` : filtered ? 'Không có sản phẩm khớp bộ lọc' : 'Chưa có sản phẩm'}
         />
+        <Pagination pager={pager} count={rows?.length ?? 0} nextCursor={query.data?.next_cursor} loading={query.isFetching} />
       </Card>
       {view && (
         <dialog

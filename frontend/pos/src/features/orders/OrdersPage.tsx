@@ -7,6 +7,8 @@ import { formatDateTime, formatVND } from '../../lib/format'
 import { Card, PageHeader } from '../../components/Card'
 import { Button } from '../../components/Button'
 import { DataTable, type Column } from '../../components/DataTable'
+import { Pagination } from '../../components/Pagination'
+import { usePager } from '../../lib/usePager'
 import { SelectField, TextField } from '../../components/Field'
 import { cx } from '../../components/cx'
 import { orderKeys, type Order, useNewWebOrderCount } from './api'
@@ -32,8 +34,9 @@ function AllOrders() {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [text, setText] = useState('')
+  const pager = usePager(JSON.stringify([channel, status, from, to, text.trim()]))
   const q = useQuery({
-    queryKey: [...orderKeys.all, 'list', channel, status, from, to, text],
+    queryKey: [...orderKeys.all, 'list', channel, status, from, to, text, pager.cursor, pager.limit],
     queryFn: () =>
       unwrap(
         api.GET('/orders', {
@@ -41,7 +44,7 @@ function AllOrders() {
             query: {
               channel: (channel || undefined) as 'POS' | 'WEB' | undefined,
               status: (status || undefined) as OrderStatus | undefined,
-              from: from || undefined, to: to || undefined, q: text.trim() || undefined, limit: 100,
+              from: from || undefined, to: to || undefined, q: text.trim() || undefined, cursor: pager.cursor, limit: pager.limit,
             },
           },
         }),
@@ -76,6 +79,7 @@ function AllOrders() {
         onRowClick={(o) => nav(`/orders/${o.id}`)}
         empty="Không có đơn phù hợp"
       />
+      <Pagination pager={pager} count={q.data?.items?.length ?? 0} nextCursor={q.data?.next_cursor} loading={q.isFetching} />
     </div>
   )
 }

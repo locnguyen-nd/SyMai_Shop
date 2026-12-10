@@ -233,6 +233,9 @@ func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, o *orderRow, now time
 	if err := promo.Release(ctx, tx, o.id); err != nil { // trả lại quota quà đã giữ cho đơn này
 		return err
 	}
+	if err := releaseVoucher(ctx, tx, o.id, now); err != nil { // trả lượt voucher của đơn hủy
+		return err
+	}
 	for _, h := range s.AfterCancel {
 		if err := h(ctx, tx, o.id, o.customerID); err != nil {
 			return err
@@ -496,4 +499,18 @@ func (h *Handler) Transition(w http.ResponseWriter, r *http.Request) error {
 	}
 	httpx.WriteJSON(w, http.StatusOK, o)
 	return nil
+}
+
+// releaseVoucher đánh dấu trả lượt dùng voucher của đơn bị hủy và giảm used_count (idempotent theo released_at).
+func releaseVoucher(ctx context.Context, tx pgx.Tx, orderID int64, now time.Time) error {
+	var vid *int64
+	err := tx.QueryRow(ctx, `UPDATE voucher_redemptions SET released_at = $2 WHERE order_id = $1 AND released_at IS NULL RETURNING voucher_id`, orderID, now).Scan(&vid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE vouchers SET used_count = GREATEST(used_count - 1, 0) WHERE id = $1`, *vid)
+	return err
 }

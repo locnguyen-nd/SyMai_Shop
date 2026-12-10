@@ -73,7 +73,7 @@ function TableView<T>({ rows, columns, rowKey, label, actions, onRowClick, selec
           <tr className="border-b border-line bg-surface/60 text-sm text-muted">
             {selection && (
               <th scope="col" className="w-16 px-1 py-1">
-                <input type="checkbox" aria-label="Chọn tất cả" className="size-11 accent-brand-700" checked={rows.every((r) => selection.selected.has(rowKey(r)))} onChange={selection.onToggleAll} />
+                <input type="checkbox" aria-label="Chọn tất cả" className="m-3 size-5 accent-brand-700" checked={rows.every((r) => selection.selected.has(rowKey(r)))} onChange={selection.onToggleAll} />
               </th>
             )}
             {cols.map((c) => (
@@ -93,7 +93,7 @@ function TableView<T>({ rows, columns, rowKey, label, actions, onRowClick, selec
             >
               {selection && (
                 <td className="w-16 px-1 py-1" onClick={(e) => e.stopPropagation()}>
-                  <input type="checkbox" aria-label={selection.rowLabel(row)} className="size-11 accent-brand-700" checked={selection.selected.has(rowKey(row))} onChange={() => selection.onToggle(row)} />
+                  <input type="checkbox" aria-label={selection.rowLabel(row)} className="m-3 size-5 accent-brand-700" checked={selection.selected.has(rowKey(row))} onChange={() => selection.onToggle(row)} />
                 </td>
               )}
               {cols.map((c) => (
@@ -153,7 +153,7 @@ function CardList<T>({ rows, columns, rowKey, label, actions, onRowClick, select
           <li key={rowKey(row)} className={cx('relative rounded-card border border-line bg-white', selection && "pr-11")}>
             {selection && (
               <label className="absolute right-0 top-0 z-10 grid size-11 place-items-center">
-                <input type="checkbox" aria-label={selection.rowLabel(row)} className="size-11 accent-brand-700" checked={selection.selected.has(rowKey(row))} onChange={() => selection.onToggle(row)} />
+                <input type="checkbox" aria-label={selection.rowLabel(row)} className="m-3 size-5 accent-brand-700" checked={selection.selected.has(rowKey(row))} onChange={() => selection.onToggle(row)} />
               </label>
             )}
             {onRowClick ? (

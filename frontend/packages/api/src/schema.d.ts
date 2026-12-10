@@ -7231,7 +7231,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         code: string;
-                        phone: string;
+                        /** @description Tùy chọn; có thì kiểm thêm giới hạn lượt theo SĐT (mỗi mã và mỗi ngày). */
+                        phone?: string;
                         items: {
                             unit_id?: number;
                             qty?: number;
@@ -7247,7 +7248,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            code?: string;
                             discount?: number;
+                            subtotal?: number;
+                            /** @description Câu tiếng Việt hiển thị được, ví dụ "Áp dụng mã X: giảm 10.000đ" */
+                            message?: string;
                             /**
                              * @deprecated
                              * @description Không dùng: shop không tính phí ship (BR-25). Backend không trả trường này; sẽ xóa ở bản sau.
@@ -7256,7 +7261,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description VOUCHER_INVALID | VOUCHER_EXPIRED | VOUCHER_MIN_ORDER | VOUCHER_USED_UP | VOUCHER_PHONE_LIMIT */
+                /** @description VOUCHER_INVALID | VOUCHER_EXPIRED | VOUCHER_MIN_ORDER | VOUCHER_USED_UP | VOUCHER_PHONE_LIMIT | VOUCHER_DAILY_LIMIT (detail là câu tiếng Việt hiển thị được) */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -9438,6 +9443,11 @@ export interface components {
             pin_lock_minutes: number;
             /** @default 24 */
             reservation_hours: number;
+            /**
+             * @description Số mã giảm giá mỗi SĐT được dùng trong một ngày (giờ Việt Nam); 0 = không giới hạn.
+             * @default 1
+             */
+            voucher_max_per_phone_per_day: number;
             /** @default 10000 */
             loyalty_earn_per_vnd: number;
             /** @default 100 */

@@ -65,6 +65,17 @@ export interface ProblemLike {
   fieldErrors?: Record<string, string>
 }
 
+/** Thông báo cho lỗi chống spam (Cloudflare Turnstile), kèm mã lỗi để shop báo lại; mã 110xxx/400020 là lỗi cấu hình site key. */
+export function turnstileErrorMessage(e: unknown): string | null {
+  const msg = String((e as Error | undefined)?.message ?? '')
+  const code = (e as { code?: string } | undefined)?.code
+  if (code === 'CAPTCHA_FAILED') return 'Máy chủ từ chối xác thực chống spam (mã CAPTCHA_FAILED). Vui lòng tải lại trang rồi thử lại; nếu vẫn lỗi hãy báo shop.'
+  if (!msg.startsWith('TURNSTILE')) return null
+  const [kind, c] = msg.split(':')
+  const tag = c ? `${kind} ${c}` : kind
+  return `Không xác thực được chống spam (mã ${tag}). Vui lòng tải lại trang rồi thử lại; nếu vẫn lỗi hãy chụp màn hình báo shop.`
+}
+
 /** Thông báo thân thiện cho lỗi API của chương trình (không lộ lý do chi tiết). */
 export function campaignErrorMessage(e: unknown): string {
   const err = (e ?? {}) as ProblemLike
@@ -76,7 +87,8 @@ export function campaignErrorMessage(e: unknown): string {
     const first = Object.values(err.fieldErrors ?? {})[0]
     return first || 'Thông tin chưa hợp lệ, vui lòng kiểm tra lại.'
   }
-  if (err.code === 'CAPTCHA_FAILED' || String((e as Error | undefined)?.message ?? '').startsWith('TURNSTILE')) return 'Không xác thực được chống spam. Hãy tắt trình chặn quảng cáo (nếu có), tải lại trang rồi thử lại.'
+  const ts = turnstileErrorMessage(e)
+  if (ts) return ts
   if (err.status === 503) return 'Hệ thống tạm thời chưa sẵn sàng, vui lòng thử lại sau ít phút.'
   if (err.status === 0 || err.code === 'NETWORK_ERROR') return 'Mất kết nối, vui lòng thử lại.'
   return 'Có lỗi xảy ra, vui lòng thử lại sau.'

@@ -1,15 +1,19 @@
 openapi: 3.1.0
 info:
   title: Sỹ Mai Shop API
-  version: 0.7.1
+  version: 0.7.2
   description: |
     Spec v0.2 (2026-12-06) — agent plan. v0.2: thêm Marketing & nội dung (home, khuyến mãi, voucher, blog, trang tĩnh). v0.3: tích điểm/hạng, kiểm kê mobile theo lô, công nợ NCC, báo cáo lãi gộp theo lô.
+    Changelog v0.7.2 (2026-12-08, đồng bộ code lô 6 phần 2): thêm POST /admin/uploads/presign (banner/post, trả key để gửi vào image_key/cover_key), CRUD /admin/post-categories,
+    /admin/posts nhận/trả category_id + category_slug/category_name và lọc `category_id`, GET /inventory/receipts/{id} (chi tiết phiếu nhập); hết "SẮP CÓ": POST /suppliers/returns,
+    POST /inventory/stocktakes/{id}/cancel, đổi điểm khi đặt đơn (points_redeem/redeem_token), outbox site.rebuild (setting site_deploy_hook_url); Problem.code thêm INSUFFICIENT_POINTS, STOCKTAKE_NOT_CANCELLABLE, CATEGORY_IN_USE;
+    loyalty ledger thêm type REFUND (migration 0280).
     Changelog v0.7.1 (2026-12-08, đồng bộ với code lô 6, không đổi phần quà tặng/quote): schema response cụ thể cho /admin/{banners,promotions,flash-sales,vouchers,posts,pages}
     (Banner/Promotion/Post mở rộng trường admin, thêm BannerInput, PromotionInput, Voucher, VoucherInput, PostInput, Page, PageInput); list admin bọc `{items}`; LoyaltyAccount + adjust (201);
     Stocktake đầy đủ + scans/variance/submit/apply; ProductGroup (+ list/patch); receipt-suggestions thêm found/supplier_id/same_supplier/price_changed/price_variance_pct + query unit_cost;
     /reports/batch-profit, /reports/stock-value (as_of, slow_items), SupplierDebt/SupplierPayment (before_id, 422 AMOUNT_EXCEEDS_DEBT, chỉ OWNER);
     mã lỗi mới STOCKTAKE_SCOPE_BUSY/NOT_REVIEW, PROMOTION_OVERLAP/IN_USE, VOUCHER_IN_USE, LIMIT_BELOW_USED, CODE_EXISTS, SLUG_EXISTS, VARIANT_EXISTS, PRODUCT_IN_OTHER_GROUP;
-    đánh dấu SẮP CÓ (chưa có trong code): POST /inventory/stocktakes/{id}/cancel, POST /suppliers/returns, đổi điểm khi đặt đơn (`points_redeem`/`redeem_token` ở /store/orders hiện bị từ chối 422).
+    (các mục từng đánh dấu SẮP CÓ ở v0.7.1 đã có trong code từ v0.7.2).
     Migration 0250 (product_groups), 0260 (v_batch_profit.day theo giờ VN) — xem schema.sql v0.7.1.
     Quy ước:
     - Base URL: https://api.symaishop.vn/v1
@@ -294,6 +298,53 @@ paths:
             schema: { $ref: '#/components/schemas/GoodsReceiptInput' }
       responses:
         '201': { description: Created }
+  /inventory/receipts/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [inventory]
+      description: |
+        OWNER, STAFF. Chi tiết phiếu nhập (DRAFT hoặc COMPLETED): header, supplier_id/supplier_name, po_id (nếu sinh từ đơn đặt hàng), scan_id (nếu sinh từ ảnh phiếu NCC),
+        items kèm product_name/product_sku/unit_name/batch_code/expiry_date/unit_cost/po_item_id (batch_id chỉ có sau khi hoàn tất). Dùng để mở phiếu nháp sau khi nhận hàng theo PO.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer }
+                  code: { type: string }
+                  supplier_id: { type: [integer, 'null'] }
+                  supplier_name: { type: [string, 'null'] }
+                  po_id: { type: [integer, 'null'] }
+                  scan_id: { type: [integer, 'null'] }
+                  status: { type: string, enum: [DRAFT, COMPLETED, CANCELLED] }
+                  total_amount: { type: integer }
+                  paid_amount: { type: integer }
+                  note: { type: [string, 'null'] }
+                  created_by: { type: integer }
+                  created_at: { type: string, format: date-time }
+                  completed_at: { type: [string, 'null'], format: date-time }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        product_id: { type: integer }
+                        product_name: { type: string }
+                        product_sku: { type: string }
+                        unit_id: { type: integer }
+                        unit_name: { type: string }
+                        qty: { type: integer }
+                        base_qty: { type: integer }
+                        unit_cost: { type: integer }
+                        batch_code: { type: string }
+                        expiry_date: { type: [string, 'null'], format: date }
+                        batch_id: { type: [integer, 'null'] }
+                        po_item_id: { type: [integer, 'null'] }
+        '404': { $ref: '#/components/responses/Problem' }
   /inventory/receipts/{id}/complete:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     post:
@@ -2031,6 +2082,71 @@ paths:
         '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Voucher' } } } }
         '409': { description: CODE_EXISTS, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '422': { $ref: '#/components/responses/Problem' }
+  /admin/uploads/presign:
+    post:
+      tags: [marketing]
+      description: |
+        OWNER. Cấp URL PUT presigned (R2, hạn 5 phút) để tải ảnh banner/bài viết lên trực tiếp. Key `banners/<uuid>.<ext>` hoặc `posts/<uuid>.<ext>`;
+        content_type chỉ image/webp, image/jpeg, image/png (đúng header khi PUT); `size` (tùy chọn) ≤ 5 MB. Sau khi PUT xong gửi `key` vào `image_key` (banner) / `cover_key` (bài viết).
+        Chưa cấu hình R2 → 503 SERVICE_UNAVAILABLE.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [purpose, content_type]
+              properties:
+                purpose: { type: string, enum: [banner, post] }
+                content_type: { type: string, enum: [image/webp, image/jpeg, image/png] }
+                size: { type: integer, maximum: 5242880 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: { type: string }
+                  image_key: { type: string, description: Bằng key }
+                  put_url: { type: string }
+                  public_url: { type: string, description: URL đọc ảnh (khi có R2_PUBLIC_BASE_URL) }
+                  content_type: { type: string }
+                  max_bytes: { type: integer }
+                  expires_in: { type: integer }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /admin/post-categories:
+    get:
+      tags: [marketing]
+      description: OWNER. Danh mục bài viết (sort_order, id), kèm post_count.
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/PostCategory' } } } } } } }
+    post:
+      tags: [marketing]
+      description: OWNER. Tạo danh mục; slug vắng = sinh từ name. Trùng slug → 409 SLUG_EXISTS.
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/PostCategoryInput' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/PostCategory' } } } }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /admin/post-categories/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    put:
+      tags: [marketing]
+      description: OWNER. Sửa danh mục (name bắt buộc; slug vắng = sinh lại từ name).
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/PostCategoryInput' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PostCategory' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [marketing]
+      description: OWNER. Xóa danh mục; còn bài viết dùng → 409 CATEGORY_IN_USE.
+      responses:
+        '204': { description: Deleted }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
   /admin/posts:
     get:
       tags: [marketing]
@@ -2038,13 +2154,14 @@ paths:
       parameters:
         - { name: status, in: query, schema: { type: string, enum: [DRAFT, SCHEDULED, PUBLISHED, ARCHIVED] } }
         - { name: q, in: query, schema: { type: string }, description: Tìm theo tiêu đề }
+        - { name: category_id, in: query, schema: { type: integer }, description: Lọc theo danh mục bài viết }
         - { name: limit, in: query, schema: { type: integer, default: 100, maximum: 500 } }
         - { name: offset, in: query, schema: { type: integer, default: 0 } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Post' } } } } } } }
     post:
       tags: [marketing]
-      description: OWNER. Tạo bài Markdown (mặc định DRAFT; status chỉ DRAFT|PUBLISHED|ARCHIVED, lên lịch qua /publish). `slug` tự sinh từ tiêu đề nếu vắng. Outbox `site.rebuild` SẮP CÓ (chưa có notifier deploy hook).
+      description: OWNER. Tạo bài Markdown (mặc định DRAFT; status chỉ DRAFT|PUBLISHED|ARCHIVED, lên lịch qua /publish). `slug` tự sinh từ tiêu đề nếu vắng. Ghi outbox `site.rebuild` (worker gọi deploy hook `settings.site_deploy_hook_url`).
       requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/PostInput' } } } }
       responses:
         '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Post' } } } }
@@ -2086,7 +2203,7 @@ paths:
       description: |
         Tra điểm không cần tài khoản (A11) bằng SĐT + mã một đơn (không hủy) của chính SĐT đó. Rate limit 5 lần/giờ/IP (tính cả lượt thành công). Verify Turnstile.
         Sai cặp SĐT/mã → 404 chung (không lộ SĐT có tồn tại). Trả `redeem_token` (HMAC, 15 phút, khóa STORE_REDEEM_SECRET); header `Cache-Control: no-store`.
-        Dùng token này khi đặt đơn web có đổi điểm — SẮP CÓ (hiện /store/orders từ chối points_redeem/redeem_token).
+        Dùng token này khi đặt đơn web có đổi điểm.
       requestBody: { content: { application/json: { schema: { type: object, required: [phone, order_code], properties: { phone: { type: string }, order_code: { type: string }, turnstile_token: { type: string } } } } } }
       responses:
         '200':
@@ -2140,8 +2257,8 @@ paths:
     post:
       tags: [stocktake]
       description: |
-        SẮP CÓ (chưa hiện thực trong backend lô 6). OWNER. Hủy phiên COUNTING hoặc REVIEW → CANCELLED, không sinh điều chỉnh tồn, giải phóng phạm vi cho phiên khác.
-        Phiên APPLIED/CANCELLED → 409 `STOCKTAKE_NOT_CANCELLABLE` (mã dự kiến, chưa có trong enum Problem.code).
+        OWNER. Hủy phiên COUNTING hoặc REVIEW → CANCELLED, không sinh điều chỉnh tồn, giải phóng phạm vi cho phiên khác.
+        Phiên APPLIED/CANCELLED → 409 `STOCKTAKE_NOT_CANCELLABLE`.
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Stocktake' } } } }
         '404': { $ref: '#/components/responses/Problem' }
@@ -2262,7 +2379,7 @@ paths:
     post:
       tags: [suppliers, inventory]
       description: |
-        SẮP CÓ (chưa hiện thực trong backend lô 6). OWNER. Trả hàng NCC theo lô, 1 TX: trừ kho đúng lô (khóa product_stock → stock_batches theo thứ tự chuẩn, movement SUPPLIER_RETURN),
+        OWNER. Trả hàng NCC theo lô, 1 TX: trừ kho đúng lô (khóa product_stock → stock_batches theo thứ tự chuẩn, movement SUPPLIER_RETURN),
         tạo supplier_returns(status=COMPLETED) + supplier_return_items, ghi sổ cái công nợ RETURN (âm). Không cho trả quá qty_on_hand của lô (409 INSUFFICIENT_STOCK).
         `unit_cost` mặc định = giá vốn lô, tổng tiền = Σ base_qty × unit_cost. Cần Idempotency-Key.
       parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
@@ -2531,6 +2648,7 @@ components:
         pin_lock_minutes: { type: integer, default: 15 }
         reservation_hours: { type: integer, default: 24 }
         loyalty_earn_per_vnd: { type: integer, default: 10000 }
+        site_deploy_hook_url: { type: string, description: 'URL https deploy hook Cloudflare Pages; worker gọi khi outbox site.rebuild (secret, bị che khi đọc)' }
         loyalty_redeem_vnd_per_point: { type: integer, default: 100 }
         loyalty_redeem_max_pct: { type: integer, default: 50 }
         daily_report_time: { type: string, example: '21:00' }
@@ -2770,7 +2888,6 @@ components:
         balance_after: { type: integer, description: Công nợ còn lại sau khi chi }
     SupplierReturnInput:
       type: object
-      description: SẮP CÓ
       required: [supplier_id, items]
       properties:
         supplier_id: { type: integer }
@@ -2788,7 +2905,6 @@ components:
               unit_cost: { type: integer, minimum: 0, description: 'Mặc định = giá vốn lô' }
     SupplierReturn:
       type: object
-      description: SẮP CÓ
       properties:
         id: { type: integer }
         code: { type: string }
@@ -3001,7 +3117,7 @@ components:
                  INVALID_TRANSITION, IDEMPOTENCY_CONFLICT, APPROVAL_REQUIRED, DEBT_LIMIT_EXCEEDED, PHONE_EXISTS,
                  RATE_LIMITED, CAPTCHA_FAILED, LOCKED, LABEL_CODE_EXISTS, LABEL_IN_USE, LABEL_SYSTEM, ICON_UNKNOWN, LIMIT_REACHED, AMOUNT_EXCEEDS_DEBT, CONFLICT,
                  RETURN_QTY_EXCEEDED, ORDER_NOT_RETURNABLE, NO_OPEN_SHIFT, VOUCHER_INVALID, POINTS_INSUFFICIENT, POINTS_OVER_LIMIT, STOCKTAKE_NOT_COUNTING, PRODUCT_OUT_OF_SCOPE,
-                 STOCKTAKE_SCOPE_BUSY, STOCKTAKE_NOT_REVIEW, PROMOTION_OVERLAP, PROMOTION_IN_USE, VOUCHER_IN_USE, LIMIT_BELOW_USED, CODE_EXISTS, SLUG_EXISTS, VARIANT_EXISTS, PRODUCT_IN_OTHER_GROUP]
+                 STOCKTAKE_SCOPE_BUSY, STOCKTAKE_NOT_REVIEW, PROMOTION_OVERLAP, PROMOTION_IN_USE, VOUCHER_IN_USE, LIMIT_BELOW_USED, CODE_EXISTS, SLUG_EXISTS, VARIANT_EXISTS, PRODUCT_IN_OTHER_GROUP, INSUFFICIENT_POINTS, STOCKTAKE_NOT_CANCELLABLE, CATEGORY_IN_USE]
         detail: { type: string }
         errors:
           type: array
@@ -3421,8 +3537,8 @@ components:
               qty: { type: integer, minimum: 1, maximum: 99 }
         note: { type: string, maxLength: 500 }
         voucher_code: { type: string }
-        points_redeem: { type: integer, minimum: 0, description: 'SẮP CÓ: đổi điểm khi đặt đơn. Hiện backend từ chối mọi giá trị khác 0 (422)' }
-        redeem_token: { type: string, description: 'Từ /store/loyalty/lookup (HMAC, hạn 15 phút). SẮP CÓ: hiện backend từ chối khi có mặt (422); VerifyRedeemToken đã sẵn' }
+        points_redeem: { type: integer, minimum: 0, description: 'Số điểm đổi khi đặt đơn (cần redeem_token); thiếu điểm → 422 INSUFFICIENT_POINTS' }
+        redeem_token: { type: string, description: 'Từ /store/loyalty/lookup (HMAC, hạn 15 phút), bắt buộc khi points_redeem > 0' }
         utm: { type: object, additionalProperties: { type: string }, description: 'utm_source, utm_campaign, ref (vd post:cach-chon-sua)' }
     Banner:
       type: object
@@ -3609,12 +3725,29 @@ components:
             id: { type: integer, description: 'admin' }
             cover_key: { type: [string, 'null'], description: 'admin' }
             category_id: { type: [integer, 'null'], description: 'admin' }
+            category_slug: { type: [string, 'null'], description: 'admin' }
+            category_name: { type: [string, 'null'], description: 'admin' }
             tags: { type: array, items: { type: string }, description: 'admin' }
             age_ranges: { type: array, items: { type: string, enum: ['0_6M', '6_12M', '1_3Y', '3Y_PLUS', ALL] }, description: 'admin' }
             product_ids: { type: array, items: { type: integer }, description: 'admin; SP gắn kèm theo thứ tự' }
             view_count: { type: integer, description: 'admin' }
             created_at: { type: string, format: date-time, description: 'admin' }
             updated_at: { type: string, format: date-time, description: 'admin' }
+    PostCategory:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        slug: { type: string }
+        sort_order: { type: integer }
+        post_count: { type: integer }
+    PostCategoryInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 80 }
+        slug: { type: string, maxLength: 80 }
+        sort_order: { type: integer }
     PostInput:
       type: object
       required: [title, body_md]

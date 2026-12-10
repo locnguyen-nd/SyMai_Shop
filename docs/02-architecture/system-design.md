@@ -9,6 +9,7 @@ flowchart TB
         SF[Storefront SPA<br/>shop.symaishop.vn]
         SCAN[Máy quét USB] --> POS
         POS --> PRN[Máy in K80/K58]
+        AGENT[Print Agent trong LAN cửa hàng] -- RAW TCP 9100 --> PRN
     end
     subgraph Cloudflare[Cloudflare Free]
         CDN[DNS + SSL + WAF + CDN]
@@ -57,6 +58,10 @@ flowchart TB
 | ADR-8 | Ảnh: upload presigned URL trực tiếp lên R2; resize WebP bằng Cloudflare Image Resizing **không có ở Free** → resize ở client (canvas) trước khi upload, 2 size 400/1200 | 0đ | Chất lượng phụ thuộc client admin |
 | ADR-10 | Thông báo nội bộ: Zalo Bot + Web Push + SSE; Messenger/Zalo OA chỉ trong cửa sổ hội thoại (xem 06-integrations mục 0) | Chính sách Zalo OA 06/2026 + Meta 04/2026 | Cần PoC Zalo Bot |
 | ADR-11 | **Storefront dùng Astro (SSG) + React islands** trên Cloudflare Pages thay cho SPA thuần | Blog/khuyến mãi là kênh kéo khách qua Google và chia sẻ Zalo/Facebook → cần HTML sẵn, meta OG; SPA thuần bị index kém, link chia sẻ không có ảnh | Rebuild khi đăng bài/đổi KM: outbox `site.rebuild` gọi Pages deploy hook (debounce 2'); giá/tồn vẫn lấy client-side từ API nên không cần rebuild khi bán |
+| ADR-12 | **In từ điện thoại qua hàng đợi `print_jobs` + Print Agent (kéo ra ngoài qua HTTPS)**; Web Bluetooth chỉ là đường phụ cho Android; luôn có chia sẻ PDF/ảnh | Trình duyệt không mở được TCP tới máy in LAN và iOS Safari không có Web Bluetooth; VPS ở xa không thấy LAN. Agent chỉ gọi ra ngoài nên không phải mở cổng/NAT. Backend render ESC/POS raster một lần → tiếng Việt đúng trên mọi máy in, in lại giống hệt | Thêm 1 chương trình nhỏ (Go, chạy như service) + 3 bảng; cần 1 máy bật trong LAN; Web Bluetooth chỉ máy BLE |
+| ADR-13 | **2 vai trò (OWNER/STAFF) + PIN trên thiết bị tin cậy**; vượt quyền bằng PIN OWNER, không thêm vai trò | Shop nhỏ, phân quyền nhiều tầng khó dùng và dễ cấu hình sai. PIN 4–6 số yếu nên chỉ hợp lệ cùng `device_token` do OWNER đăng ký, có khóa sau 5 lần sai, hash argon2id | Mất điện thoại đã đăng ký → OWNER phải thu hồi thiết bị; STAFF không có quyền riêng tinh chỉnh |
+| ADR-14 | **OCR phiếu NCC qua vision LLM giá thấp, chạy bất đồng bộ (worker), luôn ra phiếu nhập DRAFT** | Phiếu NCC khổ/format không cố định, OCR truyền thống cần rule riêng từng NCC; LLM đọc tốt hơn nhưng không chắc chắn → người xác nhận. Kết quả khớp SP bằng `pg_trgm` + mã vạch | Chi phí theo ảnh, gửi ảnh ra ngoài (A16), độ chính xác hạn chế; có thể tắt bằng flag `ocr_receipt` |
+| ADR-15 | **Sổ quỹ = view hợp nhất** (`v_cashbook` từ payments + supplier_payments + cash_entries) thay vì bảng sổ cái riêng; lãi thực tính ở view | Không nhân đôi nguồn sự thật, không lệch số; trả NCC không tính vào chi phí để tránh trừ giá vốn hai lần | View nặng khi dữ liệu lớn → thêm index theo ngày, đủ cho < 500 đơn/ngày |
 | ADR-9 | Caddy chỉ chấp nhận IP Cloudflare + Authenticated Origin Pulls | Ẩn origin, chống bypass WAF | — |
 
 ## 2. Module backend (package Go)
@@ -133,6 +138,49 @@ sequenceDiagram
 
 ### 3.4 Nhập hàng
 Phiếu nhập DRAFT → thêm dòng (unit, qty, batch_code, expiry, cost) → `POST /receipts/{id}/complete` → TX: tạo/cộng `stock_batches` (unique `product_id, batch_code, expiry_date`), `stock_movements(RECEIPT)`, cập nhật giá vốn bình quân tham khảo.
+
+### 3.5 In từ điện thoại (v0.4)
+```mermaid
+sequenceDiagram
+  participant P as Điện thoại (PWA)
+  participant API as Backend
+  participant DB as print_jobs
+  participant AG as Print Agent (LAN)
+  participant PR as Máy in LAN
+  P->>API: POST /print/jobs {printer_id, doc_type, ref_id} + Idempotency-Key
+  API->>API: render ESC/POS raster (58/80mm)
+  API->>DB: INSERT QUEUED (payload)
+  API-->>P: 202 {job_id}
+  AG->>API: POST /agent/print/claim (long-poll 25s, Bearer agent token)
+  API->>DB: SELECT … FOR UPDATE SKIP LOCKED → CLAIMED
+  API-->>AG: job + payload
+  AG->>PR: RAW TCP :9100
+  AG->>API: POST /agent/print/{id}/result {ok|error}
+  P->>API: GET /print/jobs/{id} (hoặc SSE) → PRINTED / FAILED
+```
+- Bluetooth Classic (Android): PWA gọi cùng endpoint `format=escpos`, rồi mở `rawbt:base64,<payload>`; RawBT in qua kết nối SPP đã ghép. Payload lớn → chia sẻ file cho RawBT. Cần PoC trong W1.
+- Đường Bluetooth BLE Android: PWA gọi `GET /orders/{id}/receipt?format=escpos&paper=58` rồi ghi byte vào characteristic (chunk 100–180 byte, có delay) bằng Web Bluetooth.
+- Job CLAIMED quá 60s mà agent không báo kết quả → trả về QUEUED (tối đa 3 lần). Agent offline > 2 phút → UI hiện cảnh báo và đề nghị "Chia sẻ PDF".
+- Bảo mật: token agent chỉ có quyền `/agent/print/*`, lưu hash; chỉ kéo job của máy in gắn với agent đó.
+
+### 3.6 Phiếu nhập từ ảnh (O-08, ADR-14)
+```mermaid
+sequenceDiagram
+  participant P as Điện thoại
+  participant API as Backend
+  participant W as Worker OCR
+  participant AI as Dịch vụ vision (ngoài)
+  P->>API: presign + upload 1–5 ảnh lên R2
+  P->>API: POST /inventory/receipt-scans {image_keys}
+  API-->>P: 202 {scan_id}
+  W->>AI: ảnh → JSON {supplier, lines[name,qty,unit,price,batch,expiry]}
+  W->>W: khớp SP (mã vạch, pg_trgm) → receipt_scan_lines
+  W->>API: tạo goods_receipts DRAFT (dòng khớp)
+  P->>API: GET /inventory/receipt-scans/{id} (poll/SSE)
+  P->>API: PATCH lines (chọn SP, sửa SL/giá/HSD) → Xác nhận phiếu
+```
+- Timeout 60s, retry 2 lần; lỗi → status FAILED + nhập tay. Hạn mức ảnh/ngày ở `settings.ocr_daily_limit`.
+- Prompt yêu cầu JSON theo schema cố định, số tiền VND nguyên; mọi giá trị ngoài khoảng hợp lý (giá lệch > 10% so lần trước, SL > 10× thường) gắn cờ vàng.
 
 ## 4. Non-functional
 | Hạng mục | Thiết kế |

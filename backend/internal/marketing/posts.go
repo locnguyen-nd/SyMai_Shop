@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +32,8 @@ type PostOut struct {
 	CoverURL       *string    `json:"cover_url"`
 	BodyMD         string     `json:"body_md"`
 	CategoryID     *int64     `json:"category_id"`
+	CategorySlug   *string    `json:"category_slug"`
+	CategoryName   *string    `json:"category_name"`
 	Tags           []string   `json:"tags"`
 	AgeRanges      []string   `json:"age_ranges"`
 	Status         string     `json:"status"`
@@ -127,14 +130,15 @@ func readingMinutes(body string) int {
 
 const postSelect = `SELECT p.id, p.slug, p.title, p.excerpt, p.cover_key, p.body_md, p.category_id, p.tags, p.age_ranges::text[], p.status::text,
 	p.published_at, p.reading_minutes, p.seo_title, p.seo_description, p.view_count, p.created_at, p.updated_at,
-	COALESCE((SELECT array_agg(pp.product_id ORDER BY pp.sort_order, pp.product_id) FROM post_products pp WHERE pp.post_id = p.id), '{}') FROM posts p`
+	COALESCE((SELECT array_agg(pp.product_id ORDER BY pp.sort_order, pp.product_id) FROM post_products pp WHERE pp.post_id = p.id), '{}'),
+	c.slug, c.name FROM posts p LEFT JOIN post_categories c ON c.id = p.category_id`
 
 func (s *Service) scanPost(row pgx.Row) (PostOut, error) {
 	var p PostOut
 	var cat *int32
 	var rm *int16
 	err := row.Scan(&p.ID, &p.Slug, &p.Title, &p.Excerpt, &p.CoverKey, &p.BodyMD, &cat, &p.Tags, &p.AgeRanges, &p.Status,
-		&p.PublishedAt, &rm, &p.SEOTitle, &p.SEODescription, &p.ViewCount, &p.CreatedAt, &p.UpdatedAt, &p.ProductIDs)
+		&p.PublishedAt, &rm, &p.SEOTitle, &p.SEODescription, &p.ViewCount, &p.CreatedAt, &p.UpdatedAt, &p.ProductIDs, &p.CategorySlug, &p.CategoryName)
 	if cat != nil {
 		v := int64(*cat)
 		p.CategoryID = &v
@@ -150,8 +154,17 @@ func (s *Service) scanPost(row pgx.Row) (PostOut, error) {
 func (s *Service) listPosts(w http.ResponseWriter, r *http.Request) error {
 	limit, offset := listLimit(r)
 	q := r.URL.Query()
-	rows, err := s.pool.Query(r.Context(), postSelect+` WHERE ($1 = '' OR p.status::text = $1) AND ($2 = '' OR p.title ILIKE '%' || $2 || '%')
-	   ORDER BY p.updated_at DESC, p.id DESC LIMIT $3 OFFSET $4`, strings.ToUpper(q.Get("status")), likeEscape(q.Get("q")), limit, offset)
+	var catFilter *int32
+	if v := q.Get("category_id"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 32)
+		if err != nil || n <= 0 {
+			return bad("category_id", "must be a positive integer")
+		}
+		c := int32(n)
+		catFilter = &c
+	}
+	rows, err := s.pool.Query(r.Context(), postSelect+` WHERE ($1 = '' OR p.status::text = $1) AND ($2 = '' OR p.title ILIKE '%' || $2 || '%') AND ($5::int IS NULL OR p.category_id = $5)
+	   ORDER BY p.updated_at DESC, p.id DESC LIMIT $3 OFFSET $4`, strings.ToUpper(q.Get("status")), likeEscape(q.Get("q")), limit, offset, catFilter)
 	if err != nil {
 		return err
 	}

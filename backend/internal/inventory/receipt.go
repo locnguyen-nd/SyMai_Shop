@@ -34,30 +34,37 @@ type ReceiptInput struct {
 
 // ReceiptItem là dòng phiếu nhập trả ra.
 type ReceiptItem struct {
-	ID         int64   `json:"id"`
-	ProductID  int64   `json:"product_id"`
-	UnitID     int64   `json:"unit_id"`
-	Qty        int64   `json:"qty"`
-	BaseQty    int64   `json:"base_qty"`
-	UnitCost   int64   `json:"unit_cost"`
-	BatchCode  string  `json:"batch_code"`
-	ExpiryDate *string `json:"expiry_date"`
-	BatchID    *int64  `json:"batch_id"`
+	ID          int64   `json:"id"`
+	ProductID   int64   `json:"product_id"`
+	UnitID      int64   `json:"unit_id"`
+	Qty         int64   `json:"qty"`
+	BaseQty     int64   `json:"base_qty"`
+	UnitCost    int64   `json:"unit_cost"`
+	BatchCode   string  `json:"batch_code"`
+	ExpiryDate  *string `json:"expiry_date"`
+	BatchID     *int64  `json:"batch_id"`
+	ProductName string  `json:"product_name"`
+	ProductSKU  string  `json:"product_sku"`
+	UnitName    string  `json:"unit_name"`
+	POItemID    *int64  `json:"po_item_id"`
 }
 
 // Receipt là phiếu nhập trả ra.
 type Receipt struct {
-	ID          int64         `json:"id"`
-	Code        string        `json:"code"`
-	SupplierID  *int64        `json:"supplier_id"`
-	Status      string        `json:"status"`
-	TotalAmount int64         `json:"total_amount"`
-	PaidAmount  int64         `json:"paid_amount"`
-	Note        *string       `json:"note"`
-	CreatedBy   int64         `json:"created_by"`
-	CompletedAt *time.Time    `json:"completed_at"`
-	CreatedAt   time.Time     `json:"created_at"`
-	Items       []ReceiptItem `json:"items"`
+	ID           int64         `json:"id"`
+	Code         string        `json:"code"`
+	SupplierID   *int64        `json:"supplier_id"`
+	Status       string        `json:"status"`
+	TotalAmount  int64         `json:"total_amount"`
+	PaidAmount   int64         `json:"paid_amount"`
+	Note         *string       `json:"note"`
+	CreatedBy    int64         `json:"created_by"`
+	CompletedAt  *time.Time    `json:"completed_at"`
+	CreatedAt    time.Time     `json:"created_at"`
+	SupplierName *string       `json:"supplier_name"`
+	POID         *int64        `json:"po_id"`
+	ScanID       *int64        `json:"scan_id"`
+	Items        []ReceiptItem `json:"items"`
 }
 
 type unitInfo struct {
@@ -329,9 +336,11 @@ func loadUnits(ctx context.Context, q queryer, ids []int64) (map[int64]unitInfo,
 func loadReceipt(ctx context.Context, q queryer, id int64) (*Receipt, error) {
 	var r Receipt
 	err := q.QueryRow(ctx,
-		`SELECT id, code, supplier_id, status::text, total_amount, paid_amount, note, created_by, completed_at, created_at
-		   FROM goods_receipts WHERE id=$1`, id).
-		Scan(&r.ID, &r.Code, &r.SupplierID, &r.Status, &r.TotalAmount, &r.PaidAmount, &r.Note, &r.CreatedBy, &r.CompletedAt, &r.CreatedAt)
+		`SELECT g.id, g.code, g.supplier_id, g.status::text, g.total_amount, g.paid_amount, g.note, g.created_by, g.completed_at, g.created_at,
+		        s.name, g.po_id, g.scan_id
+		   FROM goods_receipts g LEFT JOIN suppliers s ON s.id = g.supplier_id WHERE g.id=$1`, id).
+		Scan(&r.ID, &r.Code, &r.SupplierID, &r.Status, &r.TotalAmount, &r.PaidAmount, &r.Note, &r.CreatedBy, &r.CompletedAt, &r.CreatedAt,
+			&r.SupplierName, &r.POID, &r.ScanID)
 	if err != nil {
 		return nil, notFoundOr(err, "receipt")
 	}
@@ -341,8 +350,10 @@ func loadReceipt(ctx context.Context, q queryer, id int64) (*Receipt, error) {
 		r.CompletedAt = &t
 	}
 	rows, err := q.Query(ctx,
-		`SELECT id, product_id, unit_id, qty, base_qty, unit_cost, batch_code, expiry_date, batch_id
-		   FROM goods_receipt_items WHERE receipt_id=$1 ORDER BY id`, id)
+		`SELECT i.id, i.product_id, i.unit_id, i.qty, i.base_qty, i.unit_cost, i.batch_code, i.expiry_date, i.batch_id,
+		        p.name, p.sku, u.name, i.po_item_id
+		   FROM goods_receipt_items i JOIN products p ON p.id = i.product_id JOIN product_units u ON u.id = i.unit_id
+		  WHERE i.receipt_id=$1 ORDER BY i.id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +362,7 @@ func loadReceipt(ctx context.Context, q queryer, id int64) (*Receipt, error) {
 	for rows.Next() {
 		var it ReceiptItem
 		var exp *time.Time
-		if err := rows.Scan(&it.ID, &it.ProductID, &it.UnitID, &it.Qty, &it.BaseQty, &it.UnitCost, &it.BatchCode, &exp, &it.BatchID); err != nil {
+		if err := rows.Scan(&it.ID, &it.ProductID, &it.UnitID, &it.Qty, &it.BaseQty, &it.UnitCost, &it.BatchCode, &exp, &it.BatchID, &it.ProductName, &it.ProductSKU, &it.UnitName, &it.POItemID); err != nil {
 			return nil, err
 		}
 		it.ExpiryDate = fmtDate(exp)
@@ -390,4 +401,9 @@ func advancePurchaseOrder(ctx context.Context, tx pgx.Tx, receiptID int64) error
 		        ELSE 'PARTIAL'::po_status END
 		  WHERE o.id=$1`, *poID)
 	return err
+}
+
+// GetReceipt trả chi tiết phiếu nhập (header, NCC, po_id/scan_id, dòng kèm tên hàng/đơn vị/lô/HSD/giá).
+func (s *Service) GetReceipt(ctx context.Context, id int64) (*Receipt, error) {
+	return loadReceipt(ctx, s.pool, id)
 }

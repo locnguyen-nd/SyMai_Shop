@@ -28,6 +28,7 @@ func (h *Handler) Mount(r chi.Router, tm *auth.TokenManager) {
 		inv.Get("/alerts", httpx.Handle(h.Alerts))
 		inv.Group(func(w chi.Router) {
 			w.Use(auth.RequireRole(auth.RoleOwner, auth.RoleStaff))
+			w.Get("/receipts/{id}", httpx.Handle(h.GetReceipt))
 			w.Post("/receipts", httpx.Handle(h.CreateReceipt))
 			w.Post("/receipts/{id}/complete", httpx.Handle(h.CompleteReceipt))
 			w.Post("/adjustments", httpx.Handle(h.CreateAdjustment))
@@ -198,5 +199,19 @@ func (h *Handler) Alerts(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, a)
+	return nil
+}
+
+// GetReceipt xử lý GET /inventory/receipts/{id} (OWNER/STAFF).
+func (h *Handler) GetReceipt(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	rc, err := h.Svc.GetReceipt(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, rc)
 	return nil
 }

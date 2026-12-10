@@ -302,3 +302,78 @@ func TestPosts_Publish_Schedule_Archive_Pages(t *testing.T) {
 		t.Fatalf("bad slug %d", c)
 	}
 }
+
+func TestUploadPresignAndPostCategories(t *testing.T) {
+	t.Setenv("R2_ENDPOINT", "https://acc.r2.cloudflarestorage.com")
+	t.Setenv("R2_BUCKET", "bkt")
+	t.Setenv("R2_ACCESS_KEY_ID", "ak")
+	t.Setenv("R2_SECRET_ACCESS_KEY", "sk")
+	t.Setenv("R2_PUBLIC_BASE_URL", "https://cdn.example.com")
+	e := newEnv(t)
+
+	// presign: banner/post, đúng thư mục + content-type
+	code, r := e.owner("POST", "/admin/uploads/presign", `{"purpose":"banner","content_type":"image/webp","size":1000}`)
+	key, _ := r["key"].(string)
+	if code != 200 || !strings.HasPrefix(key, "banners/") || !strings.HasSuffix(key, ".webp") || r["image_key"] != key ||
+		!strings.Contains(fmt.Sprint(r["put_url"]), "X-Amz-Signature=") || !strings.HasPrefix(fmt.Sprint(r["public_url"]), "https://cdn.example.com/banners/") {
+		t.Fatalf("banner presign %d %v", code, r)
+	}
+	if code, r = e.owner("POST", "/admin/uploads/presign", `{"purpose":"post","content_type":"image/jpeg"}`); code != 200 || !strings.HasPrefix(fmt.Sprint(r["key"]), "posts/") {
+		t.Fatalf("post presign %d %v", code, r)
+	}
+	for _, body := range []string{
+		`{"purpose":"avatar","content_type":"image/webp"}`,
+		`{"purpose":"banner","content_type":"image/gif"}`,
+		`{"purpose":"banner","content_type":"image/webp","size":99999999}`,
+	} {
+		if code, _ = e.owner("POST", "/admin/uploads/presign", body); code != 422 && code != 400 {
+			t.Fatalf("want validation error for %s got %d", body, code)
+		}
+	}
+	if code, _ = e.call(auth.RoleStaff, "POST", "/admin/uploads/presign", `{"purpose":"banner","content_type":"image/webp"}`); code != 403 {
+		t.Fatalf("staff want 403 got %d", code)
+	}
+
+	// danh mục bài viết
+	code, c := e.owner("POST", "/admin/post-categories", `{"name":"Dinh dưỡng","sort_order":2}`)
+	if code != 201 || c["slug"] != "dinh-duong" {
+		t.Fatalf("create cat %d %v", code, c)
+	}
+	cid := int64(c["id"].(float64))
+	if code, _ = e.owner("POST", "/admin/post-categories", `{"name":"Khác","slug":"dinh-duong"}`); code != 409 {
+		t.Fatalf("dup slug want 409 got %d", code)
+	}
+	if code, c = e.owner("PUT", fmt.Sprintf("/admin/post-categories/%d", cid), `{"name":"Dinh dưỡng bé","slug":"dinh-duong","sort_order":1}`); code != 200 || c["name"] != "Dinh dưỡng bé" {
+		t.Fatalf("put cat %d %v", code, c)
+	}
+
+	// bài viết nhận/trả category, lọc theo category_id
+	code, p := e.owner("POST", "/admin/posts", fmt.Sprintf(`{"title":"Ăn dặm","body_md":"nội dung","category_id":%d}`, cid))
+	if code != 201 || p["category_slug"] != "dinh-duong" || int64(p["category_id"].(float64)) != cid {
+		t.Fatalf("post with category %d %v", code, p)
+	}
+	if code, _ = e.owner("POST", "/admin/posts", `{"title":"Không danh mục","body_md":"x"}`); code != 201 {
+		t.Fatalf("post w/o category %d", code)
+	}
+	code, l := e.owner("GET", fmt.Sprintf("/admin/posts?category_id=%d", cid), "")
+	if items, _ := l["items"].([]any); code != 200 || len(items) != 1 {
+		t.Fatalf("filter %d %v", code, l)
+	}
+	code, l = e.owner("GET", "/admin/post-categories", "")
+	items, _ := l["items"].([]any)
+	if code != 200 || len(items) != 1 || items[0].(map[string]any)["post_count"].(float64) != 1 {
+		t.Fatalf("list cats %d %v", code, l)
+	}
+
+	// xóa: còn bài → 409; hết bài (xóa cứng bài) → 204
+	if code, _ = e.owner("DELETE", fmt.Sprintf("/admin/post-categories/%d", cid), ""); code != 409 {
+		t.Fatalf("in-use want 409 got %d", code)
+	}
+	e.exec(`UPDATE posts SET category_id = NULL`)
+	if code, _ = e.owner("DELETE", fmt.Sprintf("/admin/post-categories/%d", cid), ""); code != 204 {
+		t.Fatalf("delete want 204 got %d", code)
+	}
+	if code, _ = e.owner("DELETE", fmt.Sprintf("/admin/post-categories/%d", cid), ""); code != 404 {
+		t.Fatalf("delete again want 404 got %d", code)
+	}
+}

@@ -584,3 +584,28 @@ func TestAC7_ConcurrentCompleteSameReceipt(t *testing.T) {
 	}
 	e.invariants()
 }
+
+func TestGetReceiptDetail(t *testing.T) {
+	e := newEnv(t)
+	p := e.seedProduct("SKUG", true, 0)
+	exp := ds(today().AddDate(1, 0, 0))
+	code, r := e.receipt(auth.RoleStaff, fmt.Sprintf(`{"items":[{"unit_id":%d,"qty":2,"unit_cost":100000,"batch_code":"BG","expiry_date":%q}]}`, p.boxUnit, exp))
+	if code != 201 {
+		t.Fatalf("create %d %v", code, r)
+	}
+	path := fmt.Sprintf("/inventory/receipts/%d", num(r, "id"))
+	code, g := e.call(auth.RoleStaff, http.MethodGet, path, "")
+	if code != 200 || g["status"] != "DRAFT" || num(g, "total_amount") != 200000 {
+		t.Fatalf("get draft %d %v", code, g)
+	}
+	it := g["items"].([]any)[0].(map[string]any)
+	if it["batch_code"] != "BG" || it["expiry_date"] != exp || it["unit_name"] == "" || it["product_name"] == "" || it["batch_id"] != nil {
+		t.Fatalf("item %v", it)
+	}
+	if code, _ = e.call(auth.RoleStaff, http.MethodGet, "/inventory/receipts/999999", ""); code != 404 {
+		t.Fatalf("missing want 404 got %d", code)
+	}
+	if code, _ = e.call("", http.MethodGet, path, ""); code != 401 {
+		t.Fatalf("anon want 401 got %d", code)
+	}
+}

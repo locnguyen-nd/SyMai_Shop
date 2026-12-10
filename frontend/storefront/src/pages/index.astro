@@ -3,6 +3,7 @@ import Base from '../layouts/Base.astro'
 import { ProductCard } from '../components/ProductCard'
 import Countdown from '../components/Countdown.tsx'
 import PromoCarousel from '../components/PromoCarousel.astro'
+import CampaignStrip from '../components/lottery/CampaignStrip'
 import { buildSlides } from '../lib/slides'
 import { fetchActiveCampaigns, fetchCatalog, fetchHome, fetchPromotions } from '../lib/data'
 import { AGE_LABELS, CATEGORIES, formatDate } from '../lib/format'
@@ -28,6 +29,7 @@ const TRUST = ['Chính hãng 100%', 'Date xa, rõ lô', 'Chốt đơn trước 1
 >
   <p class="m-0 mb-3 rounded-xl bg-brand-50 px-3 py-2 text-center text-sm text-brand-800">{FREE_SHIP_TEXT} · {CUTOFF_TEXT}</p>
 
+  <CampaignStrip client:load />
   <PromoCarousel slides={slides} />
   <section aria-label="Cam kết" class="mt-3">
     <ul class="m-0 grid list-none grid-cols-2 gap-2 p-0 md:grid-cols-4">

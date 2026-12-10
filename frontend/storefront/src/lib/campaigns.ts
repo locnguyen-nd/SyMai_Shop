@@ -76,6 +76,8 @@ export function campaignErrorMessage(e: unknown): string {
     const first = Object.values(err.fieldErrors ?? {})[0]
     return first || 'Thông tin chưa hợp lệ, vui lòng kiểm tra lại.'
   }
+  if (err.code === 'CAPTCHA_FAILED' || String((e as Error | undefined)?.message ?? '').startsWith('TURNSTILE')) return 'Không xác thực được chống spam. Hãy tắt trình chặn quảng cáo (nếu có), tải lại trang rồi thử lại.'
+  if (err.status === 503) return 'Hệ thống tạm thời chưa sẵn sàng, vui lòng thử lại sau ít phút.'
   if (err.status === 0 || err.code === 'NETWORK_ERROR') return 'Mất kết nối, vui lòng thử lại.'
   return 'Có lỗi xảy ra, vui lòng thử lại sau.'
 }

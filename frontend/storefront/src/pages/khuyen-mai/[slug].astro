@@ -1,8 +1,9 @@
 ---
 import Base from '../../layouts/Base.astro'
 import PromoItems from '../../components/PromoItems.tsx'
+import { ProductCard } from '../../components/ProductCard'
 import Countdown from '../../components/Countdown.tsx'
-import { fetchPromotions, type Promotion } from '../../lib/data'
+import { fetchCatalog, fetchPromotions, type Promotion } from '../../lib/data'
 import { PROMO_TYPE, formatDate, formatDateShort } from '../../lib/format'
 import { FLAGS } from '../../lib/flags'
 
@@ -13,6 +14,12 @@ export async function getStaticPaths() {
 interface Props { promo: Promotion }
 const { promo: p } = Astro.props
 const isFlash = p.type === 'FLASH_SALE'
+// Thẻ sản phẩm giống trang chủ; SP không có trong catalog web (hiếm) giữ danh sách rút gọn.
+const { items: catalog } = await fetchCatalog()
+const unitIds = new Set((p.items ?? []).map((i) => i.unit_id))
+const cards = catalog.filter((c) => c.units.some((u) => unitIds.has(u.unit_id)))
+const covered = new Set(cards.flatMap((c) => c.units.map((u) => u.unit_id)))
+const rest = (p.items ?? []).filter((i) => !covered.has(i.unit_id!))
 ---
 <Base title={p.name!} description={p.description ?? p.name} image={p.cover_url ?? undefined} path={`/khuyen-mai/${p.slug}`} nav="promo">
   <a href="/khuyen-mai" class="mb-2 inline-flex min-h-11 items-center gap-1 font-medium text-ink no-underline">
@@ -25,5 +32,10 @@ const isFlash = p.type === 'FLASH_SALE'
     <span class="text-sm">{formatDateShort(p.starts_at!)} – {formatDate(p.ends_at!)} · Áp dụng online và tại shop</span>
     {isFlash && <span class="flex items-center gap-2 text-sm">Kết thúc sau <span class="rounded bg-white px-1.5"><Countdown client:load endsAt={p.ends_at!} /></span></span>}
   </div>
-  <PromoItems client:load items={p.items ?? []} flash={isFlash} />
+  {cards.length > 0 && (
+    <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 md:grid-cols-3 lg:grid-cols-4" data-testid="promo-cards">
+      {cards.map((c, i) => <ProductCard client:visible product={c} eager={i < 2} />)}
+    </ul>
+  )}
+  {rest.length > 0 && <div class={cards.length > 0 ? 'mt-4' : ''}><PromoItems client:load items={rest} flash={isFlash} /></div>}
 </Base>

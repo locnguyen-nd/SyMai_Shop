@@ -13,6 +13,14 @@ const load = (): { name?: string; phone?: string } => {
     return {}
   }
 }
+const DRAFT = 'symai.draw.draft.v1'
+const loadDraft = (): { name?: string; phone?: string; consent?: boolean } => {
+  try {
+    return JSON.parse(sessionStorage.getItem(DRAFT) ?? '{}')
+  } catch {
+    return {}
+  }
+}
 const ROLL_MS = 1700
 
 /** Ô số quay: các chữ số nhảy ngẫu nhiên rồi dừng ở số thật. Giảm chuyển động: hiện thẳng số thật. */
@@ -47,11 +55,24 @@ export default function NumberDraw() {
   const [open, setOpen] = useState(false)
   const submitRef = useRef<HTMLButtonElement>(null)
 
+  const [restored, setRestored] = useState(false)
+  // Khôi phục form: nháp phiên (khi khách đi đọc thể lệ rồi quay lại) ưu tiên hơn thông tin lần trước.
   useEffect(() => {
     const c = load()
-    if (c.name) setName(c.name)
-    if (c.phone) setPhone(c.phone)
+    const d = loadDraft()
+    setName(d.name ?? c.name ?? '')
+    setPhone(d.phone ?? c.phone ?? '')
+    setConsent(!!d.consent)
+    setRestored(true)
   }, [])
+  useEffect(() => {
+    if (!restored) return
+    try {
+      sessionStorage.setItem(DRAFT, JSON.stringify({ name, phone, consent }))
+    } catch {
+      /* ignore */
+    }
+  }, [restored, name, phone, consent])
 
   if (st.status !== 'ready' || !st.campaign) return <EmptyCampaign kind="NUMBER" state={st} />
   const c: PublicCampaign = st.campaign

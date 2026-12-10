@@ -212,12 +212,19 @@ export default function LuckyWheel() {
 
   useEffect(() => {
     try {
-      setPhone(localStorage.getItem(KEY) ?? '')
+      setPhone(sessionStorage.getItem(KEY + '.draft') ?? localStorage.getItem(KEY) ?? '')
     } catch {
       /* ignore */
     }
     return () => clearTimeout(timer.current)
   }, [])
+  useEffect(() => {
+    try {
+      if (phone) sessionStorage.setItem(KEY + '.draft', phone)
+    } catch {
+      /* ignore */
+    }
+  }, [phone])
 
   if (st.status !== 'ready' || !st.campaign) return <EmptyCampaign kind="WHEEL" state={st} />
   const c = st.campaign

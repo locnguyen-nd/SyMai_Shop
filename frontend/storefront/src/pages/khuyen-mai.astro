@@ -1,12 +1,24 @@
 ---
 import Base from '../layouts/Base.astro'
 import PromoList from '../components/PromoList.tsx'
-import { fetchPromotions } from '../lib/data'
+import { ProductCard } from '../components/ProductCard'
+import { fetchCatalog, fetchPromotions } from '../lib/data'
 import { FLAGS } from '../lib/flags'
 
 const { promotions, vouchers } = await fetchPromotions()
+const { items: catalog } = await fetchCatalog()
+const promoUnits = new Set(promotions.filter((p) => FLAGS.flash_sale || p.type !== 'FLASH_SALE').flatMap((p) => (p.items ?? []).map((i) => i.unit_id)))
+const saleItems = catalog.filter((c) => c.flash || c.units.some((u) => promoUnits.has(u.unit_id)) || (c.gift_promos?.length ?? 0) > 0).slice(0, 24)
 ---
 <Base title="Khuyến mãi" description="Mã giảm giá, flash sale, quà tặng và combo tiết kiệm đang diễn ra tại Sỹ Mai Shop." nav="promo" path="/khuyen-mai">
   <h1 class="mb-3 mt-0 text-xl font-bold">Khuyến mãi</h1>
   <PromoList client:load promotions={promotions} vouchers={vouchers} showVouchers={FLAGS.voucher} showFlash={FLAGS.flash_sale} />
+  {saleItems.length > 0 && (
+    <section aria-labelledby="h-sale-items" class="mt-6" data-testid="promo-products">
+      <h2 id="h-sale-items" class="mb-2 mt-0 text-lg font-bold">Sản phẩm đang ưu đãi</h2>
+      <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 md:grid-cols-3 lg:grid-cols-4">
+        {saleItems.map((p, i) => <ProductCard client:visible product={p} eager={i < 2} />)}
+      </ul>
+    </section>
+  )}
 </Base>

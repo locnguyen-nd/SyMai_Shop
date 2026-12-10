@@ -224,6 +224,13 @@ func getCustomer(ctx context.Context, q queryer, id int64) (*Customer, error) {
 
 // List tìm theo SĐT/tên/mã không dấu. hasDebt lọc khách có số dư > 0.
 func (s *Service) List(ctx context.Context, q string, hasDebt bool, limit, offset int) ([]Customer, error) {
+	out, _, err := s.ListPage(ctx, q, hasDebt, limit, offset, 0)
+	return out, err
+}
+
+// ListPage như List nhưng thêm cursor: afterID > 0 lấy các khách đứng sau khách đó theo (tên, id).
+// Trả id khách cuối trang làm cursor trang kế (0 = hết). offset giữ để tương thích ngược.
+func (s *Service) ListPage(ctx context.Context, q string, hasDebt bool, limit, offset int, afterID int64) ([]Customer, int64, error) {
 	conds := []string{"c.is_active"}
 	var args []any
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
@@ -238,26 +245,37 @@ func (s *Service) List(ctx context.Context, q string, hasDebt bool, limit, offse
 	if hasDebt {
 		conds = append(conds, "COALESCE(d.balance,0) > 0")
 	}
+	if afterID > 0 {
+		conds = append(conds, "(c.name, c.id) > (SELECT a.name, a.id FROM customers a WHERE a.id = "+arg(afterID)+")")
+	}
 	where := ""
 	if len(conds) > 0 {
 		where = " WHERE " + strings.Join(conds, " AND ")
 	}
 	sql := `SELECT ` + customerCols + ` FROM customers c LEFT JOIN v_customer_debt d ON d.customer_id = c.id` + where +
-		` ORDER BY c.name, c.id LIMIT ` + arg(limit) + ` OFFSET ` + arg(offset)
+		` ORDER BY c.name, c.id LIMIT ` + arg(limit+1) + ` OFFSET ` + arg(offset)
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	out := []Customer{}
 	for rows.Next() {
 		c, err := scanCustomer(rows)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, *c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	var next int64
+	if len(out) > limit {
+		out = out[:limit]
+		next = out[limit-1].ID
+	}
+	return out, next, nil
 }
 
 func isDigits(s string) bool {

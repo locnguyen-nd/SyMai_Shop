@@ -16,7 +16,7 @@
 --   v0.7.1 Đồng bộ code lô 6: v_batch_profit.day tính theo ngày Việt Nam ((completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) — migration 0260_batch_profit_vn_day.sql
 --         (cột/kiểu giữ nguyên nên v_net_profit_month vẫn dùng được). product_groups/products.group_id/variant_values đã khớp migration 0250_product_groups.sql (không đổi schema).
 --         Ghi chú: vouchers.usage_limit hiển thị ở API là `total_limit`; promotion_items.per_order_limit lưu `per_customer_limit` của flash sale. Số migration kế: 0290+.
---   v0.7.2 Đồng bộ migration 0280_loyalty_redeem.sql: loyalty_entry_type thêm REFUND, ux_loyalty_redeem_once, ix_loyalty_expiry. API 0.7.2 không đổi schema DB (post_categories/posts đã có từ 0001).
+--   v0.7.2 Đồng bộ migration 0285_loyalty_redeem.sql: loyalty_entry_type thêm REFUND, ux_loyalty_redeem_once, ix_loyalty_expiry. API 0.7.2 không đổi schema DB (post_categories/posts đã có từ 0001).
 -- =====================================================================
 
 CREATE EXTENSION IF NOT EXISTS unaccent;

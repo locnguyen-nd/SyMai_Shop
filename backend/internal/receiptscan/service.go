@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/symaishop/symaishop/internal/catalog"
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
 	"github.com/symaishop/symaishop/internal/receiptscan/provider"
@@ -46,12 +48,13 @@ type Service struct {
 	Fetcher      Fetcher
 	NewExtractor func(provider.Config) (provider.Extractor, error)
 	Now          func() time.Time
+	R2           catalog.R2Config // presign upload ảnh phiếu
 	wake         chan struct{}
 }
 
 // NewService tạo Service; fetcher tải ảnh từ R2.
 func NewService(pool *pgxpool.Pool, f Fetcher) *Service {
-	return &Service{pool: pool, Fetcher: f, NewExtractor: provider.New, Now: time.Now, wake: make(chan struct{}, 1)}
+	return &Service{pool: pool, Fetcher: f, NewExtractor: provider.New, Now: time.Now, R2: catalog.R2FromEnv(os.Getenv), wake: make(chan struct{}, 1)}
 }
 
 func bad(field, msg string) error {

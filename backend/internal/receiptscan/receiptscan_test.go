@@ -378,3 +378,36 @@ func uuid() string {
 	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
+
+func TestPresignUpload(t *testing.T) {
+	t.Setenv("R2_ENDPOINT", "https://acc.r2.cloudflarestorage.com")
+	t.Setenv("R2_BUCKET", "bkt")
+	t.Setenv("R2_ACCESS_KEY_ID", "ak")
+	t.Setenv("R2_SECRET_ACCESS_KEY", "sk")
+	e := newEnv(t)
+	if c, _ := e.call(auth.RoleStaff, "POST", "/inventory/receipt-scans/presign", `{"content_type":"image/jpeg"}`); c != 404 {
+		t.Fatalf("flag off want 404 got %d", c)
+	}
+	e.enable()
+	c, m := e.call(auth.RoleStaff, "POST", "/inventory/receipt-scans/presign", `{"count":2,"content_type":"image/jpeg"}`)
+	ups, _ := m["uploads"].([]any)
+	if c != 200 || len(ups) != 2 {
+		t.Fatalf("presign %d %v", c, m)
+	}
+	u := ups[0].(map[string]any)
+	if !strings.HasPrefix(fmt.Sprint(u["key"]), "receipt-scans/") || !strings.HasSuffix(fmt.Sprint(u["key"]), ".jpg") || !strings.Contains(fmt.Sprint(u["put_url"]), "X-Amz-Signature=") {
+		t.Fatalf("upload %v", u)
+	}
+	// key sinh ra dùng được cho POST scan
+	if c, _ := e.scan(fmt.Sprintf(`{"image_keys":[%q]}`, u["key"])); c != 202 {
+		t.Fatalf("scan with presigned key %d", c)
+	}
+	for _, b := range []string{`{"count":6,"content_type":"image/jpeg"}`, `{"content_type":"image/gif"}`, `{"count":-1,"content_type":"image/png"}`} {
+		if c, _ := e.call(auth.RoleStaff, "POST", "/inventory/receipt-scans/presign", b); c != 422 {
+			t.Fatalf("%s want 422 got %d", b, c)
+		}
+	}
+	if c, _ := e.call("", "POST", "/inventory/receipt-scans/presign", `{"content_type":"image/png"}`); c != 401 {
+		t.Fatalf("anon want 401 got %d", c)
+	}
+}

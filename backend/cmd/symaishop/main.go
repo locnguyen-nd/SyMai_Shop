@@ -20,6 +20,7 @@ import (
 	"github.com/symaishop/symaishop/internal/cash"
 	"github.com/symaishop/symaishop/internal/catalog"
 	"github.com/symaishop/symaishop/internal/label"
+	"github.com/symaishop/symaishop/internal/loyalty"
 	"github.com/symaishop/symaishop/internal/marketing"
 	"github.com/symaishop/symaishop/internal/notify"
 	"github.com/symaishop/symaishop/internal/order"
@@ -204,6 +205,10 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	// B-25: chi định kỳ sinh phiếu lúc 06:00 (và sinh bù khi khởi động)
 	go cash.NewService(pool).RunDaily(ctx, time.Now, func(err error) { log.Warn("recurring expenses failed", "err", err) },
 		func(n int) { log.Info("recurring expenses posted", "entries", n) })
+
+	// I-06: hết hạn điểm loyalty (FIFO) lúc 01:00 giờ VN, bù khi khởi động
+	go loyalty.NewService(pool).RunDaily(ctx, func(err error) { log.Warn("loyalty expiry failed", "err", err) },
+		func(c int, p int64) { log.Info("loyalty points expired", "customers", c, "points", p) })
 
 	// S-01: nhãn AUTO "Date xa" tính lại mỗi 15 phút
 	go marketing.NewService(pool).RunScheduler(ctx, time.Minute, func(err error) { log.Warn("publish scheduled posts failed", "err", err) })

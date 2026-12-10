@@ -31,3 +31,11 @@ Chạy: `cd frontend\storefront; node_modules\.bin\astro build --mode mock` rồ
 ## Kết quả kiểm (07/12/2026)
 - `astro check` sạch; `vitest run src` 12/12; build mock 29 trang + `/catalog/*.json`; build production (không `--mode mock`) không còn `mockServiceWorker.js`/msw trong dist, trang chính sách không tải JS framework.
 - Playwright 3 viewport (phone/tablet/desktop): 62 test, lần chạy đầu 52 pass + 10 fail do test cũ lệch theo thay đổi (selector, JSON-LD `offers` giờ là mảng, nút hết hàng của card A) và 1 flake loyalty; đã sửa test, chạy lại các test liên quan: 30/30 pass. Chưa chạy lại toàn bộ lần thứ hai, chưa chạy Lighthouse/screenshot so mockup A (TASK-S-03 giữ `PLANNED`).
+
+- 2026-12-07 (plan) spec 0.6.5: StoreProduct thêm labels[], flash, nearest_expiry_month, sku, gtin, updated_at (far_expiry_label deprecated); thêm GET /store/availability?slugs= (≤50, CDN 60s), POST /store/events (JSON hoặc text/plain, ≤20 sự kiện, không PII), GET /reports/store-funnel; schema.sql mục 20 store_events. Backend: handoff/TASK-B-30.md (xếp ngay sau B-09).
+
+- 07/12 (plan) openapi 0.6.7: thêm mã lỗi RETURN_QTY_EXCEEDED/ORDER_NOT_RETURNABLE/NO_OPEN_SHIFT, GET /print/agents, OrderReturn.items[].order_discount_share. Chạy lại pnpm gen:api.
+
+- 07/12 (plan) schema/openapi 0.6.6: thêm seed settings.shop_facebook_url (link Facebook shop) và nhắc trong TASK-B-29 AC7.
+
+- 07/12 (plan) openapi 0.6.8: xác nhận StoreProduct.labels[] + flash (FlashInfo) và Product.labels[] đã có từ 0.6.0/0.6.3; mới: PATCH /admin/labels/{id} dùng ProductLabelPatch (partial, mọi trường tùy chọn); GET /products có filter label_id. Chạy lại pnpm gen:api.

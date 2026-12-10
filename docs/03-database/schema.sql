@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Sỹ Mai Shop — PostgreSQL 16 schema
--- Spec version: v0.7.1 (2026-12-08) — agent: plan (mục 21 do code ghi theo TASK-P-03, TASK-P-04)
+-- Spec version: v0.7.2 (2026-12-08) — agent: plan (đồng bộ migration 0250/0260/0280 lô 6)
 -- Quy ước: tiền = BIGINT (VND), số lượng tồn = INT theo ĐƠN VỊ GỐC,
 --          thời gian = timestamptz (UTC), ngày HSD = date.
 -- Changelog:
@@ -13,6 +13,10 @@
 --   v0.7.1 Mục 21: vòng quay A: campaign_spins.spin_no (nhiều lượt/đơn), points_granted, pickup_code duy nhất, vouchers.allowed_phone — migration 0281.
 --   v0.7.0 (C) Mục 21b: chương trình C "Tặng quà khi mua" (promotions mở rộng, promotion_buy_conditions, promotion_gifts, products.promo_excluded/is_gift_only,
 --         order_returns.gift_deduction, approval GIFT_REMOVE). Migration 0270_gift_promotions.sql; promotion_items.gift_* deprecated.
+--   v0.7.1 Đồng bộ code lô 6: v_batch_profit.day tính theo ngày Việt Nam ((completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) — migration 0260_batch_profit_vn_day.sql
+--         (cột/kiểu giữ nguyên nên v_net_profit_month vẫn dùng được). product_groups/products.group_id/variant_values đã khớp migration 0250_product_groups.sql (không đổi schema).
+--         Ghi chú: vouchers.usage_limit hiển thị ở API là `total_limit`; promotion_items.per_order_limit lưu `per_customer_limit` của flash sale. Số migration kế: 0290+.
+--   v0.7.2 Đồng bộ migration 0285_loyalty_redeem.sql: loyalty_entry_type thêm REFUND, ux_loyalty_redeem_once, ix_loyalty_expiry. API 0.7.2 không đổi schema DB (post_categories/posts đã có từ 0001).
 -- =====================================================================
 
 CREATE EXTENSION IF NOT EXISTS unaccent;
@@ -697,7 +701,7 @@ ALTER TABLE customers
     ADD COLUMN spend_12m BIGINT NOT NULL DEFAULT 0,     -- tính lại hằng đêm + khi đơn COMPLETED
     ADD COLUMN points_balance INT NOT NULL DEFAULT 0;   -- cache = SUM(loyalty_ledger), cập nhật cùng TX
 
-CREATE TYPE loyalty_entry_type AS ENUM ('OPENING','EARN','REDEEM','REVERSE','EXPIRE','ADJUST');
+CREATE TYPE loyalty_entry_type AS ENUM ('OPENING','EARN','REDEEM','REVERSE','EXPIRE','ADJUST','REFUND');   -- REFUND: hoàn điểm đã đổi khi hủy/trả hàng (0280)
 
 CREATE TABLE loyalty_ledger (
     id              BIGSERIAL PRIMARY KEY,
@@ -711,7 +715,9 @@ CREATE TABLE loyalty_ledger (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX ix_loyalty_customer ON loyalty_ledger(customer_id, created_at);
-CREATE UNIQUE INDEX ux_loyalty_earn_once ON loyalty_ledger(order_id) WHERE type = 'EARN';   -- idempotent tích điểm
+CREATE UNIQUE INDEX ux_loyalty_earn_once ON loyalty_ledger(order_id) WHERE type = 'EARN';
+CREATE UNIQUE INDEX ux_loyalty_redeem_once ON loyalty_ledger(order_id) WHERE type = 'REDEEM';   -- BR-14, 0280
+CREATE INDEX ix_loyalty_expiry ON loyalty_ledger(expires_at) WHERE expires_at IS NOT NULL;      -- job hết hạn điểm, 0280   -- idempotent tích điểm
 
 ALTER TABLE orders
     ADD COLUMN points_redeemed INT NOT NULL DEFAULT 0 CHECK (points_redeemed >= 0),

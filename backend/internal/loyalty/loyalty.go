@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/symaishop/symaishop/internal/loyalty/redeem"
 	"github.com/symaishop/symaishop/internal/order"
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
@@ -72,6 +73,17 @@ func ReverseHook() order.ReturnHook {
 			return 0, nil
 		}
 		return Reverse(ctx, tx, *r.CustomerID, r.OrderID, r.RefundAmount, r.FullReturn)
+	}
+}
+
+// CancelHook là order.CancelHook: hoàn toàn bộ điểm đã đổi khi hủy đơn (I-05). Điểm EARN chưa có vì chỉ cộng khi COMPLETED.
+func CancelHook() order.CancelHook {
+	return func(ctx context.Context, tx pgx.Tx, orderID int64, customerID *int64) error {
+		if customerID == nil {
+			return nil
+		}
+		_, err := redeem.Refund(ctx, tx, *customerID, orderID, func(r int64) int64 { return r })
+		return err
 	}
 }
 
@@ -169,6 +181,19 @@ func Reverse(ctx context.Context, tx pgx.Tx, customerID, orderID, refund int64, 
 			return 0, err
 		}
 	}
+	// hoàn điểm đã đổi (I-05) theo tỉ lệ tiền hàng đã trả; trả toàn bộ thì hoàn hết. Idempotent theo lũy kế REFUND.
+	var subtotal int64
+	if err := tx.QueryRow(ctx, `SELECT subtotal FROM orders WHERE id = $1`, orderID).Scan(&subtotal); err != nil {
+		return 0, err
+	}
+	if _, err := redeem.Refund(ctx, tx, customerID, orderID, func(redeemed int64) int64 {
+		if full || subtotal <= 0 {
+			return redeemed
+		}
+		return redeemed * min(returned, subtotal) / subtotal
+	}); err != nil {
+		return 0, err
+	}
 	spend = max(0, spend-refund)
 	tid, _, err := tierFor(ctx, tx, spend)
 	if err != nil {
@@ -253,14 +278,20 @@ func LoadAccount(ctx context.Context, q querier, customerID int64, now time.Time
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	// Sắp hết hạn trong 30 ngày (xấp xỉ: không theo dõi FIFO tiêu điểm, chặn trên bởi số dư).
+	// Sắp hết hạn trong 30 ngày, theo FIFO như job hết hạn: khoản tiêu trừ vào earn cũ nhất trước.
+	// expiring = max(0, Σearn(hạn <= hôm nay+30) − tiêu) − max(0, Σearn(hạn < hôm nay) − tiêu), chặn trên bởi số dư.
 	l := now.In(vnZone)
 	today := time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, time.UTC)
 	var ep int64
 	var ed *time.Time
 	if err := q.QueryRow(ctx,
-		`SELECT COALESCE(SUM(points),0), MIN(expires_at) FROM loyalty_ledger
-		  WHERE customer_id = $1 AND type IN ('EARN','OPENING') AND points > 0 AND expires_at >= $2::date AND expires_at <= $2::date + 30`, customerID, today).Scan(&ep, &ed); err != nil {
+		`WITH s AS (
+		   SELECT COALESCE(SUM(points) FILTER (WHERE type IN ('EARN','OPENING') AND points > 0 AND expires_at < $2::date), 0) AS past,
+		          COALESCE(SUM(points) FILTER (WHERE type IN ('EARN','OPENING') AND points > 0 AND expires_at <= $2::date + 30), 0) AS upto,
+		          COALESCE(-SUM(points) FILTER (WHERE points < 0 AND type <> 'EXPIRE'), 0) AS spent,
+		          MIN(expires_at) FILTER (WHERE type IN ('EARN','OPENING') AND points > 0 AND expires_at >= $2::date) AS first_exp
+		     FROM loyalty_ledger WHERE customer_id = $1)
+		 SELECT GREATEST(0, GREATEST(0, upto - spent) - GREATEST(0, past - spent)), first_exp FROM s`, customerID, today).Scan(&ep, &ed); err != nil {
 		return nil, err
 	}
 	if ep > 0 && ed != nil {

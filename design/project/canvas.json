@@ -71,9 +71,9 @@
 },
 "DbErd.dc.html": {
 "x": 0,
-"y": 6740,
+"y": 8060,
 "w": 2612,
-"h": 2256,
+"h": 2570,
 "title": "Database – ERD"
 },
 "StoreLanding.dc.html": {
@@ -110,6 +110,49 @@
 "w": 390,
 "h": 1500,
 "title": "Web – Giới thiệu & cam kết"
+},
+"PosMobile.dc.html": {
+"x": 0,
+"y": 6740,
+"w": 390,
+"h": 844,
+"title": "Điện thoại – POS bán hàng"
+},
+"StocktakeScan.dc.html": {
+"x": 470,
+"y": 6740,
+"w": 390,
+"h": 844,
+"title": "Điện thoại – Kiểm kho: quét mã theo lô"
+},
+"StocktakeVariance.dc.html": {
+"x": 940,
+"y": 6740,
+"w": 390,
+"h": 844,
+"title": "Điện thoại – Kiểm kho: bảng lệch"
+},
+"AdminMobile.dc.html": {
+"x": 1410,
+"y": 6740,
+"w": 390,
+"h": 844,
+"title": "Điện thoại – Admin tổng quan"
+},
+"StoreLoyalty.dc.html": {
+"x": 1880,
+"y": 6740,
+"w": 390,
+"h": 844,
+"title": "Web – Điểm thành viên (tra bằng SĐT)"
+},
+"AdminBatchProfit.dc.html": {
+"x": 2350,
+"y": 6740,
+"w": 1440,
+"h": 900,
+"title": "Admin – Lãi gộp theo lô",
+"expand": "fill"
 }
 },
 "order": [
@@ -126,6 +169,12 @@
 "StoreBlog.dc.html",
 "StoreArticle.dc.html",
 "StoreAbout.dc.html",
+"PosMobile.dc.html",
+"StocktakeScan.dc.html",
+"StocktakeVariance.dc.html",
+"AdminMobile.dc.html",
+"StoreLoyalty.dc.html",
+"AdminBatchProfit.dc.html",
 "DbErd.dc.html"
 ],
 "notes": {
@@ -152,8 +201,8 @@
 },
 "t4": {
 "x": 0,
-"y": 6440,
-"text": "Database (PostgreSQL 16, schema v0.2)",
+"y": 7760,
+"text": "Database (PostgreSQL 16, schema v0.3)",
 "kind": "title1",
 "maxW": 2612
 },
@@ -163,6 +212,13 @@
 "text": "Storefront mobile – kéo khách (trang chủ, khuyến mãi, kiến thức)",
 "kind": "title1",
 "maxW": 2350
+},
+"t6": {
+"x": 0,
+"y": 6440,
+"text": "Điện thoại & vận hành (responsive, kiểm kho, thành viên, lãi theo lô)",
+"kind": "title1",
+"maxW": 3790
 }
 },
 "designSystems": []

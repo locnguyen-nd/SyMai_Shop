@@ -1,10 +1,20 @@
-# Thiết kế giao diện — Wireframe mô tả (v0.2)
+# Thiết kế giao diện — Wireframe mô tả (v0.3)
 
 > Bản thiết kế trực quan (mockup) nằm ở canvas: https://claude.ai/artifact/9jWw8NBSGgwXo2yAd1UewZ — file nguồn trong `design/project/`. v0.2 thêm các trang kéo khách: Trang chủ, Khuyến mãi, Blog kiến thức, Bài viết, Giới thiệu (xem business-requirements mục H).
 
 Stack: React 18 + Vite + TailwindCSS + TanStack Query + Zustand (state giỏ POS) + React Router. 2 app trên Cloudflare Pages:
 - `pos.symaishop.vn` — POS + Admin (cùng app, phân route theo role), PWA.
 - `shop.symaishop.vn` — Storefront, mobile-first, **Astro SSG** (trang chủ, SP, khuyến mãi, blog, giới thiệu) + React islands cho giỏ hàng, lọc, checkout (ADR-11).
+
+**Responsive cho toàn bộ dự án (v0.3, yêu cầu M-01..M-06):** mobile-first Tailwind, breakpoint `sm 640 / md 768 / lg 1024 / xl 1280`. Mẫu chung:
+| Thành phần | < md (điện thoại) | md–lg (tablet) | ≥ lg (desktop) |
+|---|---|---|---|
+| Điều hướng Admin | Menu đáy 5 mục + drawer "Thêm" | Drawer trái | Sidebar cố định |
+| Bảng dữ liệu | Danh sách thẻ (cột chính + hành động) | Bảng cuộn ngang | Bảng đầy đủ |
+| POS | 1 cột, tổng + Thanh toán dính đáy, nút camera | 1 cột rộng / 2 cột ngang | 2 cột + phím tắt |
+| Form | 1 cột | 2 cột | 2–3 cột |
+| Storefront | Bottom nav | Bottom nav | Header menu ngang, lưới 4 cột |
+Canvas có mẫu điện thoại: POS, kiểm kho (quét + lệch), Admin tổng quan, điểm thành viên; desktop: lãi gộp theo lô.
 
 Design token: màu chủ đạo hồng pastel `#F472B6` + xanh mint `#34D399` (mẹ & bé), font Be Vietnam Pro, bo góc 12px, cỡ chữ tối thiểu 14px (POS 16px).
 
@@ -122,7 +132,7 @@ CSS: `@page { size: 80mm auto; margin: 0 }`, body width 72mm; K58 → 48mm. Chro
 │ Thanh toán: (●) COD ( ) Chuyển khoản VietQR │
 │ Ghi chú [               ] │
 │ [Turnstile ẩn]            │
-│ Tổng: 1.040.000đ (+ ship báo sau) │
+│ Tổng: 1.040.000đ · Miễn phí giao hàng │
 │ [      ĐẶT HÀNG      ]    │
 └───────────────────────────┘
 ```
@@ -135,3 +145,36 @@ Mã đơn to + nút copy; nếu CK: VietQR + STK + nội dung = mã đơn + "Đ�
 ## 4. Hiệu năng frontend
 - Storefront: ảnh R2 WebP 400px trong lưới, `loading=lazy`, `srcset`; bundle < 150KB gz; prefetch trang chi tiết khi hover/viewport.
 - POS: danh sách SP cache TanStack Query; lookup barcode < 50ms server + render ngay.
+
+## In ấn từ điện thoại (v0.4, mục N)
+- Nút **In** (máy in mặc định) + menu "⋯": chọn máy in khác, In khổ 58/80, **Chia sẻ ảnh/PDF**, Gửi Zalo/Messenger. Hiện sau thanh toán, ở chi tiết đơn và trong Admin.
+- Trạng thái job dưới dạng toast: Đang in… → ✓ Đã in / ✕ Lỗi + [In lại] [Chia sẻ thay thế].
+- Cài đặt → Máy in: danh sách (tên, loại, khổ, trạng thái agent 🟢/🔴), [Thêm máy in], [In thử], đặt mặc định, bật "Tự in khi…".
+- iOS ẩn tùy chọn Bluetooth trực tiếp, hiện gợi ý dùng máy in mạng.
+
+## v0.5 — màn hình mới (điện thoại, 390px)
+**Màn chính (O-05)**
+```
+┌──────────────────────────┐
+│ Chào Lan · Ca 08:00      │
+│ ┌────────┐ ┌────────┐    │
+│ │ BÁN    │ │ NHẬP   │    │
+│ │ HÀNG   │ │ HÀNG   │    │
+│ └────────┘ └────────┘    │
+│ ┌────────┐ ┌────────┐    │
+│ │ KIỂM   │ │ ĐƠN WEB│ ③  │
+│ │ KHO    │ │        │    │
+│ └────────┘ └────────┘    │
+│ (OWNER) Báo cáo · Sổ quỹ │
+│ ⚙ Màn hình mở app: [Màn chính ▾] │
+└──────────────────────────┘
+```
+**Đăng nhập PIN (O-09):** lưới tên nhân viên → bàn phím số 4–6 chữ số, nút "Dùng mật khẩu".
+**Chốt ca (O-01):** tiền đầu ca, tiền mặt thu, hoàn, chi → "Hệ thống tính: 3.250.000", ô "Tiền đếm được", chênh lệch đỏ/xanh, ô lý do khi lệch, [Chốt ca] [In/Gửi Zalo].
+**Duyệt bán dưới vốn / giảm giá (O-04):** hộp thoại "Đơn giá thấp hơn giá vốn 12.000đ" → [Nhập PIN chủ shop] [Sửa giá].
+**Quét mã lạ (O-06):** "Chưa có mã 893…" → ô tên, đơn vị, giá bán, giá vốn (tuỳ chọn), [📷 Chụp ảnh], [Lưu & bán].
+**Nhập hàng từ ảnh (O-08):** [📷 Chụp phiếu] → danh sách dòng: 🟢 khớp · 🟡 chọn SP / [Tạo SP nhanh] · 🔴 thiếu HSD; nút [Xác nhận phiếu nhập] chỉ sáng khi hết dòng đỏ.
+**Sổ quỹ (O-13):** tab Hôm nay/Tháng; thẻ "Chờ xác nhận: Tiền điện ~800.000"; [+ Chi] [+ Thu]; báo cáo lãi thực: lãi gộp − chi phí = lãi thực.
+**Đặt hàng NCC (O-15):** từ "Sắp hết" chọn nhiều → theo NCC, SL gợi ý sửa được → [Gửi Zalo]; khi hàng về: [Nhận hàng] → phiếu nhập nháp điền sẵn.
+**Nhóm size (O-14):** trang SP có chọn size dạng nút (NB/S/M/L), mỗi nút hiện còn/hết hàng và giá.
+

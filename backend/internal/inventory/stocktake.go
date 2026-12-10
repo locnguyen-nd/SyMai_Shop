@@ -819,6 +819,7 @@ func (h *Handler) mountStocktakes(inv chi.Router) {
 		}
 		g.Post("/stocktakes/{id}/apply", httpx.Handle(h.ApplyStocktake))
 	})
+	inv.With(auth.RequireRole(auth.RoleOwner)).Post("/stocktakes/{id}/cancel", httpx.Handle(h.CancelStocktake))
 }
 
 func (h *Handler) idemPerUser(scope string) func(http.Handler) http.Handler {

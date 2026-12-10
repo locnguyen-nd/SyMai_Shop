@@ -82,6 +82,7 @@ var settingDefs = map[string]settingDef{
 	"ocr_model":                    {kind: kindString},
 	"ocr_base_url":                 {kind: kindString},
 	"ocr_api_key":                  {kind: kindString, secret: true},
+	"site_deploy_hook_url":         {kind: kindString, secret: true},
 	KeyFeatureFlags:                {kind: kindFlags},
 }
 

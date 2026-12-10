@@ -13,3 +13,8 @@
 | Q9 | Số lượng SKU, khách hàng, khách đang nợ ước tính? | ~2.000 SKU, ~5.000 khách. | M-* |
 | Q10 | Ngày cắt chuyển (cut-over) mong muốn: dừng KiotViet vào cuối ngày nào? | Tối thứ 7 cuối W3, kiểm kê đêm, chạy hệ mới sáng CN. | Go-live |
 | Q11 | Kênh báo đơn cho chủ shop sau thay đổi chính sách Zalo OA (API cần gói ~2,5tr/năm) và Messenger (cửa sổ 24h, tag POST_PURCHASE_UPDATE bị tắt 27/04/2026)? Xem `docs/06-integrations/integrations.md` mục 0. | ✅ ĐÃ CHỐT 06/12: Zalo Bot + Web Push + chuông POS (0đ); Messenger best-effort. | — |
+| Q12 | Máy in hiện có (hãng/model)? Điện thoại chủ shop và nhân viên dùng Android hay iPhone? Có PC nào bật suốt ngày để chạy Print Agent? | ✅ 06/12: hỗ trợ CẢ máy in mạng và Bluetooth (BLE + Classic qua RawBT). Còn mở: model cụ thể, Android/iPhone, PC chạy agent. | N-* |
+| Q13 | Chọn lịch go-live (27/12 chỉ lõi, hay 10/01/2027 đủ phạm vi v0.5)? Xem plan mục "Tác động v0.5". | ✅ 06/12: dời go-live sang 10/01/2027, đủ phạm vi v0.5. | Plan |
+| Q14 | Chấp nhận gửi ảnh phiếu NCC ra dịch vụ AI bên ngoài để đọc (A16)? Hạn mức ảnh/ngày? | ✅ 06/12–07/12: đồng ý gửi ảnh phiếu NCC ra dịch vụ AI, ~30 ảnh/ngày (chỉnh trong Cài đặt); dùng model giá rẻ hoặc miễn phí, provider đổi được (A16). | O-08 |
+| Q15 | Danh sách chi phí định kỳ hiện tại (thuê, điện, nước, internet, lương) và số tiền gần đúng; chi nào cần "chờ xác nhận số tiền" (điện/nước)? | Điện/nước chờ xác nhận, còn lại tự ghi. | O-13 |
+| Q16 | Hạn mức giảm giá mặc định của nhân viên (%)? Số ngày cho phép đổi trả (30)? | ✅ 06/12: theo giả định NV 5%, đổi trả 30 ngày; cả hai chỉnh được trong Cài đặt. | O-03, O-04 |

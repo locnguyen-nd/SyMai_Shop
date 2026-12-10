@@ -16,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/symaishop/symaishop/internal/catalog"
+	"github.com/symaishop/symaishop/internal/outbox"
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
 )
@@ -25,11 +27,12 @@ type Service struct {
 	pool          *pgxpool.Pool
 	Now           func() time.Time
 	PublicBaseURL string // R2_PUBLIC_BASE_URL, ghép image_url/cover_url
+	R2            catalog.R2Config
 }
 
 // NewService tạo Service; PublicBaseURL lấy từ R2_PUBLIC_BASE_URL.
 func NewService(pool *pgxpool.Pool) *Service {
-	return &Service{pool: pool, Now: time.Now, PublicBaseURL: strings.TrimRight(os.Getenv("R2_PUBLIC_BASE_URL"), "/")}
+	return &Service{pool: pool, Now: time.Now, PublicBaseURL: strings.TrimRight(os.Getenv("R2_PUBLIC_BASE_URL"), "/"), R2: catalog.R2FromEnv(os.Getenv)}
 }
 
 // Mount gắn /admin/{banners,promotions,flash-sales,vouchers,posts,pages}: chỉ OWNER.
@@ -65,6 +68,13 @@ func Mount(r chi.Router, svc *Service, tm *auth.TokenManager) {
 		g.Put("/admin/posts/{id}", httpx.Handle(svc.putPost))
 		g.Delete("/admin/posts/{id}", httpx.Handle(svc.deletePost))
 		g.Post("/admin/posts/{id}/publish", httpx.Handle(svc.publishPost))
+
+		g.Get("/admin/post-categories", httpx.Handle(svc.listPostCategories))
+		g.Post("/admin/post-categories", httpx.Handle(svc.createPostCategory))
+		g.Put("/admin/post-categories/{id}", httpx.Handle(svc.putPostCategory))
+		g.Delete("/admin/post-categories/{id}", httpx.Handle(svc.deletePostCategory))
+
+		g.Post("/admin/uploads/presign", httpx.Handle(svc.presignUpload))
 
 		g.Get("/admin/pages", httpx.Handle(svc.listPages))
 		g.Put("/admin/pages/{slug}", httpx.Handle(svc.putPage))
@@ -115,7 +125,14 @@ func audit(ctx context.Context, tx pgx.Tx, r *http.Request, uid int64, action, e
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, after, ip) VALUES ($1,$2,$3,$4,$5::jsonb,$6::inet)`,
 		uid, action, entity, id, string(b), ip)
-	return err
+	if err != nil {
+		return err
+	}
+	switch entity { // nội dung hiển thị ở storefront tĩnh đổi -> dựng lại site (debounce 2 phút, gộp sự kiện PENDING)
+	case "post", "page", "banner", "promotion":
+		return outbox.EnqueueSiteRebuild(ctx, tx, action)
+	}
+	return nil
 }
 
 func (s *Service) media(key *string) *string {

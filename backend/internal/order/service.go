@@ -22,6 +22,7 @@ import (
 
 	"github.com/symaishop/symaishop/internal/customer"
 	"github.com/symaishop/symaishop/internal/inventory"
+	"github.com/symaishop/symaishop/internal/loyalty/redeem"
 	"github.com/symaishop/symaishop/internal/orderref"
 	"github.com/symaishop/symaishop/internal/platform/auth"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
@@ -55,6 +56,9 @@ var refRe = regexp.MustCompile(`^SM[0-9]{10}$`)
 // Lỗi từ hook làm rollback cả đơn.
 type Hook func(ctx context.Context, tx pgx.Tx, o *Order) error
 
+// CancelHook chạy trong TX hủy đơn; lỗi làm rollback việc hủy.
+type CancelHook func(ctx context.Context, tx pgx.Tx, orderID int64, customerID *int64) error
+
 // Service chứa nghiệp vụ đơn.
 type Service struct {
 	pool *pgxpool.Pool
@@ -63,6 +67,8 @@ type Service struct {
 	AfterComplete []Hook
 	// AfterReturn chạy trong TX trả hàng (thu hồi điểm B-14); hiện rỗng.
 	AfterReturn []ReturnHook
+	// AfterCancel chạy trong TX hủy đơn web (NEW/CONFIRMED/hết hạn giữ chỗ): hoàn điểm đã đổi (I-05).
+	AfterCancel []CancelHook
 	// Packing in phiếu soạn hàng khi đơn WEB sang CONFIRMED (B-10 AC7); nil = không in.
 	Packing PackingPrinter
 }
@@ -249,8 +255,10 @@ func validate(in *PosOrderInput) error {
 	if strings.TrimSpace(in.VoucherCode) != "" {
 		add("voucher_code", "not supported yet")
 	}
-	if in.PointsRedeem != 0 {
-		add("points_redeem", "not supported yet")
+	if in.PointsRedeem < 0 || in.PointsRedeem > redeem.MaxPoints {
+		add("points_redeem", "must be between 0 and 10000000")
+	} else if in.PointsRedeem > 0 && in.CustomerID == nil {
+		add("customer_id", "required when points_redeem is used")
 	}
 	if len([]rune(in.Note)) > maxNote {
 		add("note", "max 500 characters")
@@ -327,7 +335,14 @@ func (s *Service) CreatePosOrder(ctx context.Context, p auth.Principal, in PosOr
 	if in.OrderDiscount > subtotal {
 		return nil, fieldErr("order_discount", "exceeds subtotal")
 	}
-	total := subtotal - in.OrderDiscount
+	plan, err := redeem.Quote(ctx, s.pool, in.PointsRedeem, subtotal-in.OrderDiscount) // BR-15: sau giảm thủ công
+	if err != nil {
+		return nil, err
+	}
+	total := subtotal - in.OrderDiscount - plan.Discount
+	if plan.Active() && total <= 0 {
+		return nil, fieldErr("points_redeem", "must leave an amount to pay")
+	}
 	totalDisc := itemDisc + in.OrderDiscount
 
 	var paid, debt, change int64
@@ -372,7 +387,7 @@ func (s *Service) CreatePosOrder(ctx context.Context, p auth.Principal, in PosOr
 
 	var out *Order
 	err = s.withTx(ctx, func(tx pgx.Tx) error {
-		o, err := s.createTx(ctx, tx, p, &in, lines, total, subtotal, paid, debt, change, disc)
+		o, err := s.createTx(ctx, tx, p, &in, lines, total, subtotal, paid, debt, change, disc, plan)
 		out = o
 		return err
 	})
@@ -425,7 +440,7 @@ func mapErr(err error, lines []*line) error {
 }
 
 func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in *PosOrderInput, lines []*line,
-	total, subtotal, paid, debt, change int64, disc discountCheck) (*Order, error) {
+	total, subtotal, paid, debt, change int64, disc discountCheck, plan redeem.Plan) (*Order, error) {
 	aps := newApprovalSet(in)
 	var audits []approvalAudit
 	var orderApprover int64
@@ -528,6 +543,13 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 		}
 	}
 
+	// 2b. đổi điểm: khóa khách + kiểm số dư (sau product_stock, trước daily_counters)
+	if plan.Active() {
+		if err := redeem.Reserve(ctx, tx, *in.CustomerID, plan); err != nil {
+			return nil, err
+		}
+	}
+
 	// 3. snapshot khách
 	var cust *CustomerOut
 	var custName, custPhone *string
@@ -562,18 +584,24 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 
 	// 4. đơn (mã tạm; mã thật gán cuối TX để giữ lock daily_counters ngắn nhất)
 	o := &Order{Channel: "POS", Status: "COMPLETED", PaymentStatus: payStatus, Fulfillment: "IN_STORE", Customer: cust,
-		Subtotal: subtotal, DiscountAmount: in.OrderDiscount, Total: total, PaidAmount: paid, ChangeAmount: change}
+		Subtotal: subtotal, DiscountAmount: in.OrderDiscount + plan.Discount, Total: total,
+		PointsRedeemed: plan.Points, PointsDiscount: plan.Discount, PaidAmount: paid, ChangeAmount: change}
 	var created, updated time.Time
 	if err := tx.QueryRow(ctx,
 		`INSERT INTO orders (code, channel, status, payment_status, fulfillment, customer_id, customer_name, customer_phone,
 		                     subtotal, discount_amount, shipping_fee, total, paid_amount, note, shift_id, created_by, confirmed_at, completed_at)
 		 VALUES ($1 || gen_random_uuid()::text, 'POS','COMPLETED',$2::payment_status,'IN_STORE',$3,$4,$5,$6,$7,0,$8,$9,$10,$11,$12, now(), now())
 		 RETURNING id, created_at, updated_at`,
-		placeholder, payStatus, in.CustomerID, custName, custPhone, subtotal, in.OrderDiscount, total, paid, note, shiftID, p.UserID).
+		placeholder, payStatus, in.CustomerID, custName, custPhone, subtotal, in.OrderDiscount+plan.Discount, total, paid, note, shiftID, p.UserID).
 		Scan(&o.ID, &created, &updated); err != nil {
 		return nil, err
 	}
 	o.CreatedAt, o.UpdatedAt = created.In(vnZone).Format(time.RFC3339), updated.In(vnZone).Format(time.RFC3339)
+	if plan.Active() {
+		if err := redeem.Record(ctx, tx, *in.CustomerID, o.ID, plan, &p.UserID); err != nil {
+			return nil, err
+		}
+	}
 
 	// 5. trừ kho FEFO
 	reqs := make([]inventory.FEFORequest, len(lines))

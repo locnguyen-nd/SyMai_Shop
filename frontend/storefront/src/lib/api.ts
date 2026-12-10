@@ -109,7 +109,11 @@ export async function getTurnstileToken(): Promise<string> {
       appearance: 'interaction-only',
       language: 'vi',
       callback: (t: string) => done(() => resolve(t)),
-      'error-callback': () => done(() => reject(new Error('TURNSTILE_ERROR'))),
+      'error-callback': (code?: string) => {
+        console.warn('Turnstile error', code)
+        done(() => reject(new Error('TURNSTILE_ERROR')))
+        return true
+      },
       'expired-callback': () => done(() => reject(new Error('TURNSTILE_EXPIRED'))),
       'before-interactive-callback': () => (box.style.display = 'flex'),
       'after-interactive-callback': () => (box.style.display = 'none'),

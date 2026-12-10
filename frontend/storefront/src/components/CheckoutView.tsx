@@ -166,6 +166,12 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
         setErrors({ form: err.message || 'Đơn hàng bị xung đột, vui lòng tải lại trang và thử lại.' })
       } else if (err instanceof ApiError && err.status === 429) {
         setErrors({ form: 'Bạn đặt hàng quá nhiều lần, vui lòng thử lại sau hoặc nhắn Zalo cho shop.' })
+      } else if (err instanceof ApiError && err.code === 'CAPTCHA_FAILED') {
+        setErrors({ form: 'Không xác thực được chống spam. Hãy tải lại trang (hoặc tắt trình chặn quảng cáo) rồi bấm “Đặt hàng” lại.' })
+      } else if (err instanceof ApiError && err.status >= 500) {
+        setErrors({ form: 'Hệ thống tạm thời chưa nhận được đơn. Vui lòng thử lại sau ít phút hoặc nhắn Zalo cho shop.' })
+      } else if (err instanceof Error && err.message.startsWith('TURNSTILE')) {
+        setErrors({ form: 'Không xác thực được chống spam. Hãy tải lại trang (hoặc tắt trình chặn quảng cáo) rồi bấm “Đặt hàng” lại.' })
       } else {
         setErrors({ form: 'Không gửi được đơn hàng (lỗi mạng). Bấm “Đặt hàng” để thử lại, đơn sẽ không bị tạo trùng.' })
       }

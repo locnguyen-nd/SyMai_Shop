@@ -25,6 +25,7 @@ func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.
 	r.Group(func(g chi.Router) {
 		g.Use(auth.Authenticate(tm), auth.RequireRole(auth.RoleOwner, auth.RoleStaff))
 		g.With(idemPerUser(idem)).Post("/inventory/receipt-scans", httpx.Handle(svc.hCreate))
+		g.Post("/inventory/receipt-scans/presign", httpx.Handle(svc.hPresign))
 		g.Get("/inventory/receipt-scans/{id}", httpx.Handle(svc.hGet))
 		g.Patch("/inventory/receipt-scans/{id}/lines/{line_no}", httpx.Handle(svc.hPatchLine))
 	})

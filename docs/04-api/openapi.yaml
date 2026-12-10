@@ -885,6 +885,42 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ReceiptSuggestion' }
         '422': { $ref: '#/components/responses/Problem' }
+  /inventory/receipt-scans/presign:
+    post:
+      tags: [inventory]
+      description: |
+        Cấp URL PUT (R2) cho 1..5 ảnh phiếu NCC (OWNER/STAFF, cờ ocr_receipt tắt → 404). Tải ảnh lên `put_url`
+        (header Content-Type đúng `content_type`, tối đa 8 MB), rồi gửi các `key` vào `image_keys` của POST /inventory/receipt-scans.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content_type]
+              properties:
+                count: { type: integer, minimum: 1, maximum: 5, default: 1 }
+                content_type: { type: string, enum: [image/jpeg, image/png, image/webp] }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  uploads:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: { type: string, example: receipt-scans/0b1c.webp }
+                        put_url: { type: string }
+                        content_type: { type: string }
+                  max_bytes: { type: integer }
+                  expires_in: { type: integer }
+        '404': { description: Cờ ocr_receipt đang tắt }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { description: Chưa cấu hình R2 }
   /inventory/receipt-scans:
     post:
       tags: [inventory]

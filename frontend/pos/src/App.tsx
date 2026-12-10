@@ -5,6 +5,7 @@ import { useAuth } from './auth/store'
 import { queryClient } from './lib/queryClient'
 import { router } from './router'
 import { UpdateBanner } from './components/UpdateBanner'
+import { ConfirmProvider } from './components/Confirm'
 
 export function App() {
   const bootstrap = useAuth((s) => s.bootstrap)
@@ -19,8 +20,10 @@ export function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-      <UpdateBanner />
+      <ConfirmProvider>
+        <RouterProvider router={router} />
+        <UpdateBanner />
+      </ConfirmProvider>
     </QueryClientProvider>
   )
 }

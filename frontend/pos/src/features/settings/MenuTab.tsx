@@ -13,7 +13,7 @@ export function MenuTab({ hidden }: { hidden: string | undefined }) {
   const [saved, setSaved] = useState(false)
   const save = useMutation({
     mutationFn: () => call('PUT', '/settings/menu_hidden', { body: { value: serializeHidden(off) } }),
-    onSuccess: () => { setSaved(true); void qc.invalidateQueries({ queryKey: ['settings'] }); void qc.invalidateQueries({ queryKey: ['settings-public-menu'] }) },
+    onSuccess: () => { setSaved(true); qc.setQueryData(['settings-public-menu'], serializeHidden(off)); void qc.invalidateQueries({ queryKey: ['settings'] }); void qc.invalidateQueries({ queryKey: ['settings-public-menu'] }) },
   })
   const toggle = (to: string) => { setSaved(false); setOff((cur) => { const n = new Set(cur); if (n.has(to)) n.delete(to); else n.add(to); return n }) }
   return (

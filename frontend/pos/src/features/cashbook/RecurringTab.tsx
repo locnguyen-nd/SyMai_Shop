@@ -13,6 +13,7 @@ import { ApiGate } from './ApiGate'
 import { useCategories } from './useCategories'
 import { categoriesFor, recurringLabel, toNumber, toRecurringInput, validateRecurring } from './cashLogic'
 import { ACCOUNT_LABEL, type Account, type CashCategory, type Direction, type Recurring } from './types'
+import { useConfirm } from '../../components/Confirm'
 
 /** Chi định kỳ: danh sách + tạo/sửa/tạm dừng. Phiếu tới hạn do job 06:00 sinh (auto_post=false → PENDING chờ số thật). */
 export function RecurringTab({ onDone }: { onDone: (m: string) => void }) {
@@ -123,6 +124,7 @@ function RecurringDialog({ editing, categories, onClose, onDone }: { editing: Re
 
 /** Danh mục thu/chi (GET/POST/PATCH/DELETE /cash/categories). Xóa chỉ khi chưa dùng (409 CATEGORY_IN_USE → gợi ý tắt). */
 export function CategoriesTab({ onDone }: { onDone: (m: string) => void }) {
+  const confirm = useConfirm()
   const [open, setOpen] = useState(false)
   const q = useCategories()
   const qc = useQueryClient()
@@ -151,7 +153,7 @@ export function CategoriesTab({ onDone }: { onDone: (m: string) => void }) {
           actions={(c) => (
             <div className="flex gap-2">
               <Button variant="secondary" onClick={() => toggle.mutate(c)}>{c.is_active === false ? 'Bật lại' : 'Tắt'}</Button>
-              <Button variant="ghost" onClick={() => { if (window.confirm(`Xóa danh mục "${c.name}"?`)) del.mutate(c) }}>Xóa</Button>
+              <Button variant="ghost" onClick={() => { void confirm({ title: `Xóa danh mục "${c.name}"?`, confirmLabel: 'Xóa', tone: 'danger' }).then((ok) => { if (ok) del.mutate(c) }) }}>Xóa</Button>
             </div>
           )} />
       </Card>

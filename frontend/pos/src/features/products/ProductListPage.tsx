@@ -16,6 +16,7 @@ import { draftToInput, productToDraft } from './mapping'
 import { BulkAssignBar } from '../labels/BulkAssignBar'
 import { useLabels } from '../labels/api'
 import { LabelIcon } from '@symai/ui'
+import { useConfirm } from '../../components/Confirm'
 
 type Product = Schemas['Product']
 
@@ -75,6 +76,7 @@ const baseCols: Column<Product>[] = [
 
 /** Danh sách SP (F-02): tìm không dấu, lọc hãng/nhóm/trạng thái/còn-hết; nút Thêm SP chỉ OWNER. */
 export function ProductListPage() {
+  const confirm = useConfirm()
   const user = useAuth((s) => s.user)
   const navigate = useNavigate()
   const refs = useCatalogRefs()
@@ -106,7 +108,9 @@ export function ProductListPage() {
       loading={toggleActive.isPending && toggleActive.variables?.id === p.id}
       onClick={() => {
         const off = p.is_active !== false
-        if (window.confirm(off ? `Xóa "${p.name}" khỏi danh sách bán? Sản phẩm chuyển sang "Ngừng bán", lịch sử đơn và tồn kho vẫn giữ nguyên, có thể bán lại bất cứ lúc nào.` : `Bán lại "${p.name}"?`)) toggleActive.mutate(p)
+        void confirm(off
+          ? { title: `Xóa "${p.name}" khỏi danh sách bán?`, message: 'Sản phẩm chuyển sang "Ngừng bán"; lịch sử đơn và tồn kho vẫn giữ nguyên, có thể bán lại bất cứ lúc nào.', confirmLabel: 'Xóa', tone: 'danger' }
+          : { title: `Bán lại "${p.name}"?`, confirmLabel: 'Bán lại' }).then((ok) => { if (ok) toggleActive.mutate(p) })
       }}
     >
       {p.is_active === false ? 'Bán lại' : 'Xóa'}
@@ -154,7 +158,7 @@ export function ProductListPage() {
         actions={can(user, 'productsEdit') && <><Button variant="secondary" onClick={() => void navigate('/products/groups')}>Nhóm size</Button><Button onClick={() => void navigate('/products/new')}>+ Thêm sản phẩm</Button></>}
       />
       <Card>
-        <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-6">
+        <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(260px,2fr)_repeat(5,minmax(0,1fr))]">
           <label className="relative block sm:col-span-2 xl:col-span-1">
             <span className="sr-only">Tìm sản phẩm</span>
             <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
@@ -162,7 +166,7 @@ export function ProductListPage() {
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Tìm tên, SKU — gõ không dấu được (mej 0)"
+              placeholder="Tìm tên hoặc SKU"
               className="min-h-11 w-full rounded-[10px] border border-line bg-white pr-3 pl-10 focus:border-brand-600 focus:outline-none"
             />
           </label>

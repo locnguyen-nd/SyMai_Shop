@@ -13,6 +13,7 @@ import { orderKeys, type Order, useNewWebOrderCount } from './api'
 import { Kanban } from './Kanban'
 import { CHANNEL_LABEL, PAYMENT_LABEL, STATUS_LABEL, type OrderStatus } from './logic'
 import { StatusBadge } from './StatusBadge'
+import { useConfirm } from '../../components/Confirm'
 
 const COLS: Column<Order>[] = [
   { key: 'code', header: 'Mã đơn', card: 'title', cell: (o) => <b>{o.code}</b> },
@@ -80,11 +81,12 @@ function AllOrders() {
 }
 
 function ConfirmAll({ count }: { count: number }) {
+  const confirm = useConfirm()
   const qc = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   async function run() {
-    if (!window.confirm(`Xác nhận ${count} đơn web mới?`)) return
+    if (!(await confirm({ title: `Xác nhận ${count} đơn web mới?`, confirmLabel: 'Xác nhận hết' }))) return
     setBusy(true)
     setMsg(null)
     let ok = 0

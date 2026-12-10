@@ -40,7 +40,7 @@ func (s *Service) presignUpload(w http.ResponseWriter, r *http.Request) error {
 	}
 	if !s.R2.Configured() {
 		return httpx.New(http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Chưa cấu hình lưu trữ ảnh",
-			"R2 is not configured (R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID/R2_ENDPOINT)")
+			"Chưa bật được tải ảnh lên: máy chủ chưa cấu hình kho ảnh Cloudflare R2. Vui lòng báo quản trị viên điền cấu hình R2 rồi thử lại.")
 	}
 	key := folder + "/" + uuid.NewString() + "." + ext
 	u, err := s.R2.PresignPut(key, ct, s.Now(), catalog.PresignTTL)

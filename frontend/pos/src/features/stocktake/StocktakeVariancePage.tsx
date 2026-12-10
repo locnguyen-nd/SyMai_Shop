@@ -12,11 +12,13 @@ import { Button } from '../../components/Button'
 import { DataTable, type Column } from '../../components/DataTable'
 import { STATUS_LABEL, STATUS_TONE, sendScan, stKeys, useStocktake, useVariance } from './api'
 import { filterLines, flushQueue, fmtDelta, overlayPending, pendingOf, summarize, type Line, type VarFilter } from './logic'
+import { useConfirm } from '../../components/Confirm'
 
 const linkBtn =
   'inline-flex min-h-11 items-center justify-center rounded-[10px] border border-line bg-white px-4 text-[15px] font-semibold text-ink-2 hover:bg-brand-50'
 
 export function StocktakeVariancePage() {
+  const confirm = useConfirm()
   const id = Number(useParams().id)
   const user = useAuth((s) => s.user)
   const qc = useQueryClient()
@@ -58,7 +60,7 @@ export function StocktakeVariancePage() {
     onSuccess: invalidate,
   })
   const askCancel = () => {
-    if (window.confirm('Hủy phiên kiểm kho này? Số đã đếm bị bỏ, tồn kho không đổi.')) cancel.mutate()
+    void confirm({ title: 'Hủy phiên kiểm kho này?', message: 'Số đã đếm bị bỏ, tồn kho không đổi.', confirmLabel: 'Hủy phiên', cancelLabel: 'Giữ lại', tone: 'danger' }).then((ok) => { if (ok) cancel.mutate() })
   }
 
   if (!Number.isFinite(id)) return <ErrorState error={new Error('Mã phiên không hợp lệ')} />

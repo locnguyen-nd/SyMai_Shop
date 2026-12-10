@@ -16,6 +16,7 @@ import { LedgerTab, ProfitTab } from './LedgerTab'
 import { CategoriesTab, RecurringTab } from './RecurringTab'
 import { categoriesFor, monthStartVN, todayVN, toNumber, validateEntry } from './cashLogic'
 import { ACCOUNT_LABEL, STATUS_LABEL, type Account, type CashEntry, type CashEntryInput, type Direction, type EntryStatus } from './types'
+import { useConfirm } from '../../components/Confirm'
 
 type TabKey = 'entries' | 'ledger' | 'recurring' | 'profit' | 'categories'
 const TABS: { key: TabKey; label: string }[] = [
@@ -56,6 +57,7 @@ export function CashbookPage() {
 }
 
 function EntriesTab({ onDone }: { onDone: (m: string) => void }) {
+  const confirm = useConfirm()
   const [from, setFrom] = useState(monthStartVN())
   const [to, setTo] = useState(todayVN())
   const [status, setStatus] = useState<'' | EntryStatus>('')
@@ -118,7 +120,7 @@ function EntriesTab({ onDone }: { onDone: (m: string) => void }) {
           <div className="flex gap-2">
             {e.status === 'PENDING' && <Button variant="secondary" onClick={() => setConfirming(e)}>Xác nhận</Button>}
             {e.status !== 'CANCELLED' && (
-              <Button variant="ghost" loading={cancel.isPending && cancel.variables === e.id} onClick={() => { if (window.confirm('Hủy phiếu này? Số tiền sẽ không còn tính vào sổ quỹ.')) cancel.mutate(e.id as number) }}>Hủy phiếu</Button>
+              <Button variant="ghost" loading={cancel.isPending && cancel.variables === e.id} onClick={() => { void confirm({ title: 'Hủy phiếu này?', message: 'Số tiền sẽ không còn tính vào sổ quỹ.', confirmLabel: 'Hủy phiếu', cancelLabel: 'Giữ lại', tone: 'danger' }).then((ok) => { if (ok) cancel.mutate(e.id as number) }) }}>Hủy phiếu</Button>
             )}
           </div>
         )}

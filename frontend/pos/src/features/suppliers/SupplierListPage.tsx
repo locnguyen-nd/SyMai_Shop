@@ -8,6 +8,7 @@ import { formatVND } from '../../lib/format'
 import { Button } from '../../components/Button'
 import { call, errMsg } from '../admin/http'
 import type { SupplierRow } from './types'
+import { useConfirm } from '../../components/Confirm'
 
 const columns: Column<SupplierRow>[] = [
   { key: 'name', header: 'Nhà cung cấp', cell: (r) => r.name, card: 'title' },
@@ -20,6 +21,7 @@ const columns: Column<SupplierRow>[] = [
 ]
 
 export function SupplierListPage() {
+  const confirm = useConfirm()
   const nav = useNavigate()
   const [q, setQ] = useState('')
   const [onlyDebt, setOnlyDebt] = useState(true)
@@ -49,7 +51,7 @@ export function SupplierListPage() {
         rows={list.data?.items}
         columns={columns}
         actions={(r) => (
-          <Button variant="ghost" loading={del.isPending && del.variables?.id === r.id} onClick={() => { if (window.confirm(`Xóa nhà cung cấp "${r.name}"? Phiếu nhập và công nợ cũ vẫn được giữ.`)) del.mutate(r) }}>Xóa</Button>
+          <Button variant="ghost" loading={del.isPending && del.variables?.id === r.id} onClick={() => { void confirm({ title: `Xóa nhà cung cấp "${r.name}"?`, message: 'Phiếu nhập và công nợ cũ vẫn được giữ.', confirmLabel: 'Xóa', tone: 'danger' }).then((ok) => { if (ok) del.mutate(r) }) }}>Xóa</Button>
         )}
         rowKey={(r) => r.id}
         loading={list.isLoading}

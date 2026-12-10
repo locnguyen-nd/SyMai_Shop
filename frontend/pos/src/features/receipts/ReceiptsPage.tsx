@@ -11,6 +11,7 @@ import { FormGrid, SelectField, TextField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
 import { normalizeFieldErrors, type FieldErrors } from '../products/units'
 import { createKeyHolder } from './idempotency'
+import { ScanReceipt } from './ScanReceipt'
 import {
   applySuggestion, lineBaseQty, lineTotal, newLine, receiptTotal, toReceiptInput, validateReceipt, type ReceiptLine,
 } from './receiptLogic'
@@ -248,6 +249,7 @@ export function ReceiptsPage() {
         </div>
       )}
       <div className="flex flex-col gap-4 md:gap-5">
+        {!saved && lines.length === 0 && <ScanReceipt supplierId={Number(supplierId) || undefined} />}
         <Card>
           <CardHeader title="Thông tin phiếu" />
           <FormGrid cols={3}>

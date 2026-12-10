@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge, Card, CardHeader } from '../../components/Card'
 import { Button } from '../../components/Button'
 import { DataTable, type Column } from '../../components/DataTable'
@@ -121,21 +121,39 @@ function RecurringDialog({ editing, categories, onClose, onDone }: { editing: Re
   )
 }
 
-/** Danh mục thu/chi (GET/POST /cash/categories). Spec chưa có sửa/xóa danh mục. */
+/** Danh mục thu/chi (GET/POST/PATCH/DELETE /cash/categories). Xóa chỉ khi chưa dùng (409 CATEGORY_IN_USE → gợi ý tắt). */
 export function CategoriesTab({ onDone }: { onDone: (m: string) => void }) {
   const [open, setOpen] = useState(false)
   const q = useCategories()
+  const qc = useQueryClient()
+  const toggle = useMutation({
+    mutationFn: (c: CashCategory) => call('PATCH', `/cash/categories/${c.id}`, { body: { is_active: c.is_active === false } }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['cash', 'categories'] }); onDone('Đã cập nhật danh mục') },
+    onError: (e) => onDone(errMsg(e)),
+  })
+  const del = useMutation({
+    mutationFn: (c: CashCategory) => call('DELETE', `/cash/categories/${c.id}`),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['cash', 'categories'] }); onDone('Đã xóa danh mục') },
+    onError: (e) => onDone(errMsg(e)),
+  })
   const columns: Column<CashCategory>[] = [
     { key: 'name', header: 'Tên', cell: (c) => c.name, card: 'title' },
     { key: 'dir', header: 'Loại', cell: (c) => <Badge tone={c.direction === 'IN' ? 'success' : 'neutral'}>{c.direction === 'IN' ? 'Thu' : 'Chi'}</Badge>, card: 'aside' },
     { key: 'kind', header: 'Tính chất', cell: (c) => (c.kind === 'RECURRING' ? 'Định kỳ' : 'Biến động') },
+    { key: 'act', header: 'Trạng thái', cell: (c) => (c.is_active === false ? <Badge tone="neutral">Đã tắt</Badge> : <Badge tone="success">Đang dùng</Badge>) },
     { key: 'opex', header: 'Tính vào lãi thực', cell: (c) => (c.is_opex ? 'Có' : 'Không (rút vốn/chuyển quỹ)') },
   ]
   return (
     <ApiGate error={q.error}>
       <Card>
         <CardHeader title="Danh mục thu/chi" actions={<Button onClick={() => setOpen(true)}>+ Thêm danh mục</Button>} />
-        <DataTable label="Danh mục thu chi" rows={q.data} columns={columns} rowKey={(c) => c.id} loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty="Chưa có danh mục" />
+        <DataTable label="Danh mục thu chi" rows={q.data} columns={columns} rowKey={(c) => c.id} loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty="Chưa có danh mục"
+          actions={(c) => (
+            <div className="flex gap-2">
+              <Button variant="secondary" onClick={() => toggle.mutate(c)}>{c.is_active === false ? 'Bật lại' : 'Tắt'}</Button>
+              <Button variant="ghost" onClick={() => { if (window.confirm(`Xóa danh mục "${c.name}"?`)) del.mutate(c) }}>Xóa</Button>
+            </div>
+          )} />
       </Card>
       <CategoryDialog open={open} onClose={() => setOpen(false)} onDone={(t) => { setOpen(false); onDone(t) }} />
     </ApiGate>

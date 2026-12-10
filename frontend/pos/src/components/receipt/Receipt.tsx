@@ -94,6 +94,17 @@ export function Receipt({ data, paper = 'K80', className }: { data: ReceiptData;
           Messenger
         </div>
       </div>
+      {data.wheelInvite && (
+        <div className="mt-1.5 text-center" data-testid="receipt-wheel">
+          {hr}
+          <b>QUAY VÒNG QUAY MAY MẮN</b>
+          <br />
+          Quét QR trong 24 giờ để nhận quà
+          <div className="flex justify-center">
+            <QrImage value={data.wheelInvite.url} size={w.qrPx} label="QR vòng quay may mắn" />
+          </div>
+        </div>
+      )}
       <div className="mt-1.5 text-center">
         {SHOP_RECEIPT.footer}
         <br />

@@ -1,5 +1,7 @@
 export interface ProfitRow {
   key: string
+  /** Tên hiển thị (backend trả key là id; mock có thể bỏ trống). */
+  label?: string
   batch_code?: string | null
   expiry_date?: string | null
   qty_sold_base: number
@@ -36,4 +38,4 @@ export function summarize(rows: Pick<ProfitRow, 'revenue' | 'cogs'>[]) {
 export const negativeCount = (rows: ProfitRow[]) => rows.filter(isNegative).length
 
 /** Nhãn dòng: theo lô hiện "Sản phẩm · Lô". */
-export const rowLabel = (g: GroupBy, r: ProfitRow) => (g === 'batch' ? r.key : r.key)
+export const rowLabel = (r: Pick<ProfitRow, 'key' | 'label'>) => r.label || r.key

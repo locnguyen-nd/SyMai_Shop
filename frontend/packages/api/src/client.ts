@@ -40,6 +40,8 @@ export interface ApiClientOptions {
   baseUrl: string
   auth?: AuthHooks
   fetch?: typeof fetch
+  /** Mặc định 'include' (cookie refresh_token của admin/POS). Storefront gọi API khác origin không dùng cookie → 'omit'. */
+  credentials?: RequestCredentials
 }
 
 const NO_AUTH_RETRY = ['/auth/login', '/auth/refresh', '/auth/logout']
@@ -47,7 +49,7 @@ const NO_AUTH_RETRY = ['/auth/login', '/auth/refresh', '/auth/logout']
 export function createApiClient(opts: ApiClientOptions) {
   const client = createClient<paths>({
     baseUrl: opts.baseUrl,
-    credentials: 'include', // cookie refresh_token httpOnly
+    credentials: opts.credentials ?? 'include', // cookie refresh_token httpOnly
     fetch: opts.fetch,
   })
   const pending = new Map<string, Request>()

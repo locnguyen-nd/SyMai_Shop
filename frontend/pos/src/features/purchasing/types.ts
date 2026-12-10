@@ -1,9 +1,7 @@
 import type { Schemas } from '@symai/api'
 
 /**
- * Đặt hàng NCC (O-15) — MOCK: backend chưa có. Spec chỉ khai PurchaseOrderInput; kiểu PO trả về
- * (code, status, supplier_name, items[] có tên SP/ĐVT, received_base_qty...) là giả định của FE theo schema.sql
- * (purchase_orders/purchase_order_items) — cần plan bổ sung schema response vào openapi.
+ * Đặt hàng NCC (O-15) — nối API thật (openapi 0.7.0): PO, from-low-stock {orders, unassigned}, send, receive, cancel.
  */
 export type PurchaseOrderInput = Schemas['PurchaseOrderInput']
 export type PoStatus = 'DRAFT' | 'SENT' | 'PARTIAL' | 'RECEIVED' | 'CANCELLED'
@@ -38,7 +36,13 @@ export interface PurchaseOrder {
 }
 export interface SendResult {
   text: string
-  pdf_url: string
+  /** Backend chưa dựng PDF → null. */
+  pdf_url: string | null
+}
+export interface LowStockResult {
+  orders: PurchaseOrder[]
+  /** SP cần đặt nhưng chưa có NCC mặc định. */
+  unassigned: { product_id: number; name: string; suggested_base_qty: number }[]
 }
 export interface ReceiptDraft {
   id: number

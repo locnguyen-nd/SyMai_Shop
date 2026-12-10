@@ -4,4 +4,4 @@ Disallow: /gio-hang
 Disallow: /dat-hang-thanh-cong
 Disallow: /catalog/
 
-Sitemap: https://shop.symaishop.vn/sitemap-index.xml
+Sitemap: https://symaishop.com/sitemap-index.xml

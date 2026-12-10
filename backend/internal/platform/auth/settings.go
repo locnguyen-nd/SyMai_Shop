@@ -62,6 +62,7 @@ var settingDefs = map[string]settingDef{
 	"shop_hours":                   {kind: kindString, public: true},
 	"shop_zalo_url":                {kind: kindString, public: true},
 	"shop_messenger_url":           {kind: kindString, public: true},
+	"menu_hidden":                  {kind: kindString, public: true}, // danh sách đường dẫn menu bị ẩn, cách nhau dấu phẩy (chỉ OWNER đổi)
 	"bank.bin":                     {kind: kindString, re: reBIN},
 	"bank.account_no":              {kind: kindString, re: reAcct},
 	"bank.account_name":            {kind: kindString},

@@ -8,6 +8,7 @@ import { showToast } from '../lib/toast'
 import { useFresh } from '../lib/fresh'
 import { LabelGlyph, LabelIcon } from './LabelIcon'
 import { CardGiftStrip } from './GiftPromo'
+import { CompareToggle } from './CompareToggle'
 
 export { isSoldOut }
 
@@ -100,7 +101,7 @@ function CartControl({ p, onAdd }: { p: Product; onAdd?: (p: Product) => void })
   const add = () => {
     if (onAdd) onAdd(p)
     else {
-      addToCart({ unit_id: unit.unit_id, slug: p.slug, name: p.name, unit_name: unit.name, price: unit.price, image: p.image })
+      addToCart({ unit_id: unit.unit_id, slug: p.slug, name: p.name, unit_name: unit.name, price: unit.price, compare_at: unit.compare_at_price, image: p.image })
       showToast(`Đã thêm ${p.name} vào giỏ`)
     }
     setStepper(true)
@@ -202,6 +203,7 @@ export function ProductCard({ product, eager, onAdd }: Props) {
           </span>
         )}
         <LabelRail labels={p.labels} />
+        <CompareToggle product={p} />
       </div>
       <div className="flex flex-1 flex-col gap-1.5 p-2.5 sm:p-3">
         <a href={`/san-pham/${p.slug}`} className="flex flex-1 flex-col gap-1.5 text-ink no-underline" data-testid="product-link">

@@ -2,18 +2,22 @@
 import Base from '../layouts/Base.astro'
 import { ProductCard } from '../components/ProductCard'
 import Countdown from '../components/Countdown.tsx'
-import { fetchCatalog, fetchHome } from '../lib/data'
+import PromoCarousel from '../components/PromoCarousel.astro'
+import { buildSlides } from '../lib/slides'
+import { fetchActiveCampaigns, fetchCatalog, fetchHome, fetchPromotions } from '../lib/data'
 import { AGE_LABELS, CATEGORIES, formatDate } from '../lib/format'
-import { FREE_SHIP_TEXT, SHOP, SITE_NAME, ZALO_GROUP_URL } from '../lib/config'
+import { CUTOFF_TEXT, FREE_SHIP_TEXT, SHOP, SITE_NAME, ZALO_GROUP_URL } from '../lib/config'
 import { storeJsonLd } from '../lib/seo'
 import { FLAGS } from '../lib/flags'
 
 const { banners, flash, combos, bestSellers, posts } = await fetchHome()
-const hero = banners[0]
+const [{ promotions }, campaigns] = await Promise.all([fetchPromotions(), fetchActiveCampaigns()])
+const slides = buildSlides({ banners, promotions, campaigns }, new Date(), formatDate)
+if (slides.length === 0) slides.push({ key: 'default', image: null, title: 'Sữa & bỉm chính hãng cho bé yêu', subtitle: 'Date xa, giá thùng tiết kiệm, quà tặng kèm.', href: '/khuyen-mai', badge: null })
 const CAT_ICON: Record<string, string> = { 'sua-bot': '/img/milk.svg', 'bim-ta': '/img/diaper.svg', 'sua-nuoc': '/img/box.svg', 'an-dam': '/img/food.svg' }
 // Thẻ flash dùng chung ProductCard (bấm được, có nút mua, đếm ngược theo flash của SP).
 const flashItems = FLAGS.flash_sale && flash ? (await fetchCatalog()).items.filter((p) => p.flash).slice(0, 4) : []
-const TRUST = ['Chính hãng 100%', 'Date xa, rõ lô', 'Giao nhanh trong ngày', 'Đổi trả dễ']
+const TRUST = ['Chính hãng 100%', 'Date xa, rõ lô', 'Chốt đơn trước 17h giao trong ngày', 'Đổi trả dễ']
 ---
 <Base
   title={SITE_NAME}
@@ -22,16 +26,11 @@ const TRUST = ['Chính hãng 100%', 'Date xa, rõ lô', 'Giao nhanh trong ngày'
   path="/"
   jsonLd={storeJsonLd()}
 >
-  <p class="m-0 mb-3 rounded-xl bg-brand-50 px-3 py-2 text-center text-sm text-brand-800">{FREE_SHIP_TEXT} · Giao nhanh, nhận hàng rồi thanh toán (COD)</p>
+  <p class="m-0 mb-3 rounded-xl bg-brand-50 px-3 py-2 text-center text-sm text-brand-800">{FREE_SHIP_TEXT} · {CUTOFF_TEXT}</p>
 
-  <section aria-label="Ưu đãi nổi bật" class="grid gap-3 md:grid-cols-[2fr_1fr]">
-    <a href={hero?.link_url ?? '/khuyen-mai'} class="flex flex-col gap-2 rounded-2xl bg-gradient-to-br from-brand-700 to-brand-400 p-5 text-white no-underline md:p-8">
-      {hero?.ends_at && <span class="self-start rounded-full bg-white/20 px-2.5 py-0.5 text-xs">Đến hết {formatDate(hero.ends_at)}</span>}
-      <h1 class="m-0 text-2xl font-bold leading-tight md:text-4xl">{hero?.title ?? 'Sữa & bỉm chính hãng cho bé yêu'}</h1>
-      <span class="md:text-lg">{hero?.subtitle ?? 'Date xa, giá thùng tiết kiệm, quà tặng kèm.'}</span>
-      <span class="inline-flex min-h-11 items-center font-semibold">Xem ưu đãi →</span>
-    </a>
-    <ul class="m-0 grid list-none grid-cols-2 gap-2 p-0 md:grid-cols-1" aria-label="Cam kết">
+  <PromoCarousel slides={slides} />
+  <section aria-label="Cam kết" class="mt-3">
+    <ul class="m-0 grid list-none grid-cols-2 gap-2 p-0 md:grid-cols-4">
       {TRUST.map((t) => <li class="flex min-h-11 items-center justify-center rounded-xl border border-line-soft bg-white px-2 py-2 text-center text-sm font-medium">{t}</li>)}
     </ul>
   </section>

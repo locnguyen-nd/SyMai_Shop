@@ -1,8 +1,7 @@
 ---
 import CartBadge from './CartBadge.astro'
-import { CATEGORIES } from '../lib/format'
-interface Props { bare?: boolean }
-const { bare = false } = Astro.props
+interface Props { bare?: boolean; search?: boolean }
+const { bare = false, search = true } = Astro.props
 const link = 'inline-flex min-h-11 items-center px-3 font-medium text-ink-2 no-underline hover:text-brand-700'
 ---
 <header class="sticky top-0 z-30 border-b border-line-soft bg-white">
@@ -10,18 +9,13 @@ const link = 'inline-flex min-h-11 items-center px-3 font-medium text-ink-2 no-u
     <a href="/" class="flex min-h-11 items-center text-lg font-bold text-brand-700 no-underline">Sỹ Mai Shop</a>
     <nav aria-label="Danh mục chính" class="hidden items-center md:flex">
       <a href="/danh-muc" class={link}>Danh mục</a>
-      {CATEGORIES.map((c) => (
-        <a href={`/danh-muc?category=${c.slug}`} class:list={[link, 'hidden xl:inline-flex']}>{c.name}</a>
-      ))}
       <a href="/khuyen-mai" class={link}>Khuyến mãi</a>
       <a href="/kien-thuc" class={link}>Kiến thức</a>
-      <a href="/tra-cuu-don" class={link}>Tra cứu đơn</a>
-      <a href="/diem-cua-toi" class:list={[link, 'hidden lg:inline-flex']}>Điểm của tôi</a>
     </nav>
-    <form action="/danh-muc" method="get" role="search" class="ml-auto hidden flex-1 lg:block lg:max-w-xs">
+    {search && <form action="/danh-muc" method="get" role="search" class="ml-auto hidden flex-1 lg:block lg:max-w-xs">
       <label for="hdr-q" class="sr-only">Tìm sản phẩm</label>
-      <input id="hdr-q" name="q" type="search" placeholder="Tìm sữa, bỉm… (gõ không dấu)" class="input" />
-    </form>
+      <input id="hdr-q" name="q" type="search" placeholder="Tìm sữa, bỉm…" class="input" />
+    </form>}
     <a
       href="/gio-hang"
       aria-label="Giỏ hàng"
@@ -31,10 +25,10 @@ const link = 'inline-flex min-h-11 items-center px-3 font-medium text-ink-2 no-u
       <CartBadge />
     </a>
   </div>
-  {!bare && (
+  {!bare && search && (
     <form action="/danh-muc" method="get" role="search" class="mx-auto max-w-6xl px-4 pb-2 lg:hidden">
       <label for="hdr-q-m" class="sr-only">Tìm sản phẩm</label>
-      <input id="hdr-q-m" name="q" type="search" enterkeyhint="search" placeholder="Tìm sữa, bỉm… (gõ không dấu)" class="input" />
+      <input id="hdr-q-m" name="q" type="search" enterkeyhint="search" placeholder="Tìm sữa, bỉm…" class="input" />
     </form>
   )}
 </header>

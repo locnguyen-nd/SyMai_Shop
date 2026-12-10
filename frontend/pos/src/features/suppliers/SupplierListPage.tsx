@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge, PageHeader } from '../../components/Card'
 import { DataTable, type Column } from '../../components/DataTable'
 import { TextField } from '../../components/Field'
 import { formatVND } from '../../lib/format'
-import { call } from '../admin/http'
+import { Button } from '../../components/Button'
+import { call, errMsg } from '../admin/http'
 import type { SupplierRow } from './types'
 
 const columns: Column<SupplierRow>[] = [
@@ -26,6 +27,11 @@ export function SupplierListPage() {
     queryKey: ['suppliers', 'admin', q, onlyDebt],
     queryFn: () => call<{ items: SupplierRow[] }>('GET', `/suppliers?has_debt=${onlyDebt}&q=${encodeURIComponent(q)}`),
   })
+  const qc = useQueryClient()
+  const del = useMutation({
+    mutationFn: (r: SupplierRow) => call('DELETE', `/suppliers/${r.id}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['suppliers'] }),
+  })
   const total = (list.data?.items ?? []).reduce((s, r) => s + r.debt_balance, 0)
   return (
     <div>
@@ -37,10 +43,14 @@ export function SupplierListPage() {
           Chỉ NCC đang nợ
         </label>
       </div>
+      {del.error && <p role="alert" className="mb-3 mt-0 text-red-800">{errMsg(del.error)}</p>}
       <DataTable
         label="Danh sách nhà cung cấp"
         rows={list.data?.items}
         columns={columns}
+        actions={(r) => (
+          <Button variant="ghost" loading={del.isPending && del.variables?.id === r.id} onClick={() => { if (window.confirm(`Xóa nhà cung cấp "${r.name}"? Phiếu nhập và công nợ cũ vẫn được giữ.`)) del.mutate(r) }}>Xóa</Button>
+        )}
         rowKey={(r) => r.id}
         loading={list.isLoading}
         error={list.error}

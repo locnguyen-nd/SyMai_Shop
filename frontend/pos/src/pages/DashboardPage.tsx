@@ -6,6 +6,7 @@ import { formatDate } from '../lib/format'
 import { Badge, Card, CardHeader, PageHeader } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
 import { cx } from '../components/cx'
+import { RecentOrders } from '../features/orders/RecentOrders'
 import { DashboardKpis } from '../features/receipts/DashboardKpis'
 
 type Bucket = 'LT_90' | 'LT_180' | 'EXPIRED'
@@ -58,6 +59,7 @@ export function DashboardPage() {
       <PageHeader title="Tổng quan hôm nay" subtitle={formatDate(new Date().toISOString())} />
       <div className="flex flex-col gap-4 md:gap-5">
         <DashboardKpis />
+        <RecentOrders />
         <Card>
           <CardHeader title="Lô hàng cận date">
             <div role="tablist" aria-label="Lọc theo hạn" className="flex w-full gap-1.5 overflow-x-auto sm:w-auto">

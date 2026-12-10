@@ -33,6 +33,8 @@ export const ACCESS = {
   unmatchedTransfers: ['OWNER', 'STAFF'],
   reports: ['OWNER'],
   marketing: ['OWNER'],
+  campaigns: ['OWNER', 'STAFF'],
+  campaignsEdit: ['OWNER'],
   settings: ['OWNER'],
   migrate: ['OWNER'],
   viewCost: ['OWNER'],

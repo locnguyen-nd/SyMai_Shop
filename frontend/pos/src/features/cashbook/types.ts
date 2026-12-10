@@ -1,8 +1,7 @@
 import type { Schemas } from '@symai/api'
 
 /**
- * Sổ quỹ (O-13) — MOCK: backend chưa có. Spec chỉ khai CashEntry/CashEntryInput/RecurringExpenseInput;
- * các kiểu dưới đây là giả định của FE cho response chưa có schema (cần plan bổ sung vào openapi).
+ * Sổ quỹ (O-13) — nối API thật (openapi 0.7.0). Các kiểu dưới đây thu hẹp trường optional của schema.
  */
 export type CashEntryInput = Schemas['CashEntryInput']
 export type CashEntry = Schemas['CashEntry']
@@ -24,22 +23,10 @@ export interface Recurring extends RecurringInput {
   id: number
   next_run_date: string
 }
-export interface LedgerRow {
-  at: string
-  account: Account
-  direction: Direction
-  amount: number
-  source: string
-  ref_id: number | null
-}
-export interface CashbookReport {
-  account?: Account
-  from: string
-  to: string
-  opening_balance: number
-  closing_balance: number
-  rows: LedgerRow[]
-}
+export type CashbookReport = Schemas['CashbookReport']
+export interface AccountBalance { account: Account; opening: number; total_in: number; total_out: number; closing: number }
+export interface SourceTotal { source: string; total_in: number; total_out: number }
+
 export interface NetProfitMonth {
   month: string
   gross_profit: number

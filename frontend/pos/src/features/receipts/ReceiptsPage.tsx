@@ -1,8 +1,9 @@
-import { useDeferredValue, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { useDeferredValue, useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, unwrap, type Schemas } from '@symai/api'
 import { api } from '../../lib/api'
+import { call } from '../admin/http'
 import { formatVND } from '../../lib/format'
 import { Badge, Card, CardHeader, PageHeader } from '../../components/Card'
 import { Button } from '../../components/Button'
@@ -11,7 +12,7 @@ import { Icon } from '../../components/Icon'
 import { normalizeFieldErrors, type FieldErrors } from '../products/units'
 import { createKeyHolder } from './idempotency'
 import {
-  lineBaseQty, lineTotal, newLine, receiptTotal, toReceiptInput, validateReceipt, type ReceiptLine,
+  applySuggestion, lineBaseQty, lineTotal, newLine, receiptTotal, toReceiptInput, validateReceipt, type ReceiptLine,
 } from './receiptLogic'
 
 type Sellable = Schemas['SellableUnit']
@@ -24,6 +25,12 @@ interface Done {
   code: string
   total: number
   added: { name: string; qty: number; unit: string }[]
+}
+
+/** GET /inventory/receipts/{id} (openapi 0.7.2, response chưa vào spec của nhánh này). */
+interface DraftReceipt {
+  id: number; code: string; supplier_id: number | null; note: string | null; status: 'DRAFT' | 'COMPLETED' | 'CANCELLED'
+  items: { product_id: number; product_name: string; unit_id: number; qty: number; unit_cost: number; batch_code: string; expiry_date: string | null }[]
 }
 
 const digits = (v: string) => v.replace(/\D/g, '')
@@ -45,6 +52,37 @@ export function ReceiptsPage() {
   const createKey = useRef(createKeyHolder())
   const completeKey = useRef(createKeyHolder())
 
+  const [params] = useSearchParams()
+  const draftId = Number(params.get('draft')) || 0
+  const loadedDraft = useRef(0)
+  // Mở phiếu nháp sinh từ đơn đặt hàng NCC / ảnh phiếu: /receipts?draft=ID
+  useEffect(() => {
+    if (!draftId || loadedDraft.current === draftId) return
+    loadedDraft.current = draftId
+    void (async () => {
+      try {
+        const r = await call<DraftReceipt>('GET', `/inventory/receipts/${draftId}`)
+        if (r.status !== 'DRAFT') return setMessage({ tone: 'error', text: `Phiếu ${r.code} đã ${r.status === 'COMPLETED' ? 'hoàn tất' : 'hủy'}, không sửa được.` })
+        const ls: ReceiptLine[] = []
+        for (const it of r.items) {
+          const p = await qc.fetchQuery({ queryKey: ['product', it.product_id], staleTime: 30_000, queryFn: () => unwrap(api.GET('/products/{id}', { params: { path: { id: it.product_id } } })) })
+          const units = (p.units ?? []).map((u) => ({ id: u.id!, name: u.name ?? '', factor: u.factor ?? 1 }))
+          ls.push({
+            ...newLine({ productId: p.id!, productName: p.name ?? it.product_name, trackExpiry: p.track_expiry ?? true, baseUnitName: p.base_unit_name ?? '', units }, it.unit_id),
+            qty: String(it.qty), unitCost: String(it.unit_cost), batchCode: it.batch_code ?? '', expiry: it.expiry_date ?? '',
+          })
+        }
+        setLines(ls)
+        setSupplierId(r.supplier_id ? String(r.supplier_id) : '')
+        setNote(r.note ?? '')
+        setSaved({ id: r.id, code: r.code, sig: '' }) // sig rỗng: lưu lại sẽ tạo phiếu mới nên chỉ cho Hoàn tất khi không sửa
+        setMessage({ tone: 'ok', text: `Đã mở phiếu nháp ${r.code}. Kiểm số lượng, lô, HSD rồi Hoàn tất.` })
+      } catch (e) {
+        setMessage({ tone: 'error', text: e instanceof Error ? e.message : 'Không mở được phiếu nháp' })
+      }
+    })()
+  }, [draftId, qc])
+
   const suppliers = useQuery({ queryKey: ['suppliers'], queryFn: () => unwrap(api.GET('/suppliers')) })
   const results = useQuery({
     queryKey: ['lookup', dq],
@@ -62,19 +100,26 @@ export function ReceiptsPage() {
         queryFn: () => unwrap(api.GET('/products/{id}', { params: { path: { id: s.product_id! } } })),
       })
       const units = (p.units ?? []).map((u) => ({ id: u.id!, name: u.name ?? '', factor: u.factor ?? 1 }))
+      const nl = newLine(
+        { productId: p.id!, productName: p.name ?? '', trackExpiry: p.track_expiry ?? true, baseUnitName: p.base_unit_name ?? '', units },
+        s.unit_id!,
+      )
+      let added = false
       setLines((cur) => {
         const same = cur.find((l) => l.productId === p.id && l.unitId === s.unit_id && !l.batchCode && !l.expiry)
         if (same) return cur.map((l) => (l === same ? { ...l, qty: String((Number(l.qty) || 0) + 1) } : l))
-        return [
-          ...cur,
-          newLine(
-            { productId: p.id!, productName: p.name ?? '', trackExpiry: p.track_expiry ?? true, baseUnitName: p.base_unit_name ?? '', units },
-            s.unit_id!,
-          ),
-        ]
+        added = true
+        return [...cur, nl]
       })
       setSearch('')
       setSaved(null)
+      // O-07: gợi ý từ lần nhập trước (lỗi/404 thì bỏ qua, người dùng tự nhập)
+      queueMicrotask(() => {
+        if (!added) return
+        void unwrap(api.GET('/inventory/receipt-suggestions', { params: { query: { product_id: p.id!, supplier_id: supplierId ? Number(supplierId) : undefined } } }))
+          .then((sg) => setLines((cur) => cur.map((l) => (l.key === nl.key ? applySuggestion(l, sg) : l))))
+          .catch(() => undefined)
+      })
     } catch (e) {
       setLookupError(e instanceof Error ? e.message : 'Không thêm được sản phẩm')
     }

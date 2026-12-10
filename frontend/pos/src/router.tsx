@@ -12,12 +12,14 @@ import { StocktakePage } from './features/stocktake/StocktakePage'
 import { OrdersRoutes } from './features/orders/OrdersRoutes'
 import { CustomersRoutes } from './features/customers/CustomersRoutes'
 import { UnmatchedPage } from './features/unmatched/UnmatchedPage'
+import { ShiftPage } from './features/shift/ShiftPage'
 import { ReturnsPage } from './features/returns/ReturnsPage'
 import { SuppliersRoutes } from './features/suppliers/SuppliersRoutes'
 import { CashbookPage } from './features/cashbook/CashbookPage'
 import { PurchaseOrdersPage } from './features/purchasing/PurchaseOrdersPage'
 import { ReportsPage } from './features/reports/ReportsPage'
 import { MarketingPage } from './features/marketing/MarketingPage'
+import { CampaignsRoutes } from './features/campaigns/CampaignsRoutes'
 import { GiftPromotionsPage } from './features/gifts/GiftPromotionsPage'
 import { SettingsPage } from './features/settings/SettingsPage'
 import { LabelsPage } from './features/labels/LabelsPage'
@@ -28,6 +30,7 @@ import { ForbiddenPage, NotFoundPage, PlaceholderPage } from './pages/StatusPage
 const IMPLEMENTED: Record<string, ReactNode> = {
   '/pos': <PosPage />,
   '/pos/returns': <ReturnsPage />,
+  '/pos/shift': <ShiftPage />,
   '/orders': <OrdersRoutes />,
   '/customers': <CustomersRoutes />,
   '/unmatched-transfers': <UnmatchedPage />,
@@ -40,6 +43,7 @@ const IMPLEMENTED: Record<string, ReactNode> = {
   '/cashbook': <CashbookPage />,
   '/reports': <ReportsPage />,
   '/marketing': <MarketingPage />,
+  '/campaigns': <CampaignsRoutes />,
   '/gift-promotions': <GiftPromotionsPage />,
   '/settings': <SettingsPage />,
   '/migrate': <MigratePage />,

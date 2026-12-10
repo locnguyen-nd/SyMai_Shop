@@ -1,6 +1,6 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap, type Schemas } from '@symai/api'
 import { api } from '../../lib/api'
 import { formatVND } from '../../lib/format'
@@ -12,13 +12,27 @@ import { DataTable, type Column } from '../../components/DataTable'
 import { SelectField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
 import { useCatalogRefs } from './useCatalogRefs'
+import { draftToInput, productToDraft } from './mapping'
 import { BulkAssignBar } from '../labels/BulkAssignBar'
 import { useLabels } from '../labels/api'
 import { LabelIcon } from '@symai/ui'
 
 type Product = Schemas['Product']
 
-const cols: Column<Product>[] = [
+const thumbOf = (p: Product) => (p.images?.find((i) => i.w === 400) ?? p.images?.[0])?.url
+const fullOf = (p: Product) => (p.images?.find((i) => i.w === 1200) ?? p.images?.[p.images.length - 1])?.url
+
+function Thumb({ p, onView }: { p: Product; onView: (p: Product) => void }) {
+  const src = thumbOf(p)
+  if (!src) return <span className="grid size-12 place-items-center rounded-lg bg-line-soft text-xs text-muted" aria-label="Chưa có ảnh">—</span>
+  return (
+    <button type="button" aria-label={`Xem ảnh ${p.name}`} onClick={(e) => { e.stopPropagation(); onView(p) }} className="block size-12 overflow-hidden rounded-lg border border-line bg-white p-0">
+      <img src={src} alt="" loading="lazy" className="size-full object-cover" />
+    </button>
+  )
+}
+
+const baseCols: Column<Product>[] = [
   { key: 'name', header: 'Sản phẩm', cell: (p) => p.name, card: 'title' },
   { key: 'sku', header: 'SKU', cell: (p) => p.sku, card: 'subtitle' },
   {
@@ -74,6 +88,34 @@ export function ProductListPage() {
   const canAssign = can(user, 'labels')
   const labelList = useLabels(canAssign)
   const dq = useDeferredValue(q.trim())
+  const qc = useQueryClient()
+  const [view, setView] = useState<Product | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const toggleActive = useMutation({
+    mutationFn: async (p: Product) => {
+      const full = await unwrap(api.GET('/products/{id}', { params: { path: { id: p.id as number } } }))
+      await unwrap(api.PUT('/products/{id}', { params: { path: { id: p.id as number } }, body: { ...draftToInput(productToDraft(full)), is_active: p.is_active === false } }))
+    },
+    onSuccess: () => { setErr(null); void qc.invalidateQueries({ queryKey: ['products'] }) },
+    onError: (e) => setErr((e as Error).message),
+  })
+  const editable = can(user, 'productsEdit')
+  const rowActions = (p: Product) => (
+    <Button
+      variant="ghost"
+      loading={toggleActive.isPending && toggleActive.variables?.id === p.id}
+      onClick={() => {
+        const off = p.is_active !== false
+        if (window.confirm(off ? `Xóa "${p.name}" khỏi danh sách bán? Sản phẩm chuyển sang "Ngừng bán", lịch sử đơn và tồn kho vẫn giữ nguyên, có thể bán lại bất cứ lúc nào.` : `Bán lại "${p.name}"?`)) toggleActive.mutate(p)
+      }}
+    >
+      {p.is_active === false ? 'Bán lại' : 'Xóa'}
+    </Button>
+  )
+  const cols = useMemo<Column<Product>[]>(() => [
+    { key: 'img', header: 'Ảnh', card: 'hidden', cell: (p) => <Thumb p={p} onView={setView} /> },
+    ...baseCols,
+  ], [])
 
   const query = useQuery({
     queryKey: ['products', { q: dq, brand, category, status }],
@@ -109,7 +151,7 @@ export function ProductListPage() {
     <>
       <PageHeader
         title="Sản phẩm"
-        actions={can(user, 'productsEdit') && <Button onClick={() => void navigate('/products/new')}>+ Thêm sản phẩm</Button>}
+        actions={can(user, 'productsEdit') && <><Button variant="secondary" onClick={() => void navigate('/products/groups')}>Nhóm size</Button><Button onClick={() => void navigate('/products/new')}>+ Thêm sản phẩm</Button></>}
       />
       <Card>
         <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-6">
@@ -149,11 +191,13 @@ export function ProductListPage() {
             <option value="out">Hết hàng</option>
           </SelectField>
         </div>
+        {err && <p role="alert" className="mb-3 mt-0 text-red-800">{err}</p>}
         {canAssign && <BulkAssignBar productIds={[...selected]} onDone={() => setSelected(new Set())} />}
         <DataTable
           label="Danh sách sản phẩm"
           rows={rows}
           columns={cols}
+          actions={editable ? rowActions : undefined}
           rowKey={(p) => p.id ?? p.sku ?? ''}
           onRowClick={(p) => void navigate(`/products/${p.id}`)}
           selection={canAssign && labelList.data ? { selected, onToggle: toggleOne, onToggleAll: toggleAll, rowLabel: (p) => `Chọn ${p.name}` } : undefined}
@@ -163,6 +207,18 @@ export function ProductListPage() {
           empty={dq ? `Không tìm thấy “${dq}”` : filtered ? 'Không có sản phẩm khớp bộ lọc' : 'Chưa có sản phẩm'}
         />
       </Card>
+      {view && (
+        <dialog
+          ref={(d) => { if (d && !d.open) d.showModal?.() }}
+          aria-label={`Ảnh ${view.name}`}
+          onClose={() => setView(null)}
+          onClick={(e) => e.target === e.currentTarget && setView(null)}
+          className="m-auto max-h-[90dvh] max-w-[min(92vw,720px)] rounded-card bg-white p-3 backdrop:bg-ink/60"
+        >
+          <img src={fullOf(view)} alt={view.name} className="max-h-[78dvh] w-full rounded-lg object-contain" />
+          <div className="mt-2 flex items-center justify-between gap-3"><b>{view.name}</b><Button variant="secondary" onClick={() => setView(null)}>Đóng</Button></div>
+        </dialog>
+      )}
     </>
   )
 }

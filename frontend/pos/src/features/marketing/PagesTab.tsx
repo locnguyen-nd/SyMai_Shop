@@ -22,7 +22,7 @@ export function PagesTab() {
   const qc = useQueryClient()
   const [edit, setEdit] = useState<StaticPage | null>(null)
   const [ok, setOk] = useState(false)
-  const q = useQuery({ queryKey: ['admin', 'pages'], queryFn: () => call<{ items: StaticPage[] }>('GET', '/admin/pages') })
+  const q = useQuery({ queryKey: ['admin', 'pages'], queryFn: async () => { const r = await call<{ items: StaticPage[] } | StaticPage[]>('GET', '/admin/pages'); return Array.isArray(r) ? r : r.items } })
   const save = useMutation({
     mutationFn: (p: StaticPage) => call('PUT', `/admin/pages/${p.slug}`, { body: { title: p.title, body_md: p.body_md } }),
     onSuccess: () => { setEdit(null); setOk(true); void qc.invalidateQueries({ queryKey: ['admin', 'pages'] }) },
@@ -31,7 +31,7 @@ export function PagesTab() {
     <Card>
       <CardHeader title="Trang tĩnh" />
       {ok && <div className="mb-3"><Notice tone="ok">Đã lưu</Notice></div>}
-      <DataTable label="Trang tĩnh" rows={q.data?.items} columns={columns} rowKey={(r) => r.slug} loading={q.isLoading} error={q.error} onRowClick={(r) => { save.reset(); setOk(false); setEdit(r) }} />
+      <DataTable label="Trang tĩnh" rows={q.data} columns={columns} rowKey={(r) => r.slug} loading={q.isLoading} error={q.error} onRowClick={(r) => { save.reset(); setOk(false); setEdit(r) }} />
       <Modal open={!!edit} title="Sửa trang tĩnh" wide onClose={() => setEdit(null)}>
         {edit && (
           <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(edit) }}>

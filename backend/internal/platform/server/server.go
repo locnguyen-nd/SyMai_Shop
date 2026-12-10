@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/symaishop/symaishop/internal/campaign"
 	"github.com/symaishop/symaishop/internal/cash"
 	"github.com/symaishop/symaishop/internal/catalog"
 	"github.com/symaishop/symaishop/internal/customer"
@@ -147,6 +148,7 @@ func New(d Deps) *chi.Mux {
 		promo.Mount(v1, promo.NewService(d.Pool), d.Tokens) // TASK-P-01: /pos/quote, /admin/gift-promotions
 		store.Mount(v1, d.Store, d.Idempotency)
 		notify.Mount(v1, d.Notify, d.Tokens)
+		campaign.Mount(v1, campaign.NewService(d.Pool, d.Log, campaign.ConfigFromEnv(os.Getenv), d.Store), d.Tokens, d.Idempotency)
 	})
 	return r
 }

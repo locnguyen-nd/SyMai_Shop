@@ -38,13 +38,13 @@ func ConfigFromEnv(getenv func(string) string) Config {
 		return v
 	}
 	return Config{
-		POSBaseURL:        def(getenv("POS_BASE_URL"), "https://pos.symaishop.vn"),
+		POSBaseURL:        def(getenv("POS_BASE_URL"), "https://pos.symaishop.com"),
 		ZaloAPIBase:       def(getenv("ZALO_BOT_API_BASE"), "https://bot-api.zaloplatforms.com"),
 		ZaloTokenEnv:      getenv("ZALO_BOT_TOKEN"),
 		ZaloWebhookSecret: getenv("ZALO_BOT_WEBHOOK_SECRET"),
 		VAPIDPublic:       getenv("VAPID_PUBLIC_KEY"),
 		VAPIDPrivate:      getenv("VAPID_PRIVATE_KEY"),
-		VAPIDSubject:      def(getenv("VAPID_SUBJECT"), "mailto:admin@symaishop.vn"),
+		VAPIDSubject:      def(getenv("VAPID_SUBJECT"), "mailto:admin@symaishop.com"),
 	}
 }
 

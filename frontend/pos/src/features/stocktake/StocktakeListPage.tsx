@@ -1,3 +1,4 @@
+import { errMsg } from '../admin/http'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -115,7 +116,7 @@ function CreateForm({ onClose }: { onClose: () => void }) {
           </div>
           {err?.fieldErrors?.scope && <p role="alert" className="mt-1 text-sm text-red-700">{err.fieldErrors.scope}</p>}
         </fieldset>
-        {err && !err.fieldErrors?.name && !err.fieldErrors?.scope && <p role="alert" className="m-0 text-red-800">{err.message}</p>}
+        {err && !err.fieldErrors?.name && !err.fieldErrors?.scope && <p role="alert" className="m-0 text-red-800">{errMsg(err)}</p>}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" loading={create.isPending} disabled={!name.trim() || noScope}>Tạo & bắt đầu đếm</Button>
           <Button variant="secondary" onClick={onClose}>Hủy</Button>

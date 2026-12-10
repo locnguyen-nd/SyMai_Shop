@@ -18,7 +18,7 @@ export interface FormCtx<T> {
  * `idKey` là khóa trong URL (id | code | slug). Lỗi 422 của mock hiện trong hộp thoại.
  */
 export function CrudTab<T extends Record<string, unknown>>({
-  name, title, idKey, columns, blank, form, addLabel, canSave, wide, filter,
+  name, title, idKey, columns, blank, form, addLabel, canSave, wide, filter, toInput, saver,
 }: {
   name: string
   title: string
@@ -30,14 +30,21 @@ export function CrudTab<T extends Record<string, unknown>>({
   canSave?: (v: T) => boolean
   wide?: boolean
   filter?: (r: T) => boolean
+  /** Chuyển bản ghi sang body theo schema input (backend cấm trường lạ). */
+  toInput?: (v: T, isNew: boolean) => unknown
+  /** Thay hoàn toàn bước lưu (vd. bài viết lên lịch gọi thêm /publish). */
+  saver?: (v: T, isNew: boolean) => Promise<unknown>
 }) {
   const qc = useQueryClient()
   const [editing, setEditing] = useState<{ value: T; isNew: boolean } | null>(null)
   const [notice, setNotice] = useState<string>()
-  const list = useQuery({ queryKey: ['admin', name], queryFn: () => call<{ items: T[] }>('GET', `/admin/${name}`) })
+  const list = useQuery({ queryKey: ['admin', name], queryFn: () => call<{ items: T[] } | T[]>('GET', `/admin/${name}?limit=500`) })
   const save = useMutation({
-    mutationFn: ({ value, isNew }: { value: T; isNew: boolean }) =>
-      isNew ? call('POST', `/admin/${name}`, { body: value }) : call('PUT', `/admin/${name}/${encodeURIComponent(String(value[idKey]))}`, { body: value }),
+    mutationFn: ({ value, isNew }: { value: T; isNew: boolean }) => {
+      if (saver) return saver(value, isNew)
+      const body = toInput ? toInput(value, isNew) : value
+      return isNew ? call('POST', `/admin/${name}`, { body }) : call('PUT', `/admin/${name}/${encodeURIComponent(String(value[idKey]))}`, { body })
+    },
     onSuccess: () => {
       setEditing(null)
       setNotice('Đã lưu')
@@ -52,7 +59,8 @@ export function CrudTab<T extends Record<string, unknown>>({
       void qc.invalidateQueries({ queryKey: ['admin', name] })
     },
   })
-  const rows = list.data ? (filter ? list.data.items.filter(filter) : list.data.items) : undefined
+  const all = list.data ? (Array.isArray(list.data) ? list.data : list.data.items) : undefined
+  const rows = all ? (filter ? all.filter(filter) : all) : undefined
   const open = (value: T, isNew: boolean) => {
     save.reset()
     del.reset()

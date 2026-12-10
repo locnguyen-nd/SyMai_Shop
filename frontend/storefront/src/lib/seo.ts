@@ -59,7 +59,7 @@ export function productJsonLd(p: Product, validUntil: string) {
     shippingDetails: {
       '@type': 'OfferShippingDetails',
       shippingRate: { '@type': 'MonetaryAmount', value: 0, currency: 'VND' },
-      shippingDestination: { '@type': 'DefinedRegion', addressCountry: 'VN' },
+      shippingDestination: { '@type': 'DefinedRegion', addressCountry: 'VN', addressRegion: 'Nghệ An' }, // freeship trong Yên Thành
     },
     hasMerchantReturnPolicy: {
       '@type': 'MerchantReturnPolicy',

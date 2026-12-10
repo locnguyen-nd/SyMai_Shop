@@ -1,3 +1,4 @@
+import { errMsg } from '../admin/http'
 import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -52,6 +53,14 @@ export function StocktakeVariancePage() {
     },
   })
 
+  const cancel = useMutation({
+    mutationFn: () => unwrap(api.POST('/inventory/stocktakes/{id}/cancel', { params: { path: { id } } })),
+    onSuccess: invalidate,
+  })
+  const askCancel = () => {
+    if (window.confirm('Hủy phiên kiểm kho này? Số đã đếm bị bỏ, tồn kho không đổi.')) cancel.mutate()
+  }
+
   if (!Number.isFinite(id)) return <ErrorState error={new Error('Mã phiên không hợp lệ')} />
   if (st.isLoading || variance.isLoading) return <Spinner />
   if (st.error || !st.data) return <ErrorState error={st.error ?? new Error('Không tìm thấy phiên')} onRetry={() => void st.refetch()} />
@@ -85,7 +94,7 @@ export function StocktakeVariancePage() {
       : []),
   ]
 
-  const err = (submit.error ?? apply.error) as Error | null
+  const err = (submit.error ?? apply.error ?? cancel.error) as Error | null
   const chips: { f: VarFilter; label: string; n: number }[] = [
     { f: 'diff', label: 'Chỉ lệch', n: sum.short + sum.over },
     { f: 'uncounted', label: 'Chưa đếm', n: sum.uncounted },
@@ -136,7 +145,7 @@ export function StocktakeVariancePage() {
         />
       </Card>
 
-      {err && <p role="alert" className="m-0 text-red-800">{err.message}</p>}
+      {err && <p role="alert" className="m-0 text-red-800">{errMsg(err)}</p>}
 
       <Card className="!p-3">
         {status === 'COUNTING' && (
@@ -144,6 +153,7 @@ export function StocktakeVariancePage() {
             <p className="m-0 flex-1 text-[15px]">Gửi duyệt sẽ khóa đếm; {sum.uncounted} lô chưa đếm sẽ do người duyệt quyết định.</p>
             <Link to={`/stocktakes/${id}`} className={linkBtn}>Đếm tiếp</Link>
             <Button loading={submit.isPending} onClick={() => submit.mutate()}>Gửi duyệt</Button>
+            {can(user, 'stocktakeApply') && <Button variant="danger" loading={cancel.isPending} onClick={askCancel}>Hủy phiên</Button>}
           </div>
         )}
         {status === 'REVIEW' && can(user, 'stocktakeApply') && (
@@ -157,6 +167,7 @@ export function StocktakeVariancePage() {
             </fieldset>
             <div className="flex flex-wrap gap-2">
               <Button loading={apply.isPending} onClick={() => apply.mutate()}>Duyệt & cập nhật tồn</Button>
+              <Button variant="danger" loading={cancel.isPending} onClick={askCancel}>Hủy phiên</Button>
             </div>
           </div>
         )}

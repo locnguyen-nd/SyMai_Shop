@@ -13,7 +13,7 @@ import { Notice, Tabs } from '../admin/ui'
 import { ApiGate } from '../cashbook/ApiGate'
 import { PoEditor } from './PoEditor'
 import { canEditPo, canReceivePo, canSendPo, poTotal, receiptDraftPath } from './poLogic'
-import { PO_STATUS_LABEL, type PoItem, type PoStatus, type PurchaseOrder, type ReceiptDraft, type SendResult } from './types'
+import { PO_STATUS_LABEL, type LowStockResult, type PoItem, type PoStatus, type PurchaseOrder, type ReceiptDraft, type SendResult } from './types'
 
 type Filter = '' | PoStatus
 const TABS: { key: Filter; label: string }[] = [
@@ -59,6 +59,10 @@ export function PurchaseOrdersPage() {
     mutationFn: (po: PurchaseOrder) => call<ReceiptDraft>('POST', `/purchase-orders/${po.id}/receive`),
     onSuccess: (r) => { refresh(); nav(receiptDraftPath(r.id)) },
   })
+  const cancel = useMutation({
+    mutationFn: (po: PurchaseOrder) => call('POST', `/purchase-orders/${po.id}/cancel`),
+    onSuccess: () => { setDetail(null); setMsg('Đã hủy đơn đặt hàng'); refresh() },
+  })
   const columns: Column<PurchaseOrder>[] = [
     { key: 'code', header: 'Mã đơn', cell: (p) => p.code, card: 'title' },
     { key: 'sup', header: 'Nhà cung cấp', cell: (p) => p.supplier_name, card: 'subtitle' },
@@ -79,6 +83,7 @@ export function PurchaseOrdersPage() {
         </>}
       />
       {msg && <div className="mb-3"><Notice tone="ok">{msg}</Notice></div>}
+      {cancel.error && <div className="mb-3"><Notice tone="error">{errMsg(cancel.error)}</Notice></div>}
       {receive.error && <div className="mb-3"><Notice tone="error">{errMsg(receive.error)}</Notice></div>}
       <Tabs tabs={TABS} value={filter} onChange={setFilter} label="Trạng thái đơn đặt hàng" />
       <ApiGate error={q.error}>
@@ -100,6 +105,9 @@ export function PurchaseOrdersPage() {
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="secondary" onClick={() => setDetail(null)}>Đóng</Button>
               {canEditPo(detail.status) && <Button variant="secondary" onClick={() => { setEditing(detail); setDetail(null) }}>Sửa</Button>}
+              {detail.status !== 'RECEIVED' && detail.status !== 'CANCELLED' && (
+                <Button variant="ghost" loading={cancel.isPending} onClick={() => { if (window.confirm(`Hủy đơn ${detail.code}?`)) cancel.mutate(detail) }}>Hủy đơn</Button>
+              )}
               {canSendPo(detail.status) && <Button loading={send.isPending} onClick={() => send.mutate(detail)}>Gửi NCC</Button>}
               {canReceivePo(detail.status) && <Button loading={receive.isPending} onClick={() => receive.mutate(detail)}>Nhận hàng</Button>}
             </div>
@@ -117,10 +125,14 @@ export function PurchaseOrdersPage() {
 function SuggestDialog({ open, onClose, onChanged, onEdit }: { open: boolean; onClose: () => void; onChanged: () => void; onEdit: (po: PurchaseOrder) => void }) {
   const [cover, setCover] = useState('14')
   const m = useMutation({
-    mutationFn: async () => listOf(await call<PurchaseOrder[] | { items: PurchaseOrder[] }>('POST', '/purchase-orders/from-low-stock', { body: { cover_days: Number(cover) || 14 } })),
+    mutationFn: async (): Promise<LowStockResult> => {
+      const r = await call<LowStockResult | PurchaseOrder[]>('POST', '/purchase-orders/from-low-stock', { body: { cover_days: Number(cover) || 14 } })
+      return Array.isArray(r) ? { orders: r, unassigned: [] } : { orders: r.orders ?? [], unassigned: r.unassigned ?? [] }
+    },
     onSuccess: onChanged,
   })
-  const result = m.data
+  const result = m.data?.orders
+  const unassigned = m.data?.unassigned ?? []
   const close = () => { m.reset(); onClose() }
   return (
     <Modal open={open} wide title="Gợi ý đặt hàng từ hàng sắp hết" onClose={close}>
@@ -130,7 +142,12 @@ function SuggestDialog({ open, onClose, onChanged, onEdit }: { open: boolean; on
         </FormGrid>
         <div className="flex justify-end"><Button loading={m.isPending} onClick={() => m.mutate()}>{result ? 'Gợi ý lại' : 'Tạo gợi ý'}</Button></div>
         {m.error && <ApiGate error={m.error}><Notice tone="error">{errMsg(m.error)}</Notice></ApiGate>}
-        {result && result.length === 0 && <Notice tone="ok">Không có hàng nào cần đặt thêm.</Notice>}
+        {result && result.length === 0 && unassigned.length === 0 && <Notice tone="ok">Không có hàng nào cần đặt thêm.</Notice>}
+        {unassigned.length > 0 && (
+          <Notice tone="error">
+            {unassigned.length} mặt hàng cần đặt nhưng chưa có nhà cung cấp mặc định nên chưa vào đơn nào: {unassigned.map((u) => `${u.name} (${u.suggested_base_qty})`).join(', ')}. Gán NCC cho sản phẩm hoặc tạo đơn thủ công.
+          </Notice>
+        )}
         {result && result.length > 0 && (
           <>
             <Notice tone="ok">Đã tạo {result.length} đơn nháp (mỗi NCC một đơn). Xem trước, sửa nếu cần rồi gửi từ danh sách.</Notice>
@@ -179,7 +196,7 @@ function SentDialog({ sent, onClose }: { sent: { code: string; result: SendResul
           <textarea readOnly aria-label="Nội dung gửi Zalo" value={sent.result.text} rows={9} className="w-full rounded-[10px] border border-line bg-white p-3 text-base" onFocus={(e) => e.currentTarget.select()} />
           {copied && <Notice tone="ok">Đã sao chép.</Notice>}
           <div className="flex flex-wrap justify-end gap-2">
-            <a href={sent.result.pdf_url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-center rounded-[10px] border border-line bg-white px-4 font-semibold text-ink-2 no-underline hover:bg-brand-50">Mở PDF</a>
+ {sent.result.pdf_url && <a href={sent.result.pdf_url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-center rounded-[10px] border border-line bg-white px-4 font-semibold text-ink-2 no-underline hover:bg-brand-50">Mở PDF</a>}
             <Button onClick={() => void copy()}>Sao chép văn bản</Button>
           </div>
         </div>

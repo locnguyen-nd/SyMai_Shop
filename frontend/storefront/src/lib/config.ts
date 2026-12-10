@@ -1,4 +1,4 @@
-export const SITE_URL = 'https://shop.symaishop.vn'
+export const SITE_URL = 'https://symaishop.com'
 export const SITE_NAME = 'Sỹ Mai Shop'
 export const API_URL: string = import.meta.env.PUBLIC_API_URL ?? '/v1'
 
@@ -22,7 +22,10 @@ export const SHOP = {
     `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('Thị Tứ Thọ Thành, Yên Thành, Nghệ An')}`,
 }
 /** Shop không thu phí giao hàng (BR-25, API luôn trả shipping_fee = 0). */
-export const FREE_SHIP_TEXT = 'Miễn phí giao hàng'
+export const FREE_SHIP_TEXT = 'Miễn phí giao hàng nội huyện Yên Thành'
+/** Giờ chốt đơn trong ngày (giả định, chủ shop chỉnh nếu khác): đặt trước giờ này giao trong ngày, sau giờ này giao sáng hôm sau. */
+export const CUTOFF_HOUR = 17
+export const CUTOFF_TEXT = `Đặt trước ${CUTOFF_HOUR}:00 giao trong ngày, sau ${CUTOFF_HOUR}:00 giao sáng hôm sau`
 
 const zaloDefault = `https://zalo.me/${SHOP.hotline}`
 export const ZALO_URL: string = import.meta.env.PUBLIC_ZALO_URL ?? zaloDefault

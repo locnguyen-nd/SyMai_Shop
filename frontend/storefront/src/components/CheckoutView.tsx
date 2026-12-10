@@ -13,7 +13,6 @@ import { FLAGS } from '../lib/flags'
 import { useQuote } from '../lib/useQuote'
 import { mergeGifts } from '../lib/gifts'
 import { CartGiftLines, GiftNotices } from './GiftPromo'
-import { FREE_SHIP_TEXT, SHIP_OUTSIDE_NOTE, deliveryEta, isYenThanhAddress } from '../lib/config'
 
 type Errors = Partial<Record<'name' | 'phone' | 'address' | 'form', string>>
 

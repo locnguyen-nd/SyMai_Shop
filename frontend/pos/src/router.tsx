@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { createBrowserRouter, type RouteObject } from 'react-router'
+import { Navigate, createBrowserRouter, type RouteObject } from 'react-router'
 import { RequireAuth, RequirePerm } from './auth/guards'
 import { AppShell } from './layout/AppShell'
 import { NAV } from './layout/nav'
@@ -20,7 +20,7 @@ import { PurchaseOrdersPage } from './features/purchasing/PurchaseOrdersPage'
 import { ReportsPage } from './features/reports/ReportsPage'
 import { MarketingPage } from './features/marketing/MarketingPage'
 import { CampaignsRoutes } from './features/campaigns/CampaignsRoutes'
-import { GiftPromotionsPage } from './features/gifts/GiftPromotionsPage'
+import { CampaignHubPage } from './features/campaignhub/CampaignHubPage'
 import { SettingsPage } from './features/settings/SettingsPage'
 import { LabelsPage } from './features/labels/LabelsPage'
 import { MigratePage } from './features/migrate/MigratePage'
@@ -43,8 +43,7 @@ const IMPLEMENTED: Record<string, ReactNode> = {
   '/cashbook': <CashbookPage />,
   '/reports': <ReportsPage />,
   '/marketing': <MarketingPage />,
-  '/campaigns': <CampaignsRoutes />,
-  '/gift-promotions': <GiftPromotionsPage />,
+  '/campaign-hub': <CampaignHubPage />,
   '/settings': <SettingsPage />,
   '/migrate': <MigratePage />,
 }
@@ -68,6 +67,9 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <HomePage /> },
       ...sectionRoutes,
+      // Đường dẫn cũ của chi tiết/form vòng quay và trang tặng quà vẫn dùng được (link cũ, nút Hủy/Lưu trong form).
+      { path: 'campaigns/*', element: <RequirePerm perm="campaigns"><CampaignsRoutes /></RequirePerm> },
+      { path: 'gift-promotions', element: <Navigate to="/campaign-hub?tab=gift" replace /> },
       { path: '403', element: <ForbiddenPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],

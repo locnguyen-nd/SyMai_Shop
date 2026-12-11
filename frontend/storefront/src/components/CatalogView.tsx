@@ -3,6 +3,8 @@ import type { Facets, Product } from '../lib/types'
 import { AGE_LABELS, CATEGORIES, DIAPER_SIZES, formatVND } from '../lib/format'
 import { EMPTY, PAGE_SIZE, PRICE_RANGES, filterIndex, fromSearch, isDefault, toSearch, type Filters, type IndexEntry } from '../lib/catalog'
 import { ProductCard } from './ProductCard'
+import { CategoryBanners } from './CategoryBanners'
+import { bannersFor, type CategoryBanner } from '../lib/categoryBanners'
 
 const BRAND_LIMIT = 7
 const jsonCache = new Map<string, Promise<unknown>>()
@@ -22,7 +24,7 @@ function getJson<T>(url: string): Promise<T> {
  * Island danh mục (P0-4): HTML chỉ chứa PAGE_SIZE SP đầu; khi khách tìm/lọc/"Xem thêm" mới tải chỉ mục gọn
  * (/catalog/index.json) và các shard dữ liệu (/catalog/N.json), tránh nhúng toàn bộ SP vào HTML.
  */
-export default function CatalogView({ items, facets, total }: { items: Product[]; facets: Facets; total: number }) {
+export default function CatalogView({ items, facets, total, banners = [] }: { items: Product[]; facets: Facets; total: number; banners?: CategoryBanner[] }) {
   const [f, setF] = useState<Filters>(EMPTY)
   const [qInput, setQInput] = useState('')
   const [panel, setPanel] = useState(false)
@@ -164,6 +166,7 @@ export default function CatalogView({ items, facets, total }: { items: Product[]
 
   return (
     <div className="flex flex-col gap-3">
+      <CategoryBanners banners={bannersFor(banners, f.cat)} />
       <label htmlFor="q" className="sr-only">
         Tìm sản phẩm
       </label>

@@ -153,9 +153,14 @@ export const stocktakeHandlers = [
   http.get(`${API}/inventory/stocktakes`, ({ request }) => {
     const a = requireAuth(request, ['OWNER', 'STAFF'])
     if (a.error) return a.error
-    const status = new URL(request.url).searchParams.get('status')
-    const items = load().items.filter((s) => !status || s.status === status).map(toDto).reverse()
-    return HttpResponse.json({ items })
+    const u = new URL(request.url)
+    const status = u.searchParams.get('status')
+    const all = load().items.filter((s) => !status || s.status === status).map(toDto).reverse()
+    const lim = u.searchParams.get('limit')
+    if (!lim) return HttpResponse.json({ items: all, next_cursor: null })
+    const start = Number(u.searchParams.get('cursor') ?? 0)
+    const end = start + Number(lim)
+    return HttpResponse.json({ items: all.slice(start, end), next_cursor: end < all.length ? String(end) : null })
   }),
 
   http.post(`${API}/inventory/stocktakes`, async ({ request }) => {

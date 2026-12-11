@@ -8,7 +8,7 @@ export interface Slide {
   badge: string | null
 }
 
-interface BannerLike { id?: number; title?: string; subtitle?: string | null; image_url?: string; link_url?: string | null; ends_at?: string | null }
+interface BannerLike { id?: number; title?: string; subtitle?: string | null; image_url?: string | null; link_url?: string | null; ends_at?: string | null }
 interface PromoLike { id?: number; slug?: string; name?: string; description?: string | null; cover_url?: string | null; ends_at?: string }
 interface CampaignLike { id: number; kind: 'WHEEL' | 'NUMBER'; name: string; intro: string | null; banner_url: string | null; ends_at: string }
 

@@ -7,7 +7,7 @@ import { breadcrumbJsonLd } from '../lib/seo'
 
 const { items, facets } = await fetchCatalog()
 // Banner vị trí "Danh mục" (admin → Marketing → Banner); lỗi API thì bỏ qua, không chặn trang
-const banners = (await fetchHome().catch(() => null))?.categoryBanners.filter((b) => b.image_url).slice(0, 3) ?? []
+const banners = (await fetchHome().catch(() => null))?.categoryBanners.filter((b) => b.image_url).map((b) => ({ title: b.title, image_url: b.image_url, link_url: b.link_url })) ?? []
 // Chỉ nhúng PAGE_SIZE SP đầu vào HTML; phần còn lại tải lười từ /catalog/*.json (P0-4).
 const first = items.slice(0, PAGE_SIZE)
 ---
@@ -20,16 +20,5 @@ const first = items.slice(0, PAGE_SIZE)
   jsonLd={breadcrumbJsonLd([{ name: 'Trang chủ', path: '/' }, { name: 'Danh mục', path: '/danh-muc' }])}
 >
   <h1 class="sr-only">Danh mục sản phẩm</h1>
-  {banners.length > 0 && (
-    <ul class="m-0 mb-3 grid list-none gap-3 p-0 md:grid-cols-3" aria-label="Chương trình theo danh mục" data-testid="category-banners">
-      {banners.map((b) => (
-        <li class="overflow-hidden rounded-2xl bg-brand-50">
-          <a href={b.link_url || '/danh-muc'} class="block no-underline" aria-label={b.title}>
-            <img src={b.image_url} alt={b.title ?? ''} width="640" height="320" loading="lazy" decoding="async" class="aspect-[2/1] h-auto w-full object-cover" />
-          </a>
-        </li>
-      ))}
-    </ul>
-  )}
-  <CatalogView client:load items={first} facets={facets} total={items.length} />
+  <CatalogView client:load items={first} facets={facets} total={items.length} banners={banners} />
 </Base>

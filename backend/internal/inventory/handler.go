@@ -181,11 +181,24 @@ func (h *Handler) ListBatches(w http.ResponseWriter, r *http.Request) error {
 		}
 		f.IncludeEmpty = b
 	}
+	pg, err := httpx.ParsePage(q, maxBatchRows, 200)
+	if err != nil {
+		return err
+	}
+	if pg.Paged {
+		f.AfterID, f.Limit = pg.After, pg.Limit
+	}
 	items, err := h.Svc.ListBatches(r.Context(), p.Role, f)
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+	var next *string
+	if pg.Paged {
+		var keep int
+		keep, next = pg.Trim(len(items), func(i int) int64 { return items[i].ID })
+		items = items[:keep]
+	}
+	httpx.WritePage(w, items, next)
 	return nil
 }
 

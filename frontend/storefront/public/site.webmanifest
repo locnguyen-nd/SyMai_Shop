@@ -1,0 +1,16 @@
+{
+  "name": "Sỹ Mai Shop - Sữa, bỉm, đồ cho mẹ và bé",
+  "short_name": "Sỹ Mai Shop",
+  "description": "Sữa bột, bỉm tã, đồ ăn dặm chính hãng tại Yên Thành, Nghệ An.",
+  "lang": "vi",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#be185d",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

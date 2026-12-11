@@ -89,6 +89,20 @@ Xem mục "Năng lực & ảnh hưởng tiến độ" bên dưới.
 
 **Tổng ≈ 5 ngày công** (chủ shop chốt hỗ trợ cả máy in mạng và Bluetooth BLE + Classic). Tất cả là Must; F-14b có flag để tắt nếu trễ. Giảm R5/R11 sớm: mua/mượn máy in LAN từ W1 để test.
 
+### Luồng hóa đơn điện tử (v0.8, 11/12/2026) — chen vào W2–W5
+Plan đầy đủ: `docs/06-integrations/einvoice.md`. Phiếu: E-01, B-31, B-34, B-32, B-33, F-31, F-32, T-31 (≈ 12 ngày công, tải trên 4 luồng ≤ 2 agent song song).
+| ID | Task | Est | Phụ thuộc | Tuần |
+|---|---|---|---|---|
+| E-01 | Chốt loại hóa đơn, đăng ký thuế, mua gói, PoC sandbox | 1 | — | W2 (token sandbox 14/12, prod trước 02/01) |
+| B-31 | Lõi HĐĐT: migration 0300, Provider, worker, API | 3 | B-05, I-02 | W3 |
+| B-34 | Driver SePay | 1,5 | B-31, E-01 | W3 |
+| B-32 | Nối POS + đơn web + tra cứu | 1,5 | B-31, B-10 | W4 |
+| B-33 | Trả hàng → thay thế/điều chỉnh + báo cáo | 1,5 | B-31, B-07 | W4 |
+| F-31 | POS: xuất HĐ, trạng thái, in bill | 1,5 | B-32 | W4 |
+| F-32 | Admin + storefront HĐĐT | 2 | B-31, B-32 | W4 |
+| T-31 | E2E sandbox, UAT, chuyển prod | 1 | tất cả | W5 |
+Cờ `einvoice` tắt mặc định, bật tối 09/01; trễ thì go-live không kèm HĐĐT và bù bằng job đối soát.
+
 ### Luồng v0.5 — 16 chức năng bổ sung (mục O)
 GĐ: **T1** bắt buộc trước cut-over dù chọn lịch nào · **T2** trước go-live nếu dời 10/01, nếu không thì ngay sau go-live · **T3** sau cùng, có flag. Mục đã có sẵn trong plan được hợp nhất, không tính lại (O-12 điểm khi COMPLETED = 0; B-08 webhook, B-07 trả hàng giữ nguyên, chỉ thêm phần UI/nâng cấp bên dưới).
 

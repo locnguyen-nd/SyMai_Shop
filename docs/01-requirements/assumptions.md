@@ -9,7 +9,7 @@
 | A5 | Shop có Fanpage + Zalo OA đã xác thực (ZNS yêu cầu OA xác thực + template duyệt). | Không có ZNS → chỉ dùng nút Zalo/OA chat. |
 | A6 | Đối soát CK tự động qua dịch vụ webhook (SePay/Casso, có gói miễn phí/rẻ). Nếu không → thu ngân xác nhận tay. | Thanh toán CK xác nhận chậm hơn. |
 | A7 | KiotViet xuất được Excel: Hàng hóa (kèm ĐVT, mã vạch), Tồn kho theo lô/HSD (nếu shop bật lô-date), Khách hàng (kèm nợ), Nhà cung cấp. | Thiếu lô/HSD → nhập HSD tay khi kiểm kê đầu kỳ. |
-| A8 | Không cần hóa đơn điện tử / kết nối thuế ở v1. | Thêm tích hợp nhà cung cấp HĐĐT. |
+| A8 | ~~Không cần HĐĐT ở v1~~ **Thay thế 11/12/2026:** HĐĐT nằm trong phạm vi go-live. Giả định shop là HỘ KINH DOANH bán lẻ → hóa đơn từ máy tính tiền (NĐ 254/2026, TT 91/2026), qua nhà cung cấp có API (đề xuất SePay eInvoice). Xem docs/06-integrations/einvoice.md. | Nếu là doanh nghiệp: hóa đơn có mã + chữ ký số HSM + thuế suất (cấu hình `einvoice_model`). |
 | A9 | Giá bán đồng nhất POS và web (có thể ghi đè `web_price`). | — |
 | A10 | Giao hàng do shop tự giao/gọi ship ngoài; KHÔNG thu phí ship của khách (chủ shop chốt 07/12/2026), phí trả shipper ghi vào sổ quỹ. | Muốn thu phí → thêm cấu hình phí theo khu vực (+1 ngày) hoặc tích hợp GHN/GHTK. |
 | A11 | Storefront không có tài khoản/OTP; đổi điểm trên web chỉ cho khi khách xác minh bằng 4 số cuối SĐT + mã một đơn cũ. Nếu cần chặt hơn → OTP Zalo ZNS (có phí). | Rủi ro bị đổi điểm hộ thấp vì điểm nhỏ. |

@@ -18,3 +18,7 @@
 | Q14 | Chấp nhận gửi ảnh phiếu NCC ra dịch vụ AI bên ngoài để đọc (A16)? Hạn mức ảnh/ngày? | ✅ 06/12–07/12: đồng ý gửi ảnh phiếu NCC ra dịch vụ AI, ~30 ảnh/ngày (chỉnh trong Cài đặt); dùng model giá rẻ hoặc miễn phí, provider đổi được (A16). | O-08 |
 | Q15 | Danh sách chi phí định kỳ hiện tại (thuê, điện, nước, internet, lương) và số tiền gần đúng; chi nào cần "chờ xác nhận số tiền" (điện/nước)? | Điện/nước chờ xác nhận, còn lại tự ghi. | O-13 |
 | Q16 | Hạn mức giảm giá mặc định của nhân viên (%)? Số ngày cho phép đổi trả (30)? | ✅ 06/12: theo giả định NV 5%, đổi trả 30 ngày; cả hai chỉnh được trong Cài đặt. | O-03, O-04 |
+| Q17 | ✅ 11/12: hộ kinh doanh, MST cung cấp sau (cấu hình trong Cài đặt), shop chủ động chọn xuất (OFF/ALL/ON_REQUEST). Gốc: HĐĐT: shop là hộ kinh doanh hay doanh nghiệp? MST, doanh thu năm? Thuế cơ sở yêu cầu xuất hóa đơn cho MỌI lần bán lẻ hay chỉ khi khách yêu cầu? Xem einvoice.md mục 2, 11. | Hộ kinh doanh, hóa đơn từ máy tính tiền, mode `ALL`. | E-01, B-31 |
+| Q18 | ✅ 11/12: ~50 đơn/ngày. Gốc: số đơn bán/ngày trung bình (POS + web)? Quyết định gói hóa đơn (einvoice.md mục 4). | ~60 đơn/ngày → gói 20K + 3K (≈3,7tr/năm). | E-01 |
+| Q19 | ✅ 11/12: dùng SePay eInvoice. Gốc: chọn nhà cung cấp HĐĐT và chấp nhận chi phí (gói hóa đơn + HSM nếu cần)? | SePay eInvoice, bắt đầu gói 3K–5K; dự phòng Viettel/MISA/Tingee. | E-01, B-34 |
+| Q20 | Trả hàng đã có hóa đơn: kế toán/thuế muốn hóa đơn thay thế hay điều chỉnh giảm (BR-29)? | Thay thế (hóa đơn máy tính tiền). | B-33 |

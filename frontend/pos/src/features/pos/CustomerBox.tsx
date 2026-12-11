@@ -6,6 +6,7 @@ import { formatVND } from '../../lib/format'
 import { Button } from '../../components/Button'
 import type { CartCustomer } from './cartStore'
 import { toCartCustomer } from './customer'
+import { QuickCustomerDialog } from './QuickCustomerDialog'
 
 /** Chọn khách theo SĐT/tên (F4). Hiển thị nợ + hạn mức; khách lẻ (không SĐT) không ghi nợ được. */
 export function CustomerBox({
@@ -19,6 +20,7 @@ export function CustomerBox({
 }) {
   const [text, setText] = useState('')
   const [q, setQ] = useState('')
+  const [adding, setAdding] = useState(false)
   useEffect(() => {
     const t = window.setTimeout(() => setQ(text.trim()), 200)
     return () => window.clearTimeout(t)
@@ -95,8 +97,21 @@ export function CustomerBox({
         </ul>
       )}
       {q.length >= 2 && q === text.trim() && res.isSuccess && items.length === 0 && (
-        <p className="m-0 mt-1 text-base text-muted">Không tìm thấy khách "{q}"</p>
+        <p className="m-0 mt-1 flex flex-wrap items-center gap-2 text-base text-muted">
+          Không tìm thấy khách "{q}"
+          <Button variant="secondary" onClick={() => setAdding(true)}>+ Tạo khách mới</Button>
+        </p>
       )}
+      <QuickCustomerDialog
+        open={adding}
+        initialText={text}
+        onClose={() => setAdding(false)}
+        onCreated={(c) => {
+          setAdding(false)
+          onChange(toCartCustomer(c))
+          setText('')
+        }}
+      />
     </section>
   )
 }

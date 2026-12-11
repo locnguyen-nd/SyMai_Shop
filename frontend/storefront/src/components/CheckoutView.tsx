@@ -5,6 +5,7 @@ import { useCart } from '../lib/useCart'
 import { track } from '../lib/analytics'
 import { compactVND, formatVND, isValidVnPhone, normalizePhone, voucherBadge } from '../lib/format'
 import { voucherSaving, voucherShortfall } from '../lib/vouchers'
+import { turnstileErrorMessage } from '../lib/campaigns'
 import { CUTOFF_TEXT, FREE_SHIP_TEXT } from '../lib/config'
 import type { Voucher } from '../lib/data'
 import { ApiError, createOrder, validateVoucher, getTurnstileToken, preloadTurnstile, newIdempotencyKey, shortagesOf, type OrderPayload } from '../lib/api'
@@ -156,6 +157,8 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
         setErrors({ form: err.message + '. Vui lòng kiểm tra lại mã giảm giá / điểm đổi.' })
       } else if (err instanceof ApiError && (err.code as string) === 'GIFT_OUT_OF_STOCK') {
         setErrors({ form: 'Quà tặng kèm của chương trình vừa hết nên chưa đặt được đơn này. Vui lòng bỏ sản phẩm áp dụng quà hoặc nhắn Zalo cho shop.' })
+      } else if (turnstileErrorMessage(err)) {
+        setErrors({ form: turnstileErrorMessage(err)! })
       } else if (err instanceof ApiError && err.status === 422) {
         const fe = err.fieldErrors
         setErrors({ name: fe.name, phone: fe.phone, address: fe.address, form: Object.keys(fe).length ? undefined : err.message })
@@ -166,12 +169,8 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
         setErrors({ form: err.message || 'Đơn hàng bị xung đột, vui lòng tải lại trang và thử lại.' })
       } else if (err instanceof ApiError && err.status === 429) {
         setErrors({ form: 'Bạn đặt hàng quá nhiều lần, vui lòng thử lại sau hoặc nhắn Zalo cho shop.' })
-      } else if (err instanceof ApiError && err.code === 'CAPTCHA_FAILED') {
-        setErrors({ form: 'Không xác thực được chống spam. Hãy tải lại trang (hoặc tắt trình chặn quảng cáo) rồi bấm “Đặt hàng” lại.' })
       } else if (err instanceof ApiError && err.status >= 500) {
         setErrors({ form: 'Hệ thống tạm thời chưa nhận được đơn. Vui lòng thử lại sau ít phút hoặc nhắn Zalo cho shop.' })
-      } else if (err instanceof Error && err.message.startsWith('TURNSTILE')) {
-        setErrors({ form: 'Không xác thực được chống spam. Hãy tải lại trang (hoặc tắt trình chặn quảng cáo) rồi bấm “Đặt hàng” lại.' })
       } else {
         setErrors({ form: 'Không gửi được đơn hàng (lỗi mạng). Bấm “Đặt hàng” để thử lại, đơn sẽ không bị tạo trùng.' })
       }

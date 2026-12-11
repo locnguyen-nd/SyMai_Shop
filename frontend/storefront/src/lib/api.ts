@@ -111,7 +111,7 @@ export async function getTurnstileToken(): Promise<string> {
       callback: (t: string) => done(() => resolve(t)),
       'error-callback': (code?: string) => {
         console.warn('Turnstile error', code)
-        done(() => reject(new Error('TURNSTILE_ERROR')))
+        done(() => reject(new Error(`TURNSTILE_ERROR:${code ?? ''}`)))
         return true
       },
       'expired-callback': () => done(() => reject(new Error('TURNSTILE_EXPIRED'))),

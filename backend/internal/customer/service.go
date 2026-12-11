@@ -123,7 +123,8 @@ type Input struct {
 	ChildBirthday *string `json:"child_birthday"`
 }
 
-const customerCols = `c.id, c.code, c.name, c.phone, c.address, c.child_birthday, COALESCE(d.balance,0), c.debt_limit,
+// code có thể NULL (khách import/KiotViet không có mã) → trả chuỗi rỗng, không làm hỏng cả danh sách.
+const customerCols = `c.id, COALESCE(c.code,''), c.name, c.phone, c.address, c.child_birthday, COALESCE(d.balance,0), c.debt_limit,
   COALESCE((SELECT SUM(o.total) FROM orders o WHERE o.customer_id = c.id AND o.status = 'COMPLETED'),0), c.created_at`
 
 func scanCustomer(row pgx.Row) (*Customer, error) {

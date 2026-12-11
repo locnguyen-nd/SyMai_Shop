@@ -68,7 +68,7 @@ func NewService(pool *pgxpool.Pool, log *slog.Logger, cfg Config) *Service {
 	}
 	hub := NewHub()
 	if cfg.Heartbeat <= 0 {
-		cfg.Heartbeat = 25 * time.Second
+		cfg.Heartbeat = 15 * time.Second // < thời gian rảnh của Cloudflare/HTTP3 để stream không bị cắt
 	}
 	s := &Service{Pool: pool, Log: log, Cfg: cfg, Hub: hub, tickets: newTickets(), Now: time.Now}
 	hc := &http.Client{Timeout: 10 * time.Second}

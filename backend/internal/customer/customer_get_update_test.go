@@ -1,6 +1,7 @@
 package customer_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"testing"
@@ -57,5 +58,21 @@ func TestCustomerGetAndUpdate(t *testing.T) {
 	}
 	if code, _ := e.do(auth.RoleOwner, http.MethodGet, fmt.Sprintf("/customers/%d", other), "", ""); code != 404 {
 		t.Fatalf("get deleted %d", code)
+	}
+}
+
+// Khách import không có mã (code NULL) hoặc không SĐT không được làm hỏng danh sách/hồ sơ (từng trả 500 trên production).
+func TestCustomerNullCodeListsOK(t *testing.T) {
+	e := newEnv(t)
+	var id int64
+	if err := e.app.Pool.QueryRow(context.Background(), `INSERT INTO customers (name, phone) VALUES ('Khách không mã', NULL) RETURNING id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	code, m := e.do(auth.RoleStaff, http.MethodGet, "/customers?limit=50", "", "")
+	if code != 200 || len(m["items"].([]any)) != 1 {
+		t.Fatalf("list %d %v", code, m)
+	}
+	if code, m := e.do(auth.RoleStaff, http.MethodGet, fmt.Sprintf("/customers/%d", id), "", ""); code != 200 || m["code"] != "" || m["phone"] != nil {
+		t.Fatalf("get %d %v", code, m)
 	}
 }

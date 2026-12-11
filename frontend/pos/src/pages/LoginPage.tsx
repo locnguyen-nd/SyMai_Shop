@@ -68,6 +68,7 @@ export function LoginPage() {
     <main className="flex min-h-dvh items-center justify-center bg-surface p-4">
       <form onSubmit={onSubmit} className="flex w-full max-w-sm flex-col gap-4 rounded-card border border-line bg-white p-6 shadow-sm" noValidate>
         <div className="text-center">
+          <img src="/logo-160.webp" width={96} height={96} alt="Sỹ Mai Shop" className="mx-auto mb-1 size-24" />
           <div className="text-2xl font-bold text-brand-700">Sỹ Mai Shop</div>
           <p className="m-0 mt-1 text-muted">Đăng nhập bán hàng & quản lý</p>
         </div>

@@ -20,6 +20,8 @@ import {
   ACTION_LABEL, CHANNEL_LABEL, FULFILLMENT_LABEL, PAYMENT_LABEL, messengerLink, nextStatuses, timeline, zaloLink, type OrderStatus,
 } from './logic'
 import { StatusBadge } from './StatusBadge'
+import { OrderEinvoiceCard } from '../einvoice/OrderEinvoiceCard'
+import { useOrderEinvoice } from '../einvoice/api'
 
 const linkBtn =
   'inline-flex min-h-11 items-center justify-center rounded-[10px] border border-line bg-white px-4 text-[15px] font-semibold text-ink-2 no-underline hover:bg-brand-50'
@@ -89,6 +91,7 @@ export function OrderDetailPage() {
   const [printMsg, setPrintMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const printOrder = usePrintReceipt()
   const cashier = useAuth((s) => s.user?.full_name ?? '')
+  const einv = useOrderEinvoice(id).data?.current
 
   useEffect(() => {
     if (!browserPrint) return
@@ -146,7 +149,7 @@ export function OrderDetailPage() {
         }
       />
       {printMsg && <p role="status" data-testid="print-msg" className={cx('mb-3 mt-0', printMsg.ok ? 'text-emerald-700' : 'text-red-800')}>{printMsg.text}</p>}
-      {browserPrint && <PrintReceipt data={buildReceiptData(o, { cashier, cashReceived: null, debtBefore: null })} paper="K80" />}
+      {browserPrint && <PrintReceipt data={buildReceiptData(o, { cashier, cashReceived: null, debtBefore: null, einvoice: einv?.status === 'ISSUED' && einv.invoice_no ? { series: einv.series ?? '', no: einv.invoice_no, lookupUrl: einv.lookup_url ?? null } : null })} paper="K80" />}
       {error && (
         <div role="alert" className="mb-4 rounded-card border border-red-300 bg-red-50 p-3 text-red-900" data-testid="order-error">
           <b>{ERROR_TITLE[errKind]}</b>
@@ -188,6 +191,8 @@ export function OrderDetailPage() {
               {o.updated_at && <p className="mb-0 mt-3 text-sm text-muted">Cập nhật lần cuối {formatDateTime(o.updated_at)}</p>}
             </Card>
           )}
+
+          <OrderEinvoiceCard orderId={id} completed={o.status === 'COMPLETED'} />
 
           <Card>
             <CardHeader title="Hàng trong đơn" />

@@ -21,6 +21,7 @@ import { ReportsPage } from './features/reports/ReportsPage'
 import { MarketingPage } from './features/marketing/MarketingPage'
 import { CampaignsRoutes } from './features/campaigns/CampaignsRoutes'
 import { CampaignHubPage } from './features/campaignhub/CampaignHubPage'
+import { EinvoicesPage } from './features/einvoice/EinvoicesPage'
 import { SettingsPage } from './features/settings/SettingsPage'
 import { LabelsPage } from './features/labels/LabelsPage'
 import { MigratePage } from './features/migrate/MigratePage'
@@ -41,6 +42,7 @@ const IMPLEMENTED: Record<string, ReactNode> = {
   '/suppliers': <SuppliersRoutes />,
   '/purchase-orders': <PurchaseOrdersPage />,
   '/cashbook': <CashbookPage />,
+  '/einvoices': <EinvoicesPage />,
   '/reports': <ReportsPage />,
   '/marketing': <MarketingPage />,
   '/campaign-hub': <CampaignHubPage />,

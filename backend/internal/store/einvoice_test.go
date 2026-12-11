@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 )
@@ -23,7 +24,7 @@ func TestStoreOrder_EinvoiceRequest(t *testing.T) {
 	oc := m["code"].(string)
 	var wanted bool
 	var name string
-	if err := e.app.Pool.QueryRow(t.Context(), `SELECT einvoice_wanted, einvoice_buyer->>'tax_code' FROM orders WHERE code=$1`, oc).Scan(&wanted, &name); err != nil || !wanted || name != "0312345678" {
+	if err := e.app.Pool.QueryRow(context.Background(), `SELECT einvoice_wanted, einvoice_buyer->>'tax_code' FROM orders WHERE code=$1`, oc).Scan(&wanted, &name); err != nil || !wanted || name != "0312345678" {
 		t.Fatalf("saved: %v %v %q", err, wanted, name)
 	}
 	// tra cứu: chưa có hóa đơn → einvoice null, requested true

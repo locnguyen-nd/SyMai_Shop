@@ -1,0 +1,2 @@
+# Link banner dạng /danh-muc/<slug> → trang danh mục có bộ lọc (store chỉ có 1 trang /danh-muc)
+/danh-muc/:slug /danh-muc?category=:slug 302

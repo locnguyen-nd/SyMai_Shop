@@ -33,3 +33,25 @@ func TestPageTrim(t *testing.T) {
 		t.Fatalf("last: %d %v", keep, next)
 	}
 }
+
+func TestPageWindow(t *testing.T) {
+	lo, hi, next := Page{}.Window(7)
+	if lo != 0 || hi != 7 || next != nil {
+		t.Fatalf("unpaged: %d %d %v", lo, hi, next)
+	}
+	p := Page{Limit: 3, Paged: true}
+	lo, hi, next = p.Window(7)
+	if lo != 0 || hi != 3 || next == nil || *next != "3" {
+		t.Fatalf("first: %d %d %v", lo, hi, next)
+	}
+	p.After = 6
+	lo, hi, next = p.Window(7)
+	if lo != 6 || hi != 7 || next != nil {
+		t.Fatalf("last: %d %d %v", lo, hi, next)
+	}
+	p.After = 99
+	lo, hi, next = p.Window(7)
+	if lo != 7 || hi != 7 || next != nil {
+		t.Fatalf("beyond: %d %d %v", lo, hi, next)
+	}
+}

@@ -51,6 +51,7 @@ var (
 	reBIN  = regexp.MustCompile(`^[0-9]{6}$`)
 	reAcct = regexp.MustCompile(`^[0-9]{6,19}$`)
 	reHHMM = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+	reHex6 = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 )
 
 // settingDefs liệt kê mọi khóa hợp lệ (openapi Settings, additionalProperties=false). Khóa shop_hours,
@@ -62,7 +63,8 @@ var settingDefs = map[string]settingDef{
 	"shop_hours":                    {kind: kindString, public: true},
 	"shop_zalo_url":                 {kind: kindString, public: true},
 	"shop_messenger_url":            {kind: kindString, public: true},
-	"menu_hidden":                   {kind: kindString, public: true}, // danh sách đường dẫn menu bị ẩn, cách nhau dấu phẩy (chỉ OWNER đổi)
+	"brand_color":                   {kind: kindString, public: true, re: reHex6}, // màu chủ đạo chung storefront + POS; rỗng = mặc định
+	"menu_hidden":                   {kind: kindString, public: true},             // danh sách đường dẫn menu bị ẩn, cách nhau dấu phẩy (chỉ OWNER đổi)
 	"bank.bin":                      {kind: kindString, re: reBIN},
 	"bank.account_no":               {kind: kindString, re: reAcct},
 	"bank.account_name":             {kind: kindString},

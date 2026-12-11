@@ -8,7 +8,7 @@ import { buildSlides } from '../lib/slides'
 import { fetchActiveCampaigns, fetchCatalog, fetchHome, fetchPromotions } from '../lib/data'
 import { AGE_LABELS, CATEGORIES, formatDate } from '../lib/format'
 import { CUTOFF_TEXT, FREE_SHIP_TEXT, SHOP, SITE_NAME, ZALO_GROUP_URL } from '../lib/config'
-import { storeJsonLd } from '../lib/seo'
+import { storeJsonLd, websiteJsonLd } from '../lib/seo'
 import { FLAGS } from '../lib/flags'
 
 const { banners, flash, combos, bestSellers, posts } = await fetchHome()
@@ -25,7 +25,7 @@ const TRUST = ['Chính hãng 100%', 'Date xa, rõ lô', 'Chốt đơn trước 1
   description="Sữa bột, bỉm tã, đồ ăn dặm chính hãng cho mẹ và bé. Date xa, rõ lô, giá thùng tiết kiệm, giao nhanh."
   nav="home"
   path="/"
-  jsonLd={storeJsonLd()}
+  jsonLd={[storeJsonLd(), websiteJsonLd()]}
 >
   <p class="m-0 mb-3 rounded-xl bg-brand-50 px-3 py-2 text-center text-sm text-brand-800">{FREE_SHIP_TEXT} · {CUTOFF_TEXT}</p>
 

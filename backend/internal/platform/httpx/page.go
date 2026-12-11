@@ -58,3 +58,19 @@ func (p Page) Trim(n int, lastID func(i int) int64) (keep int, next *string) {
 func WritePage(w http.ResponseWriter, items any, next *string) {
 	WriteJSON(w, http.StatusOK, map[string]any{"items": items, "next_cursor": next})
 }
+
+// Window dùng cho list tính sẵn trong bộ nhớ (báo cáo, bảng lệch) khi không có id ổn định để làm cursor:
+// cursor = số dòng đã bỏ qua (offset). Trả [lo,hi) cần cắt và cursor trang kế (nil nếu hết).
+// Không gửi limit/cursor (Paged=false) → toàn bộ [0,n).
+func (p Page) Window(n int) (lo, hi int, next *string) {
+	if !p.Paged {
+		return 0, n, nil
+	}
+	lo = int(min(p.After, int64(n)))
+	hi = min(n, lo+p.Limit)
+	if hi < n {
+		s := strconv.Itoa(hi)
+		next = &s
+	}
+	return lo, hi, next
+}

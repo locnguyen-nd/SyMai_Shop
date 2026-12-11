@@ -483,6 +483,10 @@ func (s *Service) handleHome(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	cat, err := s.liveBanners(ctx, []string{"CATEGORY"}, now)
+	if err != nil {
+		return err
+	}
 	var flash *Promotion
 	if fs, err := s.livePromotions(ctx, now, "FLASH_SALE", "", true); err != nil {
 		return err
@@ -518,7 +522,7 @@ func (s *Service) handleHome(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.Header().Set("Cache-Control", CacheShort)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"hero_banners": hero, "strip_banners": strip, "flash_sale": flash, "combos": combos,
+		"hero_banners": hero, "strip_banners": strip, "category_banners": cat, "flash_sale": flash, "combos": combos,
 		"best_sellers": best, "latest_posts": posts, "server_now": now.UTC(),
 	})
 	return nil

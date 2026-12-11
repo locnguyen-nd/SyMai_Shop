@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => ({
       registerType: 'prompt',
       // Bản mock dùng service worker của MSW → tắt PWA SW để không đụng nhau.
       disable: mode === 'mock',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon.png', 'logo-160.webp', 'receipt-logo.png'],
       manifest: {
         name: 'Sỹ Mai Shop — Bán hàng & Quản lý',
         short_name: 'Sỹ Mai POS',
@@ -19,7 +19,7 @@ export default defineConfig(({ mode }) => ({
         start_url: '/',
         display: 'standalone',
         background_color: '#f7f4f6',
-        theme_color: '#be185d',
+        theme_color: '#d92b2d',
         icons: [
           { src: 'pwa-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'pwa-512.png', sizes: '512x512', type: 'image/png' },

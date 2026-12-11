@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { unwrap } from '@symai/api'
 import { api } from '../../lib/api'
 import { formatDateTime, formatVND } from '../../lib/format'
 import { useMinWidth } from '../../lib/useMediaQuery'
 import { Badge, EmptyState, ErrorState, Spinner } from '../../components/Card'
+import { Button } from '../../components/Button'
 import { cx } from '../../components/cx'
 import { orderKeys, type Order } from './api'
 import { FULFILLMENT_LABEL, KANBAN, STATUS_LABEL, type OrderStatus } from './logic'
@@ -31,19 +32,41 @@ function OrderCard({ o }: { o: Order }) {
   )
 }
 
+const COLUMN_PAGE = 25
+
+/** Một cột kanban = một truy vấn theo trạng thái, phân trang cursor; 'Xem thêm' nạp trang kế. */
+function useColumn(status: OrderStatus) {
+  const q = useInfiniteQuery({
+    queryKey: [...orderKeys.all, 'kanban', status],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      unwrap(api.GET('/orders', { params: { query: { channel: 'WEB', status, cursor: pageParam, limit: COLUMN_PAGE } } })),
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+    refetchInterval: 15_000,
+  })
+  const items: Order[] = q.data?.pages.flatMap((p) => p.items ?? []) ?? []
+  /** Số đơn đã nạp; có dấu + khi còn trang kế. */
+  const countLabel = `${items.length}${q.hasNextPage ? '+' : ''}`
+  return { status, q, items, countLabel }
+}
+
+function MoreButton({ col }: { col: ReturnType<typeof useColumn> }) {
+  if (!col.q.hasNextPage) return null
+  return (
+    <Button variant="secondary" loading={col.q.isFetchingNextPage} onClick={() => void col.q.fetchNextPage()}>Xem thêm</Button>
+  )
+}
+
 /** Kanban đơn web: ≥ md các cột cạnh nhau; < md tab cuộn ngang theo trạng thái. */
 export function Kanban() {
   const isMd = useMinWidth('md')
   const [tab, setTab] = useState<OrderStatus>('NEW')
-  const q = useQuery({
-    queryKey: [...orderKeys.all, 'kanban'],
-    queryFn: () => unwrap(api.GET('/orders', { params: { query: { channel: 'WEB', limit: 200 } } })),
-    refetchInterval: 15_000,
-  })
-  if (q.isLoading) return <Spinner />
-  if (q.error && !q.data) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />
-  const items = q.data?.items ?? []
-  const by = (s: OrderStatus) => items.filter((o) => o.status === s)
+  // KANBAN cố định 5 cột → gọi hook tường minh từng cột (đúng thứ tự hook).
+  const cols = [useColumn(KANBAN[0]), useColumn(KANBAN[1]), useColumn(KANBAN[2]), useColumn(KANBAN[3]), useColumn(KANBAN[4])]
+  const by = (s: OrderStatus) => cols.find((c) => c.status === s)!
+  const failed = cols.find((c) => c.q.error && !c.q.data)
+  if (cols.every((c) => c.q.isLoading)) return <Spinner />
+  if (failed) return <ErrorState error={failed.q.error} onRetry={() => void failed.q.refetch()} />
 
   if (!isMd) {
     return (
@@ -62,12 +85,13 @@ export function Kanban() {
               )}
             >
               {STATUS_LABEL[s]}
-              <span className={cx('rounded-full px-1.5 text-sm', tab === s ? 'bg-white/25' : 'bg-line-soft')}>{by(s).length}</span>
+              <span className={cx('rounded-full px-1.5 text-sm', tab === s ? 'bg-white/25' : 'bg-line-soft')}>{by(s).countLabel}</span>
             </button>
           ))}
         </div>
         <div role="tabpanel" className="mt-2 flex flex-col gap-2">
-          {by(tab).length === 0 ? <EmptyState>Không có đơn</EmptyState> : by(tab).map((o) => <OrderCard key={o.id} o={o} />)}
+          {by(tab).items.length === 0 ? <EmptyState>Không có đơn</EmptyState> : by(tab).items.map((o) => <OrderCard key={o.id} o={o} />)}
+          <MoreButton col={by(tab)} />
         </div>
       </div>
     )
@@ -79,10 +103,11 @@ export function Kanban() {
         <section key={s} aria-label={STATUS_LABEL[s]} className="flex min-w-0 flex-col gap-2 rounded-card bg-surface/70 p-2">
           <h3 className="m-0 flex items-center gap-2 px-1 text-[15px] font-semibold">
             {STATUS_LABEL[s]}
-            <span className="rounded-full bg-white px-2 text-sm text-ink-2">{by(s).length}</span>
+            <span className="rounded-full bg-white px-2 text-sm text-ink-2">{by(s).countLabel}</span>
           </h3>
-          {by(s).map((o) => <OrderCard key={o.id} o={o} />)}
-          {by(s).length === 0 && <p className="m-0 p-3 text-center text-sm text-muted">Trống</p>}
+          {by(s).items.map((o) => <OrderCard key={o.id} o={o} />)}
+          {by(s).items.length === 0 && <p className="m-0 p-3 text-center text-sm text-muted">Trống</p>}
+          <MoreButton col={by(s)} />
         </section>
       ))}
     </div>

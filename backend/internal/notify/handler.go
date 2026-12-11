@@ -433,7 +433,7 @@ func (s *Service) Stream(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
-	h.Set("Cache-Control", "no-cache")
+	h.Set("Cache-Control", "no-cache, no-transform") // no-transform: Cloudflare/proxy không nén/đệm stream
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	_, _ = fmt.Fprint(w, "retry: 3000\n\n")

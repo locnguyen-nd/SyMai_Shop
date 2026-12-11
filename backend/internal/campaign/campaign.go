@@ -131,6 +131,8 @@ func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.
 		both := auth.RequireRole(auth.RoleOwner, auth.RoleStaff)
 		owner := auth.RequireRole(auth.RoleOwner)
 		g.With(both).Get("/admin/campaigns", httpx.Handle(svc.hList))
+		g.With(both).Get("/admin/campaigns/overview", httpx.Handle(svc.hOverview))
+		g.With(both).Get("/admin/campaigns/unified", httpx.Handle(svc.hUnified))
 		g.With(owner).Post("/admin/campaigns", httpx.Handle(svc.hCreate))
 		g.With(both).Get("/admin/campaigns/{id}", httpx.Handle(svc.hGet))
 		g.With(owner).Patch("/admin/campaigns/{id}", httpx.Handle(svc.hPatch))

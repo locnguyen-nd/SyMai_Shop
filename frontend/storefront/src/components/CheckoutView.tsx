@@ -150,7 +150,7 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
       if (short.length) {
         markOutOfStock(short)
         setErrors({ form: 'Một số sản phẩm đã hết hoặc không đủ hàng. Vui lòng xóa hoặc giảm số lượng các dòng được đánh dấu.' })
-      } else if (err instanceof ApiError && (err.code === 'VOUCHER_INVALID' || err.code === 'POINTS_OVER_LIMIT' || err.code === 'POINTS_INSUFFICIENT')) {
+      } else if (err instanceof ApiError && (String(err.code).startsWith('VOUCHER_') || err.code === 'POINTS_OVER_LIMIT' || err.code === 'POINTS_INSUFFICIENT')) {
         setVoucherRes(null)
         setPoints(0)
         setErrors({ form: err.message + '. Vui lòng kiểm tra lại mã giảm giá / điểm đổi.' })

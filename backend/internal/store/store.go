@@ -118,6 +118,7 @@ func Mount(r chi.Router, svc *Service, idem *idempotency.Store) {
 	r.With(c).Post("/store/events", httpx.Handle(svc.handleEvents))
 	r.With(c).Post("/store/loyalty/lookup", httpx.Handle(svc.handleLoyaltyLookup))
 	r.With(c).Post("/store/cart/quote", httpx.Handle(svc.handleQuote))
+	r.With(c).Post("/store/vouchers/validate", httpx.Handle(svc.handleVoucherValidate))
 	r.Options("/store/*", svc.preflight)
 }
 

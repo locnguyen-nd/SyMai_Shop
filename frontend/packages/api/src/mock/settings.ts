@@ -24,6 +24,7 @@ const defaults = (): Settings => ({
   pin_max_attempts: 5,
   pin_lock_minutes: 15,
   reservation_hours: 24,
+  voucher_max_per_phone_per_day: 1,
   loyalty_earn_per_vnd: 10000,
   loyalty_redeem_vnd_per_point: 100,
   loyalty_redeem_max_pct: 50,
@@ -37,7 +38,7 @@ const settings: Settings = defaults()
 const SECRETS = ['notify_zalo_bot_token', 'ocr_api_key']
 const NUM_RANGE: Record<string, [number, number]> = {
   staff_max_discount_pct: [0, 100], return_window_days: [0, 365], ocr_daily_limit: [0, 1000], receipt_price_variance_pct: [0, 100],
-  pin_max_attempts: [3, 20], pin_lock_minutes: [1, 1440], reservation_hours: [1, 720], loyalty_earn_per_vnd: [1, 10_000_000],
+  pin_max_attempts: [3, 20], pin_lock_minutes: [1, 1440], reservation_hours: [1, 720], voucher_max_per_phone_per_day: [0, 100], loyalty_earn_per_vnd: [1, 10_000_000],
   loyalty_redeem_vnd_per_point: [1, 1_000_000], loyalty_redeem_max_pct: [0, 100],
 }
 const STR_KEYS = ['shop_name', 'shop_phone', 'shop_address', 'bank.bin', 'bank.account_no', 'bank.account_name', 'daily_report_time', 'notify_zalo_bot_token', 'ocr_provider', 'ocr_api_key']

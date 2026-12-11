@@ -118,7 +118,16 @@ func (s *Service) validateOrder(in *OrderInput) (string, []OrderItemInput, error
 		bad("note", "max 500 characters")
 	}
 	if in.VoucherCode != "" {
-		bad("voucher_code", "voucher is not supported yet")
+		if c, err := normalizeVoucherCode(in.VoucherCode); err != nil {
+			var he *httpx.Error
+			if errors.As(err, &he) && len(he.Errors) > 0 {
+				bad("voucher_code", he.Errors[0].Message)
+			} else {
+				return "", nil, err
+			}
+		} else {
+			in.VoucherCode = c
+		}
 	}
 	if in.PointsRedeem < 0 || in.PointsRedeem > redeem.MaxPoints {
 		bad("points_redeem", "must be between 0 and 10000000")
@@ -473,7 +482,21 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, in *OrderInput, phone
 			return nil, time.Time{}, err
 		}
 	}
-	total := subtotal - plan.Discount
+	// 4c. voucher (1 mã/đơn): kiểm lại + khóa dòng voucher trong TX (sau customers, trước daily_counters); SĐT đã bị khóa advisory nên đếm lượt/ngày không đua
+	var vhit *voucherHit
+	if in.VoucherCode != "" {
+		if vhit, err = checkVoucher(ctx, tx, in.VoucherCode, phone, subtotal, now, true); err != nil {
+			return nil, time.Time{}, err
+		}
+		if plan.Active() && plan.Discount >= subtotal-vhit.Discount {
+			return nil, time.Time{}, fieldErr("points_redeem", "must leave an amount to pay")
+		}
+	}
+	var vdisc int64
+	if vhit != nil {
+		vdisc = vhit.Discount
+	}
+	total := subtotal - vdisc - plan.Discount
 
 	// 5. đơn + dòng (shipping_fee luôn 0: BR-25)
 	code, err := orderref.NextCode(ctx, tx, orderref.Day(now))
@@ -492,8 +515,13 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, in *OrderInput, phone
 		`INSERT INTO orders (code, channel, status, payment_status, fulfillment, customer_id, customer_name, customer_phone, shipping_address,
 		                     subtotal, discount_amount, shipping_fee, total, note, client_ip, created_at, updated_at)
 		 VALUES ($1,'WEB','NEW','UNPAID',$2::fulfillment_type,$3,$4,$5,$6,$7,$11,0,$12,$8,$9::inet,$10,$10) RETURNING id`,
-		code, in.Fulfillment, custID, in.Name, phone, addr, subtotal, note, ipArg, now, plan.Discount, total).Scan(&orderID); err != nil {
+		code, in.Fulfillment, custID, in.Name, phone, addr, subtotal, note, ipArg, now, plan.Discount+vdisc, total).Scan(&orderID); err != nil {
 		return nil, time.Time{}, err
+	}
+	if vhit != nil {
+		if err := recordVoucher(ctx, tx, vhit, orderID, phone); err != nil {
+			return nil, time.Time{}, err
+		}
 	}
 	if plan.Active() {
 		if err := redeem.Record(ctx, tx, custID, orderID, plan, nil); err != nil {

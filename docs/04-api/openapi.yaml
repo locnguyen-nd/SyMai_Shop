@@ -1,9 +1,12 @@
 openapi: 3.1.0
 info:
   title: Sỹ Mai Shop API
-  version: 0.7.3
+  version: 0.7.4
   description: |
     Spec v0.2 (2026-12-06) — agent plan. v0.2: thêm Marketing & nội dung (home, khuyến mãi, voucher, blog, trang tĩnh). v0.3: tích điểm/hạng, kiểm kê mobile theo lô, công nợ NCC, báo cáo lãi gộp theo lô.
+    Changelog v0.7.4 (2026-12-11, phân trang bổ sung, tham số mới đều tùy chọn, không phá tương thích): GET /inventory/stocktakes (limit/cursor = id phiên cuối trang trước, luôn trả {items,next_cursor}),
+    GET /inventory/stocktakes/{id}/variance (limit/cursor, cursor = offset trong danh sách đã lọc, thêm next_cursor; summary vẫn của toàn phiên), GET /inventory/batches (limit/cursor = id lô cuối trang trước, thứ tự FEFO; có limit → thêm next_cursor),
+    GET /reports/batch-profit (limit/cursor = offset; chỉ cắt rows, totals vẫn của toàn bộ dòng, thêm next_cursor; xlsx luôn đủ dòng). Kanban đơn web dùng GET /orders theo từng status + cursor (đã có từ trước).
     Changelog v0.7.3 (2026-12-10, phân trang list quản trị, tham số mới đều tùy chọn, không phá tương thích): `limit` (mặc định 50, tối đa 200) + `cursor` (= next_cursor trang trước) cho
     GET /customers (thêm next_cursor, thứ tự tên+id; offset cũ vẫn dùng được), /suppliers (thêm next_cursor), /cash/entries, /purchase-orders, /admin/outbox (ba list này: có limit/cursor → trả {items,next_cursor},
     không gửi → mảng như cũ); GET /products thêm lọc `in_stock`, `label` ở server (trước đây lọc phía client trên danh sách đã tải).
@@ -257,15 +260,18 @@ paths:
       parameters:
         - { name: product_id, in: query, schema: { type: integer } }
         - { name: expiry_before, in: query, schema: { type: string, format: date } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
       responses:
         '200':
-          description: OK
+          description: 'Thứ tự FEFO (product_id, HSD, id). Không gửi limit/cursor: tối đa 1000 lô như cũ; có limit/cursor: thêm next_cursor (id lô cuối trang trước).'
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/Batch' } }
+                  next_cursor: { type: [string, 'null'] }
   /inventory/alerts:
     get:
       tags: [inventory]
@@ -2506,10 +2512,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [code, phone, items]
+              required: [code, items]
               properties:
                 code: { type: string }
-                phone: { type: string }
+                phone: { type: string, description: 'Tùy chọn; có thì kiểm thêm giới hạn lượt theo SĐT (mỗi mã và mỗi ngày).' }
                 items: { type: array, items: { type: object, properties: { unit_id: { type: integer }, qty: { type: integer } } } }
       responses:
         '200':
@@ -2519,9 +2525,12 @@ paths:
               schema:
                 type: object
                 properties:
+                  code: { type: string }
                   discount: { type: integer }
+                  subtotal: { type: integer }
+                  message: { type: string, description: 'Câu tiếng Việt hiển thị được, ví dụ "Áp dụng mã X: giảm 10.000đ"' }
                   free_shipping: { type: boolean, deprecated: true, description: 'Không dùng: shop không tính phí ship (BR-25). Backend không trả trường này; sẽ xóa ở bản sau.' }
-        '422': { description: 'VOUCHER_INVALID | VOUCHER_EXPIRED | VOUCHER_MIN_ORDER | VOUCHER_USED_UP | VOUCHER_PHONE_LIMIT' }
+        '422': { description: 'VOUCHER_INVALID | VOUCHER_EXPIRED | VOUCHER_MIN_ORDER | VOUCHER_USED_UP | VOUCHER_PHONE_LIMIT | VOUCHER_DAILY_LIMIT (detail là câu tiếng Việt hiển thị được)' }
   /store/posts:
     get:
       tags: [store, marketing]
@@ -2754,10 +2763,10 @@ paths:
   /inventory/stocktakes:
     get:
       tags: [stocktake]
-      description: OWNER, STAFF. Tối đa 200 phiên, mới nhất trước.
-      parameters: [ { name: status, in: query, schema: { type: string, enum: [COUNTING, REVIEW, APPLIED, CANCELLED] } } ]
+      description: OWNER, STAFF. Mới nhất trước; không gửi limit trả tối đa 200 phiên. cursor = id phiên cuối trang trước.
+      parameters: [ { name: status, in: query, schema: { type: string, enum: [COUNTING, REVIEW, APPLIED, CANCELLED] } }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' } ]
       responses:
-        '200': { description: Danh sách phiên, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Stocktake' } } } } } } }
+        '200': { description: Danh sách phiên, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Stocktake' } }, next_cursor: { type: [string, 'null'] } } } } } }
         '422': { $ref: '#/components/responses/Problem' }
     post:
       tags: [stocktake]
@@ -2833,7 +2842,10 @@ paths:
       description: |
         OWNER, STAFF. Bảng lệch theo lô (BR-16): expected = snapshot + biến động sau snapshot; lô mới phát hiện có expected 0. `variance` = counted − expected (null nếu chưa đếm).
         STAFF không thấy tiền: `variance_value` null và `summary.over_value/short_value` = 0. `summary` tính trên toàn phiên, không phụ thuộc `filter`.
-      parameters: [ { name: filter, in: query, schema: { type: string, enum: [all, over, short, uncounted, matched], default: all } } ]
+      parameters:
+        - { name: filter, in: query, schema: { type: string, enum: [all, over, short, uncounted, matched], default: all } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500 }, description: 'Không gửi: toàn bộ dòng như cũ. cursor = offset (số dòng đã bỏ qua) trong danh sách đã lọc.' }
       responses:
         '200':
           description: Bảng lệch theo lô (BR-16)
@@ -2844,6 +2856,7 @@ paths:
                 properties:
                   summary: { type: object, properties: { lines: { type: integer }, counted: { type: integer }, over_value: { type: integer }, short_value: { type: integer } } }
                   items: { type: array, items: { $ref: '#/components/schemas/VarianceLine' } }
+                  next_cursor: { type: [string, 'null'], description: Chỉ có khi gọi với limit/cursor }
         '404': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
   /inventory/stocktakes/{id}/submit:
@@ -2945,6 +2958,8 @@ paths:
         - { name: product_id, in: query, schema: { type: integer } }
         - { name: negative_only, in: query, schema: { type: boolean }, description: Chỉ dòng lãi gộp âm }
         - { name: format, in: query, schema: { type: string, enum: [json, xlsx], default: json } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500 }, description: 'Chỉ cho json. Không gửi: toàn bộ rows. cursor = offset trong rows; totals luôn của toàn bộ dòng.' }
       responses:
         '200':
           description: OK
@@ -3324,6 +3339,7 @@ components:
         pin_max_attempts: { type: integer, default: 5 }
         pin_lock_minutes: { type: integer, default: 15 }
         reservation_hours: { type: integer, default: 24 }
+        voucher_max_per_phone_per_day: { type: integer, default: 1, description: 'Số mã giảm giá mỗi SĐT được dùng trong một ngày (giờ Việt Nam); 0 = không giới hạn.' }
         loyalty_earn_per_vnd: { type: integer, default: 10000 }
         site_deploy_hook_url: { type: string, description: 'URL https deploy hook Cloudflare Pages; worker gọi khi outbox site.rebuild (secret, bị che khi đọc)' }
         loyalty_redeem_vnd_per_point: { type: integer, default: 100 }
@@ -3510,6 +3526,7 @@ components:
     BatchProfit:
       type: object
       properties:
+        next_cursor: { type: [string, 'null'], description: Chỉ có khi gọi với limit/cursor }
         totals: { type: object, properties: { revenue: { type: integer }, cogs: { type: integer }, gross_profit: { type: integer }, margin_pct: { type: number } } }
         rows:
           type: array

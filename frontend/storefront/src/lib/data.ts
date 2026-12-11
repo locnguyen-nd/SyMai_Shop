@@ -101,6 +101,7 @@ export async function fetchHome() {
     const r = (await MOCK()).homePayload()
     return {
       banners: [...r.hero_banners, ...((r as { strip_banners?: unknown[] }).strip_banners ?? [])] as Banner[],
+      categoryBanners: [] as Banner[],
       flash: r.flash_sale as Promotion | null,
       combos: r.combos.map((x) => normalize(x as Raw)),
       bestSellers: r.best_sellers.map((x) => normalize(x as Raw)),
@@ -110,6 +111,7 @@ export async function fetchHome() {
   const r = await unwrap(api.GET('/store/home'))
   return {
     banners: [...(r.hero_banners ?? []), ...((r as { strip_banners?: unknown[] }).strip_banners ?? [])] as Banner[],
+    categoryBanners: ((r as { category_banners?: unknown[] }).category_banners ?? []) as Banner[],
     flash: (r.flash_sale ?? null) as Promotion | null,
     combos: (r.combos ?? []).map((x) => normalize(x as Raw)),
     bestSellers: (r.best_sellers ?? []).map((x) => normalize(x as Raw)),

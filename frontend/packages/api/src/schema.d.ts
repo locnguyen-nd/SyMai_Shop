@@ -464,6 +464,8 @@ export interface paths {
                 query?: {
                     product_id?: number;
                     expiry_before?: string;
+                    cursor?: components["parameters"]["Cursor"];
+                    limit?: components["parameters"]["Limit"];
                 };
                 header?: never;
                 path?: never;
@@ -471,7 +473,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description OK */
+                /** @description Thứ tự FEFO (product_id, HSD, id). Không gửi limit/cursor: tối đa 1000 lô như cũ; có limit/cursor: thêm next_cursor (id lô cuối trang trước). */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -479,6 +481,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             items?: components["schemas"]["Batch"][];
+                            next_cursor?: string | null;
                         };
                     };
                 };
@@ -8349,11 +8352,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description OWNER, STAFF. Tối đa 200 phiên, mới nhất trước. */
+        /** @description OWNER, STAFF. Mới nhất trước; không gửi limit trả tối đa 200 phiên. cursor = id phiên cuối trang trước. */
         get: {
             parameters: {
                 query?: {
                     status?: "COUNTING" | "REVIEW" | "APPLIED" | "CANCELLED";
+                    cursor?: components["parameters"]["Cursor"];
+                    limit?: components["parameters"]["Limit"];
                 };
                 header?: never;
                 path?: never;
@@ -8369,6 +8374,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             items?: components["schemas"]["Stocktake"][];
+                            next_cursor?: string | null;
                         };
                     };
                 };
@@ -8603,6 +8609,9 @@ export interface paths {
             parameters: {
                 query?: {
                     filter?: "all" | "over" | "short" | "uncounted" | "matched";
+                    cursor?: components["parameters"]["Cursor"];
+                    /** @description Không gửi: toàn bộ dòng như cũ. cursor = offset (số dòng đã bỏ qua) trong danh sách đã lọc. */
+                    limit?: number;
                 };
                 header?: never;
                 path: {
@@ -8626,6 +8635,8 @@ export interface paths {
                                 short_value?: number;
                             };
                             items?: components["schemas"]["VarianceLine"][];
+                            /** @description Chỉ có khi gọi với limit/cursor */
+                            next_cursor?: string | null;
                         };
                     };
                 };
@@ -9049,6 +9060,9 @@ export interface paths {
                     /** @description Chỉ dòng lãi gộp âm */
                     negative_only?: boolean;
                     format?: "json" | "xlsx";
+                    cursor?: components["parameters"]["Cursor"];
+                    /** @description Chỉ cho json. Không gửi: toàn bộ rows. cursor = offset trong rows; totals luôn của toàn bộ dòng. */
+                    limit?: number;
                 };
                 header?: never;
                 path?: never;
@@ -10175,6 +10189,8 @@ export interface components {
             }[];
         };
         BatchProfit: {
+            /** @description Chỉ có khi gọi với limit/cursor */
+            next_cursor?: string | null;
             totals?: {
                 revenue?: number;
                 cogs?: number;

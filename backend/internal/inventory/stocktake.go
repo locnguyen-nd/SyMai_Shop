@@ -110,6 +110,9 @@ type VarianceSummary struct {
 type VarianceReport struct {
 	Summary VarianceSummary `json:"summary"`
 	Items   []VarianceLine  `json:"items"`
+
+	// NextCursor chỉ có khi gọi với limit/cursor (offset trong danh sách đã lọc).
+	NextCursor *string `json:"next_cursor,omitempty"`
 }
 
 // scopeProductsSQL trả mảng id sản phẩm thuộc phạm vi; expr là biểu thức jsonb (tham số $n hoặc cột).
@@ -155,13 +158,18 @@ func loadStocktake(ctx context.Context, q queryer, id int64) (*Stocktake, error)
 	return st, nil
 }
 
-// ListStocktakes liệt kê phiên (mới nhất trước), lọc theo status.
-func (s *Service) ListStocktakes(ctx context.Context, status string) ([]Stocktake, error) {
+// ListStocktakes liệt kê phiên (mới nhất trước), lọc theo status. limit>0: trả tối đa limit+1 dòng có id < afterID
+// (dòng thừa để biết còn trang kế); limit=0: tối đa 200 như cũ.
+func (s *Service) ListStocktakes(ctx context.Context, status string, afterID int64, limit int) ([]Stocktake, error) {
 	if status != "" && status != "COUNTING" && status != "REVIEW" && status != "APPLIED" && status != "CANCELLED" {
 		return nil, fieldErr("status", "must be one of COUNTING, REVIEW, APPLIED, CANCELLED")
 	}
+	fetch := 200
+	if limit > 0 {
+		fetch = limit + 1
+	}
 	rows, err := s.pool.Query(ctx,
-		`SELECT `+stocktakeCols+` FROM stocktakes st WHERE ($1 = '' OR st.status::text = $1) ORDER BY st.id DESC LIMIT 200`, status)
+		`SELECT `+stocktakeCols+` FROM stocktakes st WHERE ($1 = '' OR st.status::text = $1) AND ($2::bigint = 0 OR st.id < $2) ORDER BY st.id DESC LIMIT $3`, status, afterID, fetch)
 	if err != nil {
 		return nil, err
 	}
@@ -507,6 +515,12 @@ func (s *Service) SubmitStocktake(ctx context.Context, id int64) (*Stocktake, er
 // Variance trả bảng lệch theo lô (BR-16): dự kiến = snapshot + biến động sau snapshot. Lô mới phát hiện có dự kiến 0.
 // canSeeCost=false (STAFF) thì ẩn giá trị tiền.
 func (s *Service) Variance(ctx context.Context, id int64, filter string, canSeeCost bool) (*VarianceReport, error) {
+	return s.VariancePage(ctx, id, filter, canSeeCost, httpx.Page{})
+}
+
+// VariancePage như Variance nhưng chỉ giữ cửa sổ dòng theo pg (cursor = offset trong danh sách đã lọc);
+// summary vẫn tính trên toàn phiên.
+func (s *Service) VariancePage(ctx context.Context, id int64, filter string, canSeeCost bool, pg httpx.Page) (*VarianceReport, error) {
 	switch filter {
 	case "", "all", "over", "short", "uncounted", "matched":
 	default:
@@ -571,7 +585,13 @@ func (s *Service) Variance(ctx context.Context, id int64, filter string, canSeeC
 			rep.Items = append(rep.Items, l)
 		}
 	}
-	return rep, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	lo, hi, next := pg.Window(len(rep.Items))
+	rep.Items = rep.Items[lo:hi]
+	rep.NextCursor = next
+	return rep, nil
 }
 
 type applyTarget struct {
@@ -832,11 +852,26 @@ func (h *Handler) idemPerUser(scope string) func(http.Handler) http.Handler {
 }
 
 func (h *Handler) ListStocktakes(w http.ResponseWriter, r *http.Request) error {
-	items, err := h.Svc.ListStocktakes(r.Context(), r.URL.Query().Get("status"))
+	q := r.URL.Query()
+	pg, err := httpx.ParsePage(q, 200, 200)
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+	limit := 0
+	if pg.Paged {
+		limit = pg.Limit
+	}
+	items, err := h.Svc.ListStocktakes(r.Context(), q.Get("status"), pg.After, limit)
+	if err != nil {
+		return err
+	}
+	var next *string
+	if pg.Paged {
+		var keep int
+		keep, next = pg.Trim(len(items), func(i int) int64 { return items[i].ID })
+		items = items[:keep]
+	}
+	httpx.WritePage(w, items, next)
 	return nil
 }
 
@@ -900,7 +935,11 @@ func (h *Handler) StocktakeVariance(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	rep, err := h.Svc.Variance(r.Context(), id, r.URL.Query().Get("filter"), canSeeCost(p.Role))
+	pg, err := httpx.ParsePage(r.URL.Query(), 200, 500)
+	if err != nil {
+		return err
+	}
+	rep, err := h.Svc.VariancePage(r.Context(), id, r.URL.Query().Get("filter"), canSeeCost(p.Role), pg)
 	if err != nil {
 		return err
 	}

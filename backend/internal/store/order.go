@@ -52,7 +52,20 @@ type OrderInput struct {
 	PointsRedeem   int64             `json:"points_redeem"`
 	RedeemToken    string            `json:"redeem_token"`
 	UTM            map[string]string `json:"utm"`
+	// Einvoice: khách yêu cầu xuất hóa đơn (công ty/cá nhân có MST). Thiếu thông tin = "Bán cho người tiêu dùng".
+	Einvoice *EinvoiceReq `json:"einvoice"`
 }
+
+// EinvoiceReq là yêu cầu xuất hóa đơn điện tử kèm đơn web.
+type EinvoiceReq struct {
+	Wanted    bool   `json:"wanted"`
+	BuyerName string `json:"buyer_name"`
+	TaxCode   string `json:"tax_code"`
+	Address   string `json:"address"`
+	Email     string `json:"email"`
+}
+
+var taxCodeRe = regexp.MustCompile(`^(\d{10}|\d{13})$`)
 
 // OrderCreated là response 201.
 type OrderCreated struct {
@@ -107,6 +120,14 @@ func (s *Service) validateOrder(in *OrderInput) (string, []OrderItemInput, error
 	case "PICKUP":
 	default:
 		bad("fulfillment", "must be DELIVERY or PICKUP")
+	}
+	if e := in.Einvoice; e != nil && e.Wanted {
+		if t := strings.TrimSpace(e.TaxCode); t != "" && !taxCodeRe.MatchString(t) {
+			bad("einvoice.tax_code", "must be 10 or 13 digits")
+		}
+		if len([]rune(e.BuyerName)) > 200 || len([]rune(e.Address)) > 300 || len(e.Email) > 120 {
+			bad("einvoice", "buyer info too long")
+		}
 	}
 	if len([]rune(in.Address)) > 300 {
 		bad("address", "max 300 characters")
@@ -518,6 +539,13 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, in *OrderInput, phone
 		code, in.Fulfillment, custID, in.Name, phone, addr, subtotal, note, ipArg, now, plan.Discount+vdisc, total).Scan(&orderID); err != nil {
 		return nil, time.Time{}, err
 	}
+	if e := in.Einvoice; e != nil && e.Wanted {
+		bj, _ := json.Marshal(map[string]string{"name": strings.TrimSpace(e.BuyerName), "tax_code": strings.TrimSpace(e.TaxCode),
+			"address": strings.TrimSpace(e.Address), "email": strings.TrimSpace(e.Email)})
+		if _, err := tx.Exec(ctx, `UPDATE orders SET einvoice_wanted=true, einvoice_buyer=$2 WHERE id=$1`, orderID, bj); err != nil {
+			return nil, time.Time{}, err
+		}
+	}
 	if vhit != nil {
 		if err := recordVoucher(ctx, tx, vhit, orderID, phone); err != nil {
 			return nil, time.Time{}, err
@@ -666,10 +694,22 @@ func (s *Service) handleLookup(w http.ResponseWriter, r *http.Request) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	// Hóa đơn điện tử hiện hành (nếu có): khách chỉ thấy số, ký hiệu, link tra cứu.
+	var einv map[string]any
+	var est, eser, eno, eurl *string
+	var wanted bool
+	_ = s.pool.QueryRow(ctx, `SELECT einvoice_wanted FROM orders WHERE id=$1`, id).Scan(&wanted)
+	if err := s.pool.QueryRow(ctx,
+		`SELECT status::text, series, invoice_no, lookup_url FROM einvoices
+		  WHERE order_id=$1 AND kind::text IN ('ISSUE','REPLACE') AND status::text NOT IN ('CANCELLED','SKIPPED')
+		  ORDER BY (status::text='ISSUED') DESC, id DESC LIMIT 1`, id).Scan(&est, &eser, &eno, &eurl); err == nil && est != nil {
+		einv = map[string]any{"status": *est, "series": eser, "invoice_no": eno, "lookup_url": eurl}
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"code": code, "status": status, "payment_status": pay, "fulfillment": ful, "total": total, "paid_amount": paid,
 		"created_at": createdAt.UTC(), "updated_at": updatedAt.UTC(), "items": items,
+		"einvoice_requested": wanted, "einvoice": einv,
 	})
 	return nil
 }

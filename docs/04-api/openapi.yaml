@@ -1232,7 +1232,7 @@ paths:
     get:
       tags: [admin]
       security: []
-      description: Cấu hình công khai cho storefront (tên shop, shop_hours, shop_zalo_url, shop_messenger_url, flags voucher/flash_sale/web_redeem). Cache 60s.
+      description: Cấu hình công khai cho storefront (tên shop, shop_hours, shop_zalo_url, shop_messenger_url, flags voucher/flash_sale/web_redeem, `einvoice_mode` hiệu lực). Cache 60s.
       responses:
         '200': { description: OK }
   /users:
@@ -2587,7 +2587,7 @@ paths:
         - { name: code, in: query, required: true, schema: { type: string } }
         - { name: phone_last4, in: query, required: true, schema: { type: string, pattern: '^[0-9]{4}$' } }
       responses:
-        '200': { description: Trạng thái + dòng hàng (ẩn địa chỉ đầy đủ) }
+        '200': { description: 'Trạng thái + dòng hàng (ẩn địa chỉ đầy đủ). v0.8.0: thêm `einvoice_requested` (khách đã yêu cầu xuất hóa đơn) và `einvoice` {status, series, invoice_no, lookup_url} hoặc null nếu chưa có.' }
         '404': { $ref: '#/components/responses/Problem' }
 
   /store/home:
@@ -3525,6 +3525,17 @@ components:
         ocr_model: { type: string, example: gemini-2.5-flash-lite }
         ocr_base_url: { type: string, description: 'Chỉ cho openai_compat' }
         ocr_api_key: { type: string, description: Ghi được, đọc trả *** }
+        einvoice_mode: { type: string, enum: [OFF, ALL, ON_REQUEST], default: OFF, description: 'v0.8.0: OFF không xuất; ALL xuất mọi đơn hoàn tất; ON_REQUEST chỉ khi khách yêu cầu. /settings/public trả giá trị hiệu lực (cờ einvoice tắt = OFF).' }
+        einvoice_provider: { type: string, enum: [sepay, mock], default: sepay }
+        einvoice_env: { type: string, enum: [sandbox, prod], default: sandbox }
+        einvoice_model: { type: string, enum: [CASH_REGISTER, CODED, ENTERPRISE], default: CASH_REGISTER }
+        einvoice_client_id: { type: string, description: Ghi được, đọc trả *** }
+        einvoice_client_secret: { type: string, description: Ghi được, đọc trả *** }
+        einvoice_provider_account_id: { type: string }
+        einvoice_template_code: { type: string, example: '2' }
+        einvoice_series: { type: string, example: C27TYY }
+        einvoice_seller_tax_code: { type: string }
+        einvoice_start_date: { type: string, format: date, description: 'Chỉ bù/đối soát đơn từ ngày này' }
         feature_flags:
           type: object
           additionalProperties: false
@@ -3535,6 +3546,8 @@ components:
             print_ble: { type: boolean }
             print_rawbt: { type: boolean }
             ocr_receipt: { type: boolean }
+            store_events: { type: boolean }
+            einvoice: { type: boolean }
     User:
       type: object
       properties:
@@ -4392,6 +4405,7 @@ components:
       required: [turnstile_token, name, phone, fulfillment, payment_method, items]
       properties:
         turnstile_token: { type: string }
+        einvoice: { type: object, description: 'v0.8.0: khách yêu cầu xuất hóa đơn (chỉ có tác dụng khi chế độ ≠ OFF). tax_code 10 hoặc 13 số, sai → 422 `einvoice.tax_code`.', properties: { wanted: { type: boolean }, buyer_name: { type: string }, tax_code: { type: string }, address: { type: string }, email: { type: string } } }
         name: { type: string, maxLength: 100 }
         phone: { type: string, pattern: '^(0|\+?84)[35789][0-9]{8}$' }
         fulfillment: { type: string, enum: [DELIVERY, PICKUP] }
@@ -4743,6 +4757,7 @@ components:
         series: { type: string, nullable: true }
         lookup_url: { type: string, nullable: true }
         pdf_available: { type: boolean }
+        pdf_url: { type: string, description: 'Link PDF của nhà cung cấp (chỉ khi người gọi đã đăng nhập; mở trực tiếp được)' }
         total_amount: { type: integer }
         buyer: { $ref: '#/components/schemas/EinvoiceBuyer' }
         last_error: { type: string, nullable: true }

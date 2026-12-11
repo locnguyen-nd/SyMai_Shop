@@ -45,7 +45,7 @@ type Einvoice struct {
 	InvoiceNo *string    `json:"invoice_no"`
 	Series    *string    `json:"series"`
 	LookupURL *string    `json:"lookup_url"`
-	PDFURL    *string    `json:"-"`
+	PDFURL    *string    `json:"pdf_url,omitempty"`
 	HasPDF    bool       `json:"pdf_available"`
 	Total     int64      `json:"total_amount"`
 	Buyer     Buyer      `json:"buyer"`

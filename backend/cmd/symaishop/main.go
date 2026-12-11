@@ -19,6 +19,7 @@ import (
 	"github.com/symaishop/symaishop/internal/campaign"
 	"github.com/symaishop/symaishop/internal/cash"
 	"github.com/symaishop/symaishop/internal/catalog"
+	"github.com/symaishop/symaishop/internal/einvoice"
 	"github.com/symaishop/symaishop/internal/label"
 	"github.com/symaishop/symaishop/internal/loyalty"
 	"github.com/symaishop/symaishop/internal/marketing"
@@ -218,6 +219,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	go receiptscan.NewService(pool, receiptscan.R2Fetcher{Cfg: catalog.R2FromEnv(os.Getenv)}).Run(ctx)
 
 	go outbox.New(pool, log, notifySvc.Notifiers()...).Run(ctx) // I-02: dispatcher outbox
+
+	// B-31: worker hóa đơn điện tử (chỉ làm việc khi cờ einvoice bật và có bản ghi đến hạn)
+	go einvoice.NewService(pool, log).Run(ctx)
 
 	// P-03: hết hạn nhận quà (quay lấy số/vòng quay) mỗi giờ
 	go campaign.NewService(pool, log, campaign.ConfigFromEnv(os.Getenv), nil).RunExpiry(ctx, time.Hour,

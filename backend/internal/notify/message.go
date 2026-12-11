@@ -85,6 +85,12 @@ func Compose(ctx context.Context, q querier, posBaseURL string, ev outbox.Event)
 	case "ocr.quota":
 		txt := fmt.Sprintf("📷 Đọc phiếu NCC bằng AI đã dùng %s/%s ảnh hôm nay", numStr(p["used"]), numStr(p["limit"]))
 		return Message{Title: "Hạn mức đọc phiếu", Text: txt, URL: "/inventory/receipts"}
+	case "einvoice.failed":
+		txt := fmt.Sprintf("⚠️ Hóa đơn điện tử %s chưa phát hành được (%s). Mở Admin > Hóa đơn điện tử để xử lý.", str(p["code"]), str(p["error"]))
+		return Message{Title: "Hóa đơn điện tử lỗi", Text: txt, URL: "/einvoices"}
+	case "einvoice.quota_low":
+		txt := fmt.Sprintf("⚠️ Gói hóa đơn điện tử chỉ còn %s hóa đơn. Hãy mua thêm gói để không bị gián đoạn.", numStr(p["remaining"]))
+		return Message{Title: "Sắp hết gói hóa đơn", Text: txt, URL: "/einvoices"}
 	case "shift.closed":
 		txt := fmt.Sprintf("🔒 Đã chốt ca #%s – tiền mặt %sđ, chênh lệch %sđ", numStr(p["shift_id"]), FormatVND(num(p["closing_cash"])), FormatVND(num(p["variance"])))
 		return Message{Title: "Chốt ca", Text: txt, URL: "/shifts"}

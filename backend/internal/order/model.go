@@ -31,6 +31,17 @@ type PosOrderInput struct {
 	GiftOverrides []GiftOverride `json:"gift_overrides"`
 	// OrderRef: mã đơn đã cấp ở POST /pos/vietqr (BR-08); server dùng làm orders.code.
 	OrderRef string `json:"order_ref"`
+	// Einvoice: thu ngân chọn xuất hóa đơn điện tử và (tuỳ chọn) thông tin người mua (B-32).
+	Einvoice *EinvoiceReq `json:"einvoice"`
+}
+
+// EinvoiceReq là yêu cầu xuất hóa đơn điện tử đi kèm đơn; thiếu thông tin người mua = "Bán cho người tiêu dùng".
+type EinvoiceReq struct {
+	Wanted  bool   `json:"wanted"`
+	Name    string `json:"buyer_name"`
+	TaxCode string `json:"tax_code"`
+	Address string `json:"address"`
+	Email   string `json:"email"`
 }
 
 // GiftOverride là một thao tác của thu ngân lên quà tự chèn: REMOVE (bỏ quà) hoặc SWAP (đổi sang quà khác cùng giá trị bán lẻ).
@@ -103,6 +114,8 @@ type Order struct {
 	UpdatedAt       string       `json:"updated_at"`
 
 	cogs int64
+	// Einvoice là yêu cầu xuất hóa đơn từ đầu vào POS; chỉ dùng cho hook AfterComplete (không xuất ra JSON).
+	Einvoice *EinvoiceReq `json:"-"`
 }
 
 // COGS là giá vốn thực tế của đơn (Σ base_qty × unit_cost lô), dùng cho hook/báo cáo nội bộ.

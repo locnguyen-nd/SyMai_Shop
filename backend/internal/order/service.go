@@ -585,7 +585,7 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p auth.Principal, in 
 	// 4. đơn (mã tạm; mã thật gán cuối TX để giữ lock daily_counters ngắn nhất)
 	o := &Order{Channel: "POS", Status: "COMPLETED", PaymentStatus: payStatus, Fulfillment: "IN_STORE", Customer: cust,
 		Subtotal: subtotal, DiscountAmount: in.OrderDiscount + plan.Discount, Total: total,
-		PointsRedeemed: plan.Points, PointsDiscount: plan.Discount, PaidAmount: paid, ChangeAmount: change}
+		PointsRedeemed: plan.Points, PointsDiscount: plan.Discount, PaidAmount: paid, ChangeAmount: change, Einvoice: in.Einvoice}
 	var created, updated time.Time
 	if err := tx.QueryRow(ctx,
 		`INSERT INTO orders (code, channel, status, payment_status, fulfillment, customer_id, customer_name, customer_phone,

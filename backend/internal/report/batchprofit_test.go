@@ -159,3 +159,36 @@ func TestStockValue(t *testing.T) {
 		t.Fatalf("bad group: %d", code)
 	}
 }
+
+// limit/cursor chỉ cắt rows; totals vẫn của toàn bộ dòng; không limit → như cũ (không next_cursor).
+func TestBatchProfitPaging(t *testing.T) {
+	e := newEnv(t)
+	e.seed()
+	day := time.Now().In(time.FixedZone("ICT", 7*3600)).Format("2006-01-02")
+	q := "?from=" + day + "&to=" + day
+	type page struct {
+		Totals     map[string]float64
+		Rows       []map[string]any
+		NextCursor *string `json:"next_cursor"`
+	}
+	var p1, p2 page
+	code, body, _ := e.get(auth.RoleOwner, "/reports/batch-profit"+q+"&limit=1")
+	_ = json.Unmarshal(body, &p1)
+	if code != 200 || len(p1.Rows) != 1 || p1.NextCursor == nil || *p1.NextCursor != "1" || p1.Totals["revenue"] != 30000 {
+		t.Fatalf("page1: %d %s", code, body)
+	}
+	_, body, _ = e.get(auth.RoleOwner, "/reports/batch-profit"+q+"&limit=1&cursor="+*p1.NextCursor)
+	_ = json.Unmarshal(body, &p2)
+	if len(p2.Rows) != 1 || p2.NextCursor != nil || p2.Rows[0]["key"] == p1.Rows[0]["key"] {
+		t.Fatalf("page2: %s", body)
+	}
+	if code, _, _ := e.get(auth.RoleOwner, "/reports/batch-profit"+q+"&limit=501"); code != 422 {
+		t.Fatalf("limit too big: %d", code)
+	}
+	var all page
+	_, body, _ = e.get(auth.RoleOwner, "/reports/batch-profit"+q)
+	_ = json.Unmarshal(body, &all)
+	if len(all.Rows) != 2 || all.NextCursor != nil {
+		t.Fatalf("legacy: %s", body)
+	}
+}

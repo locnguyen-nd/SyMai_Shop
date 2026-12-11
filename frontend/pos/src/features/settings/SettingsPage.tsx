@@ -13,6 +13,8 @@ import { OutboxTab } from './OutboxTab'
 import { MenuTab } from './MenuTab'
 import { LabelsAdmin } from '../labels/LabelsAdmin'
 import { UsersTab } from './UsersTab'
+import { BRAND_PRESETS, DEFAULT_BRAND, brandPalette, isBrandHex } from '@symai/ui'
+import { setBrand } from '../../lib/useBrandSync'
 import { BANKS, SECRET_MASK, changedKeys, type Settings } from './types'
 
 type Tab = 'shop' | 'bank' | 'users' | 'notify' | 'outbox' | 'menu' | 'limits' | 'loyalty' | 'printers' | 'labels' | 'flags'
@@ -63,6 +65,7 @@ function Section({ tab, settings }: { tab: Exclude<Tab, 'users' | 'printers' | '
     onSuccess: (s) => {
       setSaved(true)
       qc.setQueryData(['settings'], s)
+      setBrand(s.brand_color) // áp màu mới ngay trên POS; storefront nhận sau lần build kế tiếp hoặc khi khách tải lại
     },
   })
   const set = (p: Partial<Settings>) => {
@@ -82,6 +85,7 @@ function Section({ tab, settings }: { tab: Exclude<Tab, 'users' | 'printers' | '
         <TextField label="Tên shop" required value={draft.shop_name ?? ''} onChange={(e) => set({ shop_name: e.target.value })} />
         <TextField label="Điện thoại" inputMode="tel" value={draft.shop_phone ?? ''} onChange={(e) => set({ shop_phone: e.target.value })} />
         <TextField label="Địa chỉ" full value={draft.shop_address ?? ''} onChange={(e) => set({ shop_address: e.target.value })} />
+        <BrandColorField value={draft.brand_color} onChange={(v) => set({ brand_color: v })} />
       </FormGrid>
     )
   else if (tab === 'bank')
@@ -156,5 +160,41 @@ function Section({ tab, settings }: { tab: Exclude<Tab, 'users' | 'printers' | '
         <div><Button type="submit" loading={save.isPending} disabled={invalid}>Lưu</Button></div>
       </form>
     </Card>
+  )
+}
+
+/** Chọn 1 màu chủ đạo cho cả storefront và POS/quản trị (settings.brand_color; rỗng = đỏ logo). */
+function BrandColorField({ value, onChange }: { value: string | undefined; onChange: (v: string) => void }) {
+  const cur = isBrandHex(value) ? value : DEFAULT_BRAND
+  const p = brandPalette(cur)
+  return (
+    <fieldset className="m-0 flex flex-col gap-2 border-0 p-0 sm:col-span-full" data-testid="brand-color">
+      <legend className="mb-1 p-0 text-sm font-medium">Màu chủ đạo (dùng chung cho website bán hàng và POS)</legend>
+      <div className="flex flex-wrap items-center gap-2">
+        {BRAND_PRESETS.map((c) => (
+          <button
+            key={c.hex}
+            type="button"
+            aria-label={c.name}
+            aria-pressed={cur.toLowerCase() === c.hex}
+            title={c.name}
+            onClick={() => onChange(c.hex)}
+            className="size-11 rounded-full border-2 border-white shadow outline-offset-2 aria-pressed:outline-2 aria-pressed:outline-ink"
+            style={{ background: c.hex }}
+          />
+        ))}
+        <label className="ml-2 inline-flex min-h-11 items-center gap-2 text-sm">
+          Màu khác
+          <input type="color" aria-label="Chọn màu tùy ý" value={cur} onChange={(e) => onChange(e.target.value)} className="h-11 w-14 cursor-pointer rounded border border-line bg-white p-1" />
+        </label>
+        <button type="button" onClick={() => onChange('')} className="min-h-11 px-2 text-sm underline">Về màu logo</button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-sm" aria-hidden="true">
+        <span className="rounded-lg px-3 py-2 font-semibold text-white" style={{ background: p['700'] }}>Nút mẫu</span>
+        <span className="rounded-lg px-3 py-2 font-semibold" style={{ background: p['50'], color: p['800'] }}>Nhãn mẫu</span>
+        <span className="font-semibold" style={{ color: p['700'] }}>{cur}</span>
+      </div>
+      <p className="m-0 text-sm text-muted">Màu được tự điều chỉnh để chữ trắng trên nút luôn đọc rõ. Bấm Lưu để áp dụng; website cập nhật sau lần build kế tiếp (hoặc khi khách tải lại trang).</p>
+    </fieldset>
   )
 }

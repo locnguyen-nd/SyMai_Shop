@@ -6,10 +6,12 @@ import { queryClient } from './lib/queryClient'
 import { router } from './router'
 import { UpdateBanner } from './components/UpdateBanner'
 import { ConfirmProvider } from './components/Confirm'
+import { useBrandSync } from './lib/useBrandSync'
 
 export function App() {
   const bootstrap = useAuth((s) => s.bootstrap)
   const status = useAuth((s) => s.status)
+  useBrandSync()
   useEffect(() => {
     if (status === 'loading') void bootstrap()
   }, [bootstrap, status])

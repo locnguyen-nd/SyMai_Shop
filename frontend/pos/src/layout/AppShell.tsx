@@ -112,7 +112,10 @@ function isActive(to: string, path: string) {
 function Brand() {
   return (
     <div className="flex items-center justify-between px-5 pt-5 pb-4">
-      <span className="text-lg font-bold text-brand-700">Sỹ Mai Shop</span>
+      <span className="flex items-center gap-2 text-lg font-bold text-brand-700">
+        <img src="/logo-160.webp" width={36} height={36} alt="" className="size-9" />
+        Sỹ Mai Shop
+      </span>
       <Bell />
     </div>
   )

@@ -36,6 +36,7 @@ export function Receipt({ data, paper = 'K80', className }: { data: ReceiptData;
       }}
     >
       <div className="text-center">
+        <img src="/receipt-logo.png" alt="" width={small ? 90 : 120} height={small ? 90 : 120} style={{ display: 'block', margin: '0 auto 4px', imageRendering: 'pixelated' }} />
         <b style={{ fontSize: small ? 14 : 16, lineHeight: '22px' }}>{SHOP_RECEIPT.name}</b>
         <br />
         {SHOP_RECEIPT.tagline}

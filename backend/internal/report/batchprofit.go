@@ -37,6 +37,9 @@ type BatchProfitTotals struct {
 type BatchProfit struct {
 	Totals BatchProfitTotals `json:"totals"`
 	Rows   []BatchProfitRow  `json:"rows"`
+
+	// NextCursor chỉ có khi gọi với limit/cursor (offset trong danh sách dòng); totals luôn tính trên toàn bộ dòng.
+	NextCursor *string `json:"next_cursor,omitempty"`
 }
 
 // BatchProfitQuery là tham số báo cáo.
@@ -172,6 +175,13 @@ func (s *Service) handleBatchProfit(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	if format != "xlsx" {
+		pg, err := httpx.ParsePage(q, maxBatchProfitRows, 500)
+		if err != nil {
+			return err
+		}
+		lo, hi, next := pg.Window(len(res.Rows))
+		res.Rows = res.Rows[lo:hi]
+		res.NextCursor = next
 		httpx.WriteJSON(w, http.StatusOK, res)
 		return nil
 	}

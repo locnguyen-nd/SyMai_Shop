@@ -9,6 +9,8 @@ import { Badge, Card, CardHeader, PageHeader } from '../../components/Card'
 import { Button } from '../../components/Button'
 import { DataTable, type Column } from '../../components/DataTable'
 import { FormGrid, TextField } from '../../components/Field'
+import { Pagination } from '../../components/Pagination'
+import { usePager } from '../../lib/usePager'
 import { STATUS_LABEL, STATUS_TONE, stKeys, useStocktakes, type Stocktake } from './api'
 
 const linkBtn =
@@ -23,7 +25,8 @@ const cols: Column<Stocktake>[] = [
 ]
 
 export function StocktakeListPage() {
-  const q = useStocktakes()
+  const pager = usePager('stocktakes')
+  const q = useStocktakes(pager.cursor, pager.limit)
   const [creating, setCreating] = useState(false)
   return (
     <>
@@ -54,6 +57,7 @@ export function StocktakeListPage() {
             )
           }
         />
+        <Pagination pager={pager} count={q.data?.items?.length ?? 0} nextCursor={q.data?.next_cursor} loading={q.isFetching} />
       </Card>
     </>
   )

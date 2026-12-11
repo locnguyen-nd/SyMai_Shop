@@ -141,8 +141,16 @@ func scanCustomer(row pgx.Row) (*Customer, error) {
 	return &c, nil
 }
 
-// Create tạo khách. canSetLimit: người gọi là OWNER.
-func (s *Service) Create(ctx context.Context, p auth.Principal, in Input) (*Customer, error) {
+// parsed là Input đã kiểm tra và chuẩn hóa.
+type parsed struct {
+	name, phone string
+	limit       int64
+	birthday    *time.Time
+	addr        *string
+}
+
+// parseInput kiểm tra và chuẩn hóa Input dùng chung cho Create/Update.
+func parseInput(in Input) (*parsed, error) {
 	name := strings.TrimSpace(in.Name)
 	var errs []httpx.FieldError
 	if name == "" || len([]rune(name)) > maxNameLen {
@@ -180,12 +188,22 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, in Input) (*Cust
 	if len(errs) > 0 {
 		return nil, httpx.Validation(errs...)
 	}
+	return &parsed{name: name, phone: phone, limit: limit, birthday: birthday, addr: addr}, nil
+}
+
+// Create tạo khách. canSetLimit: người gọi là OWNER.
+func (s *Service) Create(ctx context.Context, p auth.Principal, in Input) (*Customer, error) {
+	v, err := parseInput(in)
+	if err != nil {
+		return nil, err
+	}
+	name, phone, limit, birthday, addr := v.name, v.phone, v.limit, v.birthday, v.addr
 	if limit != 0 && !CanSetDebtLimit(p.Role) {
 		return nil, httpx.Forbidden("only OWNER can set debt_limit")
 	}
 
 	var out *Customer
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err = s.withTx(ctx, func(tx pgx.Tx) error {
 		var id int64
 		if err := tx.QueryRow(ctx,
 			`INSERT INTO customers (phone, name, address, child_birthday, debt_limit) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
@@ -194,6 +212,60 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, in Input) (*Cust
 		}
 		// Mã tự sinh dạng KHxxxxxx theo id (mã KiotViet được giữ nguyên khi import).
 		if _, err := tx.Exec(ctx, `UPDATE customers SET code = 'KH' || lpad(id::text, 6, '0') WHERE id = $1 AND code IS NULL`, id); err != nil {
+			return err
+		}
+		c, err := getCustomer(ctx, tx, id)
+		out = c
+		return err
+	})
+	if err != nil {
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && pe.Code == uniqueViolation && pe.ConstraintName == customerPhoneUniqueKey {
+			return nil, httpx.Conflict(CodePhoneExists, "Số điện thoại đã tồn tại", "a customer with this phone already exists")
+		}
+		return nil, err
+	}
+	return out, nil
+}
+
+// Get trả một khách đang hoạt động.
+func (s *Service) Get(ctx context.Context, id int64) (*Customer, error) {
+	c, err := getCustomer(ctx, s.pool, id)
+	if err != nil {
+		return nil, err
+	}
+	var active bool
+	if err := s.pool.QueryRow(ctx, `SELECT is_active FROM customers WHERE id = $1`, id).Scan(&active); err != nil || !active {
+		return nil, httpx.NotFound("customer not found")
+	}
+	return c, nil
+}
+
+// Update thay tên, SĐT, địa chỉ, ngày sinh bé. debt_limit chỉ OWNER được đổi (vắng = giữ nguyên).
+func (s *Service) Update(ctx context.Context, p auth.Principal, id int64, in Input) (*Customer, error) {
+	v, err := parseInput(in)
+	if err != nil {
+		return nil, err
+	}
+	var out *Customer
+	err = s.withTx(ctx, func(tx pgx.Tx) error {
+		var cur int64
+		var active bool
+		if err := tx.QueryRow(ctx, `SELECT debt_limit, is_active FROM customers WHERE id = $1 FOR UPDATE`, id).Scan(&cur, &active); errors.Is(err, pgx.ErrNoRows) || (err == nil && !active) {
+			return httpx.NotFound("customer not found")
+		} else if err != nil {
+			return err
+		}
+		limit := cur
+		if in.DebtLimit != nil {
+			limit = v.limit
+			if limit != cur && !CanSetDebtLimit(p.Role) {
+				return httpx.Forbidden("only OWNER can set debt_limit")
+			}
+		}
+		if _, err := tx.Exec(ctx,
+			`UPDATE customers SET phone=$2, name=$3, address=$4, child_birthday=$5, debt_limit=$6, updated_at=now() WHERE id=$1`,
+			id, v.phone, v.name, v.addr, v.birthday, limit); err != nil {
 			return err
 		}
 		c, err := getCustomer(ctx, tx, id)

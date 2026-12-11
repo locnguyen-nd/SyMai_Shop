@@ -22,6 +22,8 @@ func Mount(r chi.Router, svc *Service, tm *auth.TokenManager, idem *idempotency.
 		c.Get("/", httpx.Handle(h.List))
 		c.Post("/", httpx.Handle(h.Create))
 		c.Get("/lookup", httpx.Handle(h.Lookup))
+		c.Get("/{id}", httpx.Handle(h.Get))
+		c.Put("/{id}", httpx.Handle(h.Update))
 		c.With(auth.RequireRole(auth.RoleOwner)).Delete("/{id}", httpx.Handle(h.Delete))
 		c.Get("/{id}/history", httpx.Handle(h.History))
 		c.Get("/{id}/debt", httpx.Handle(h.Debt))
@@ -171,5 +173,39 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (h *Handler) Get(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	c, err := h.Svc.Get(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, c)
+	return nil
+}
+
+func (h *Handler) Update(w http.ResponseWriter, r *http.Request) error {
+	p, err := principal(r)
+	if err != nil {
+		return err
+	}
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in Input
+	if err := httpx.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	c, err := h.Svc.Update(r.Context(), p, id, in)
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, c)
 	return nil
 }

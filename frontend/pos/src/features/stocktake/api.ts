@@ -25,8 +25,11 @@ export const stKeys = {
   variance: (id: number) => ['stocktake-variance', id] as const,
 }
 
-export const useStocktakes = () =>
-  useQuery({ queryKey: stKeys.list, queryFn: () => unwrap(api.GET('/inventory/stocktakes', {})) })
+export const useStocktakes = (cursor?: string, limit = 50) =>
+  useQuery({
+    queryKey: [...stKeys.list, cursor, limit],
+    queryFn: () => unwrap(api.GET('/inventory/stocktakes', { params: { query: { cursor, limit } } })),
+  })
 
 export const useStocktake = (id: number) =>
   useQuery({

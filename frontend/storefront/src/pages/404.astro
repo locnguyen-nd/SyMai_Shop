@@ -1,0 +1,21 @@
+---
+import Base from '../layouts/Base.astro'
+import { SHOP, ZALO_URL } from '../lib/config'
+---
+<Base title="Không tìm thấy trang" description="Trang bạn tìm không tồn tại hoặc đã được chuyển." path="/404" noindex>
+  <section class="mx-auto flex max-w-md flex-col items-center gap-3 py-10 text-center">
+    <img src="/logo-160.webp" width="120" height="120" alt="Sỹ Mai Shop" />
+    <h1 class="m-0 text-2xl font-bold">Không tìm thấy trang này</h1>
+    <p class="m-0 text-muted">Sản phẩm hoặc bài viết có thể đã được đổi tên. Mẹ thử tìm lại hoặc nhắn shop nhé.</p>
+    <form action="/danh-muc" method="get" role="search" class="flex w-full gap-2">
+      <label for="nf-q" class="sr-only">Tìm sản phẩm</label>
+      <input id="nf-q" name="q" type="search" placeholder="Tìm sữa, bỉm…" class="input" />
+      <button type="submit" class="btn-primary">Tìm</button>
+    </form>
+    <div class="flex flex-wrap justify-center gap-2">
+      <a href="/" class="inline-flex min-h-11 items-center px-3 font-medium">Về trang chủ</a>
+      <a href="/danh-muc" class="inline-flex min-h-11 items-center px-3 font-medium">Xem danh mục</a>
+      <a href={ZALO_URL} class="inline-flex min-h-11 items-center px-3 font-medium">Zalo {SHOP.hotline}</a>
+    </div>
+  </section>
+</Base>

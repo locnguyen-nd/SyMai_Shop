@@ -53,13 +53,13 @@
 /* Design token Sỹ Mai Shop (đồng bộ pos + design/project/Store*.dc.html) */
 @theme {
   --font-sans: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --color-brand-50: #fdf2f8;
-  --color-brand-100: #fce7f3;
-  --color-brand-300: #f9a8d4;
-  --color-brand-400: #f472b6;
-  --color-brand-600: #db2777;
-  --color-brand-700: #be185d;
-  --color-brand-800: #9d174d;
+  --color-brand-50: #fdf2f2;
+  --color-brand-100: #fae6e6;
+  --color-brand-300: #eea0a1;
+  --color-brand-400: #e46b6c;
+  --color-brand-600: #de4446;
+  --color-brand-700: #d92b2d;
+  --color-brand-800: #ae2224;
   --color-mint-50: #ecfdf5;
   --color-mint-400: #34d399;
   --color-mint-600: #059669;

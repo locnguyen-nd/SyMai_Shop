@@ -464,6 +464,8 @@ export interface paths {
                 query?: {
                     product_id?: number;
                     expiry_before?: string;
+                    cursor?: components["parameters"]["Cursor"];
+                    limit?: components["parameters"]["Limit"];
                 };
                 header?: never;
                 path?: never;
@@ -471,7 +473,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description OK */
+                /** @description Thứ tự FEFO (product_id, HSD, id). Không gửi limit/cursor: tối đa 1000 lô như cũ; có limit/cursor: thêm next_cursor (id lô cuối trang trước). */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -479,6 +481,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             items?: components["schemas"]["Batch"][];
+                            next_cursor?: string | null;
                         };
                     };
                 };
@@ -6062,6 +6065,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/campaigns/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description OWNER, STAFF. Tổng quan trang Chiến dịch tính ở server, gộp 5 loại (wheel = vòng quay + quay số, gift, promo, flash, voucher).
+         *     Trạng thái chuẩn hóa: running | upcoming | ended | paused | draft. KPI: `participations` (lượt quay + số đã cấp + lượt dùng voucher, 30 ngày),
+         *     `revenue_30d` (VND, đơn có voucher/khuyến mãi/quà, không tính hủy/trả), `budget_remaining` (VND, vòng quay đang chạy),
+         *     `expiring_soon` (đang chạy, còn ≤ 3 ngày). `ending_soon` tối đa 5 chiến dịch.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HubOverview"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/campaigns/unified": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description OWNER, STAFF. Danh sách hợp nhất 5 loại: đang chạy trước, rồi sắp chạy, tạm dừng, nháp, đã kết thúc; cùng trạng thái hết hạn sớm trước
+         *     (đã kết thúc: mới nhất trước). `limit` mặc định 50, tối đa 200; `cursor` = `next_cursor` trang trước (chuỗi mờ). `q` tìm theo tên (không phân biệt hoa thường).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "running" | "upcoming" | "ended" | "paused" | "draft";
+                    kind?: "wheel" | "gift" | "promo" | "flash" | "voucher";
+                    q?: string;
+                    limit?: number;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["HubRow"][];
+                            next_cursor: string | null;
+                        };
+                    };
+                };
+                422: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/campaigns/{id}": {
         parameters: {
             query?: never;
@@ -8259,11 +8352,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description OWNER, STAFF. Tối đa 200 phiên, mới nhất trước. */
+        /** @description OWNER, STAFF. Mới nhất trước; không gửi limit trả tối đa 200 phiên. cursor = id phiên cuối trang trước. */
         get: {
             parameters: {
                 query?: {
                     status?: "COUNTING" | "REVIEW" | "APPLIED" | "CANCELLED";
+                    cursor?: components["parameters"]["Cursor"];
+                    limit?: components["parameters"]["Limit"];
                 };
                 header?: never;
                 path?: never;
@@ -8279,6 +8374,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             items?: components["schemas"]["Stocktake"][];
+                            next_cursor?: string | null;
                         };
                     };
                 };
@@ -8513,6 +8609,9 @@ export interface paths {
             parameters: {
                 query?: {
                     filter?: "all" | "over" | "short" | "uncounted" | "matched";
+                    cursor?: components["parameters"]["Cursor"];
+                    /** @description Không gửi: toàn bộ dòng như cũ. cursor = offset (số dòng đã bỏ qua) trong danh sách đã lọc. */
+                    limit?: number;
                 };
                 header?: never;
                 path: {
@@ -8536,6 +8635,8 @@ export interface paths {
                                 short_value?: number;
                             };
                             items?: components["schemas"]["VarianceLine"][];
+                            /** @description Chỉ có khi gọi với limit/cursor */
+                            next_cursor?: string | null;
                         };
                     };
                 };
@@ -8959,6 +9060,9 @@ export interface paths {
                     /** @description Chỉ dòng lãi gộp âm */
                     negative_only?: boolean;
                     format?: "json" | "xlsx";
+                    cursor?: components["parameters"]["Cursor"];
+                    /** @description Chỉ cho json. Không gửi: toàn bộ rows. cursor = offset trong rows; totals luôn của toàn bộ dòng. */
+                    limit?: number;
                 };
                 header?: never;
                 path?: never;
@@ -9573,6 +9677,59 @@ export interface components {
             is_active?: boolean;
             product_count?: number;
         };
+        /** @description Chỉ số chính theo loại. `label` là mã để client tự định dạng - budget (VND đã chi / tổng ngân sách), numbers (số đã cấp / dải số), gifts (quà đã tặng / quota), items (số mục khuyến mãi), slots (suất flash đã bán / tổng suất), uses (lượt dùng voucher / tổng lượt). */
+        HubMetric: {
+            /** @enum {string} */
+            label: "budget" | "numbers" | "gifts" | "items" | "slots" | "uses";
+            /** Format: int64 */
+            value: number;
+            /** Format: int64 */
+            total: number | null;
+        };
+        HubRow: {
+            /** @enum {string} */
+            kind: "wheel" | "gift" | "promo" | "flash" | "voucher";
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @enum {string} */
+            status: "running" | "upcoming" | "ended" | "paused" | "draft";
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            headline_metric: components["schemas"]["HubMetric"];
+            progress_pct: number | null;
+        };
+        HubOverview: {
+            counts: {
+                [key: string]: number;
+            };
+            by_kind: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            kpis: {
+                /** Format: int64 */
+                participations: number;
+                /** Format: int64 */
+                revenue_30d: number;
+                /** Format: int64 */
+                budget_remaining: number;
+                /** Format: int64 */
+                expiring_soon: number;
+            };
+            ending_soon: {
+                /** @enum {string} */
+                kind: "wheel" | "gift" | "promo" | "flash" | "voucher";
+                /** Format: int64 */
+                id: number;
+                name: string;
+                /** Format: date-time */
+                ends_at: string;
+            }[];
+        };
         Campaign: {
             id?: number;
             /** @enum {string} */
@@ -9787,6 +9944,11 @@ export interface components {
              * @example labels,migrate
              */
             menu_hidden?: string;
+            /**
+             * @description Màu chủ đạo #RRGGBB dùng chung cho storefront và POS/quản trị; rỗng = đỏ logo (#d92b2d). Có trong /settings/public.
+             * @example #d92b2d
+             */
+            brand_color?: string;
             /**
              * @description Link Messenger (m.me), ?ref=order_<mã> được thêm ở client. Rỗng → client dùng shop_facebook_url cho nút Messenger (không gắn ref)
              * @example https://m.me/<page>
@@ -10032,6 +10194,8 @@ export interface components {
             }[];
         };
         BatchProfit: {
+            /** @description Chỉ có khi gọi với limit/cursor */
+            next_cursor?: string | null;
             totals?: {
                 revenue?: number;
                 cogs?: number;

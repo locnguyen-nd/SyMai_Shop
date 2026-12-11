@@ -2,3 +2,4 @@ export { LABEL_COLORS, LABEL_COLOR_KEYS, colorOf, type LabelColorKey } from './c
 export { LABEL_ICONS, LABEL_ICON_KEYS, iconPath, isKnownIcon, type LabelIconKey } from './icons'
 export { LabelGlyph, LabelIcon, type LabelIconProps, type LabelLike } from './LabelIcon'
 export { MAX_CARD_ICONS, splitCardLabels } from './cardLabels'
+export { BRAND_PRESETS, BRAND_STORAGE_KEY, DEFAULT_BRAND, applyBrand, brandCss, brandPalette, contrastOnWhite, isBrandHex, normalizeBrand, type BrandPalette } from './brand'

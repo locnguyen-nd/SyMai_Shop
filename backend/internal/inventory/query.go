@@ -46,20 +46,30 @@ type BatchFilter struct {
 	ProductID    *int64
 	ExpiryBefore *time.Time
 	IncludeEmpty bool
+
+	// AfterID/Limit: phân trang cursor (id lô cuối trang trước). Limit=0 → không phân trang, tối đa maxBatchRows.
+	AfterID int64
+	Limit   int
 }
 
 const maxBatchRows = 1000
 
 // ListBatches liệt kê lô (mặc định chỉ lô còn tồn), sắp theo product_id, HSD (NULL cuối), id.
 func (s *Service) ListBatches(ctx context.Context, role auth.Role, f BatchFilter) ([]Batch, error) {
+	fetch := maxBatchRows
+	if f.Limit > 0 {
+		fetch = f.Limit + 1
+	}
 	rows, err := s.pool.Query(ctx,
 		`SELECT b.id, b.product_id, p.name, b.batch_code, b.expiry_date, b.qty_on_hand, b.unit_cost, b.is_blocked
 		   FROM stock_batches b JOIN products p ON p.id = b.product_id
 		  WHERE ($1::bigint IS NULL OR b.product_id = $1)
 		    AND ($2::date IS NULL OR (b.expiry_date IS NOT NULL AND b.expiry_date < $2))
 		    AND ($3 OR b.qty_on_hand > 0)
+		    AND ($5::bigint = 0 OR (b.product_id, (b.expiry_date IS NULL), COALESCE(b.expiry_date, 'infinity'::date), b.id) >
+		        (SELECT a.product_id, (a.expiry_date IS NULL), COALESCE(a.expiry_date, 'infinity'::date), a.id FROM stock_batches a WHERE a.id = $5))
 		  ORDER BY b.product_id, b.expiry_date NULLS LAST, b.id
-		  LIMIT $4`, f.ProductID, f.ExpiryBefore, f.IncludeEmpty, maxBatchRows)
+		  LIMIT $4`, f.ProductID, f.ExpiryBefore, f.IncludeEmpty, fetch, f.AfterID)
 	if err != nil {
 		return nil, err
 	}

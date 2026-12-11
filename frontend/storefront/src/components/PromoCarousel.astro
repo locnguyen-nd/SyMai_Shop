@@ -8,7 +8,9 @@ const { slides } = Astro.props
     {slides.map((s, i) => (
       <li class="relative aspect-[16/8] w-full flex-none snap-center overflow-hidden bg-gradient-to-br from-brand-700 to-brand-400 md:aspect-[16/6]" aria-roledescription="slide" aria-label={`${i + 1} / ${slides.length}`} data-slide>
         <a href={s.href} class="absolute inset-0 flex flex-col justify-end gap-1 p-4 text-white no-underline md:p-8">
-          {s.image && <img src={s.image} alt="" class="absolute inset-0 -z-10 h-full w-full object-cover" loading={i === 0 ? 'eager' : 'lazy'} decoding="async" fetchpriority={i === 0 ? 'high' : 'auto'} />}
+          {/* Dự phòng khi chưa có ảnh/ảnh lỗi: logo mờ trên nền màu chủ đạo */}
+          <img src="/logo-160.webp" alt="" width="160" height="160" class="pointer-events-none absolute right-4 top-4 -z-20 size-24 opacity-20 brightness-0 invert md:size-44" aria-hidden="true" />
+          {s.image && <img data-slide-img src={s.image} alt="" class="absolute inset-0 -z-10 h-full w-full object-cover" loading={i === 0 ? 'eager' : 'lazy'} decoding="async" fetchpriority={i === 0 ? 'high' : 'auto'} />}
           <span class="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-t from-black/65 via-black/15 to-transparent"></span>
           {s.badge && <span class="self-start rounded-full bg-white/25 px-2.5 py-0.5 text-xs font-medium backdrop-blur">{s.badge}</span>}
           {i === 0 ? <h1 class="m-0 text-xl font-bold leading-tight md:text-4xl">{s.title}</h1> : <h2 class="m-0 text-xl font-bold leading-tight md:text-4xl">{s.title}</h2>}
@@ -34,6 +36,12 @@ const { slides } = Astro.props
     const track = root.querySelector<HTMLElement>('[data-track]')!
     const slides = [...root.querySelectorAll<HTMLElement>('[data-slide]')]
     const dots = [...root.querySelectorAll<HTMLElement>('[data-dot]')]
+    // Ảnh banner lỗi (chưa upload R2, sai đường dẫn): gỡ ảnh để hiện nền dự phòng thay vì khung trống
+    const drop = (img: Element) => img.remove()
+    root.querySelectorAll<HTMLImageElement>('img[data-slide-img]').forEach((img) => {
+      if (img.complete && img.naturalWidth === 0) drop(img)
+      else img.addEventListener('error', () => drop(img), { once: true })
+    })
     if (slides.length < 2) return
     let cur = 0
     const mark = () => dots.forEach((d, i) => d.setAttribute('aria-current', String(i === cur)))

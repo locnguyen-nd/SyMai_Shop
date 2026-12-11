@@ -33,6 +33,7 @@ const TABS = [
 type NumKey =
   | 'staff_max_discount_pct' | 'return_window_days' | 'ocr_daily_limit' | 'receipt_price_variance_pct' | 'pin_max_attempts'
   | 'pin_lock_minutes' | 'reservation_hours' | 'loyalty_earn_per_vnd' | 'loyalty_redeem_vnd_per_point' | 'loyalty_redeem_max_pct'
+  | 'voucher_max_per_phone_per_day'
 
 /** /settings (OWNER). GET /settings + PATCH /settings (chỉ gửi khóa đã đổi); khóa bí mật trả `***`. */
 export function SettingsPage() {
@@ -119,6 +120,7 @@ function Section({ tab, settings }: { tab: Exclude<Tab, 'users' | 'printers' | '
         {num('pin_max_attempts', 'Số lần nhập sai PIN tối đa', 'Tối thiểu 3')}
         {num('pin_lock_minutes', 'Thời gian khóa sau khi sai (phút)')}
         {num('reservation_hours', 'Giữ hàng đơn web chưa thanh toán (giờ)')}
+        {num('voucher_max_per_phone_per_day', 'Số mã giảm giá / khách / ngày', 'Tính theo SĐT, giờ Việt Nam. Mặc định 1; 0 = không giới hạn')}
       </FormGrid>
     )
   else if (tab === 'loyalty')

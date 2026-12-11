@@ -22,6 +22,9 @@ func (s *Service) CompleteHook() order.Hook {
 		if o == nil || o.Total <= 0 {
 			return nil
 		}
+		if cfg, err := s.hookConfig(ctx, tx); err != nil || !cfg.Active() {
+			return nil // tắt: không phát sinh thêm truy vấn nào
+		}
 		wanted := false
 		var buyer *Buyer
 		if r := o.Einvoice; r != nil {

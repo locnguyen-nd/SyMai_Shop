@@ -29,15 +29,24 @@ type Service struct {
 	cfgExp time.Time
 }
 
-// hookConfig đọc cấu hình qua pool (ngoài TX của đơn) có cache ngắn.
-func (s *Service) hookConfig(ctx context.Context) (Config, error) {
+// hookConfig đọc cấu hình có cache ngắn. Khi cache hết hạn, đọc bằng chính TX của đơn (trong savepoint):
+// TUYỆT ĐỐI không lấy kết nối thứ hai từ pool trong lúc TX đang giữ một kết nối (nhiều đơn đồng thời sẽ cạn pool và treo).
+func (s *Service) hookConfig(ctx context.Context, tx pgx.Tx) (Config, error) {
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
 	if ConfigCacheTTL > 0 && s.Now().Before(s.cfgExp) {
 		return s.cfg, nil
 	}
-	c, err := LoadConfig(ctx, s.pool)
+	sp, err := tx.Begin(ctx)
 	if err != nil {
+		return Config{}, err
+	}
+	c, err := LoadConfig(ctx, sp)
+	if err != nil {
+		_ = sp.Rollback(ctx)
+		return Config{}, err
+	}
+	if err := sp.Commit(ctx); err != nil {
 		return Config{}, err
 	}
 	s.cfg, s.cfgExp = c, s.Now().Add(ConfigCacheTTL)
@@ -77,7 +86,7 @@ func backoff(n int) time.Duration {
 // EnqueueIssue thêm bản ghi ISSUE cho đơn theo chế độ cấu hình. Chạy được trong TX của đơn: mọi lỗi được nuốt
 // trong savepoint để KHÔNG làm hỏng đơn. wanted: khách/thu ngân yêu cầu; buyer: người mua (nil = lấy từ orders.einvoice_buyer).
 func (s *Service) EnqueueIssue(ctx context.Context, tx pgx.Tx, orderID int64, wanted bool, buyer *Buyer, by *int64) (created bool, err error) {
-	cfg, cerr := s.hookConfig(ctx)
+	cfg, cerr := s.hookConfig(ctx, tx)
 	if cerr != nil {
 		s.Log.Warn("einvoice config load failed", "err", cerr)
 		return false, nil
@@ -139,7 +148,7 @@ func (s *Service) enqueueIssue(ctx context.Context, q querier, cfg Config, order
 // EnqueueReplace thêm bản ghi REPLACE (hoặc ADJUST khi trả toàn bộ) sau khi trả hàng / sửa người mua.
 // Nếu đã có bản ghi chờ xử lý thì giữ nguyên (dựng lại theo trạng thái mới nhất lúc gửi). Chạy trong savepoint, nuốt lỗi.
 func (s *Service) EnqueueReplace(ctx context.Context, tx pgx.Tx, orderID, returnID int64, full bool, by *int64) (err error) {
-	if c, cerr := s.hookConfig(ctx); cerr != nil || !c.Enabled {
+	if c, cerr := s.hookConfig(ctx, tx); cerr != nil || !c.Enabled {
 		return nil // cờ tắt: không chạm DB
 	}
 	sp, err := tx.Begin(ctx)

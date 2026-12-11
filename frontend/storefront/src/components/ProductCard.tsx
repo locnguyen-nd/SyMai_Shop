@@ -176,7 +176,7 @@ export function ProductCard({ product, eager, onAdd }: Props) {
               src={p.image}
               srcSet={imgSrcSet(p.image)}
               sizes="(min-width:1024px) 25vw, 50vw"
-              alt=""
+              alt={p.name}
               width={400}
               height={400}
               loading={eager ? 'eager' : 'lazy'}

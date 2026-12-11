@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => ({
       registerType: 'prompt',
       // Bản mock dùng service worker của MSW → tắt PWA SW để không đụng nhau.
       disable: mode === 'mock',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon.png', 'logo-160.webp', 'receipt-logo.png'],
       manifest: {
         name: 'Sỹ Mai Shop — Bán hàng & Quản lý',
         short_name: 'Sỹ Mai POS',

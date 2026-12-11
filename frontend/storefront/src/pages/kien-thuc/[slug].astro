@@ -4,6 +4,7 @@ import { ProductCard } from '../../components/ProductCard'
 import { fetchPostSlugs, type Post } from '../../lib/data'
 import { formatDate, formatVND } from '../../lib/format'
 import { SITE_NAME, SITE_URL, ZALO_URL } from '../../lib/config'
+import { breadcrumbJsonLd } from '../../lib/seo'
 
 export async function getStaticPaths() {
   const posts = await fetchPostSlugs()
@@ -13,20 +14,30 @@ interface Props { post: Post }
 const { post: p } = Astro.props
 const url = `${SITE_URL}/kien-thuc/${p.slug}`
 const share = encodeURIComponent(url)
-const jsonLd = {
+const articleLd = {
   '@context': 'https://schema.org',
   '@type': 'Article',
   headline: p.seo_title ?? p.title,
+  inLanguage: 'vi-VN',
+  dateModified: p.published_at,
   description: p.seo_description ?? p.excerpt,
   image: p.cover_url ? [new URL(p.cover_url, SITE_URL).toString()] : undefined,
   datePublished: p.published_at,
   author: { '@type': 'Organization', name: SITE_NAME },
-  publisher: { '@type': 'Organization', name: SITE_NAME },
+  publisher: { '@type': 'Organization', name: SITE_NAME, logo: { '@type': 'ImageObject', url: `${SITE_URL}/icon-512.png` } },
   mainEntityOfPage: url,
 }
+const jsonLd = [
+  articleLd,
+  breadcrumbJsonLd([
+    { name: 'Trang chủ', path: '/' },
+    { name: 'Kiến thức', path: '/kien-thuc' },
+    { name: p.title ?? '', path: `/kien-thuc/${p.slug}` },
+  ]),
+]
 const inline = p.products[0]
 ---
-<Base title={p.seo_title ?? p.title!} description={p.seo_description ?? p.excerpt ?? undefined} image={p.cover_url ?? undefined} path={`/kien-thuc/${p.slug}`} nav="blog" jsonLd={jsonLd}>
+<Base title={p.seo_title ?? p.title!} description={p.seo_description ?? p.excerpt ?? undefined} image={p.cover_url ?? undefined} path={`/kien-thuc/${p.slug}`} nav="blog" ogType="article" jsonLd={jsonLd}>
   <a href="/kien-thuc" class="mb-2 inline-flex min-h-11 items-center gap-1 font-medium text-ink no-underline">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18 9 12l6-6"/></svg>Kiến thức
   </a>

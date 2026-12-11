@@ -354,6 +354,7 @@ func RenderReceipt(d ReceiptData, shop Shop, paperMM int) (*image.Gray, error) {
 	}
 	l := &layout{w: w}
 	l.space(6)
+	l.logo()
 	if shop.Name != "" {
 		l.center(f.title, shop.Name)
 	}

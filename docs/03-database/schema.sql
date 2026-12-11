@@ -17,6 +17,7 @@
 --         (cột/kiểu giữ nguyên nên v_net_profit_month vẫn dùng được). product_groups/products.group_id/variant_values đã khớp migration 0250_product_groups.sql (không đổi schema).
 --         Ghi chú: vouchers.usage_limit hiển thị ở API là `total_limit`; promotion_items.per_order_limit lưu `per_customer_limit` của flash sale. Số migration kế: 0290+.
 --   v0.7.2 Đồng bộ migration 0285_loyalty_redeem.sql: loyalty_entry_type thêm REFUND, ux_loyalty_redeem_once, ix_loyalty_expiry. API 0.7.2 không đổi schema DB (post_categories/posts đã có từ 0001).
+--   v0.8.0 Hóa đơn điện tử: einvoices, orders.einvoice_wanted/einvoice_buyer, customers.invoice_info; settings einvoice_*, cờ einvoice. Migration 0300_einvoices.sql.
 -- =====================================================================
 
 CREATE EXTENSION IF NOT EXISTS unaccent;
@@ -1382,3 +1383,40 @@ INSERT INTO settings(key, value) VALUES
   ('ocr_model',          '"gemini-2.5-flash-lite"'),
   ('ocr_daily_limit',    '30')
 ON CONFLICT (key) DO NOTHING;
+
+-- ---------------------------------------------------------------------
+-- 21. v0.8.0 — hóa đơn điện tử (migration 0300_einvoices.sql; docs/06-integrations/einvoice.md mục 6)
+-- ---------------------------------------------------------------------
+CREATE TYPE einvoice_status AS ENUM ('PENDING','SUBMITTED','ISSUED','FAILED','NEEDS_ACTION','CANCELLED','SKIPPED');
+CREATE TYPE einvoice_kind   AS ENUM ('ISSUE','REPLACE','ADJUST','CANCEL');   -- CANCEL chưa dùng (SePay không có API hủy)
+CREATE TABLE einvoices (
+    id              BIGSERIAL PRIMARY KEY,
+    order_id        BIGINT NOT NULL REFERENCES orders(id),
+    return_id       BIGINT REFERENCES order_returns(id),           -- bản sinh từ trả hàng
+    parent_id       BIGINT REFERENCES einvoices(id),               -- hóa đơn gốc của REPLACE/ADJUST
+    kind            einvoice_kind NOT NULL DEFAULT 'ISSUE',
+    status          einvoice_status NOT NULL DEFAULT 'PENDING',
+    provider        TEXT NOT NULL,                                  -- sepay | mock
+    reference_code  TEXT NOT NULL UNIQUE,                           -- idempotency key: mã đơn; -R{n} thay thế; -DC{n} điều chỉnh
+    tracking_code   TEXT,
+    provider_state  JSONB NOT NULL DEFAULT '{}',                    -- {stage, tracking} để Check tiếp
+    template_code   TEXT, series TEXT, invoice_no TEXT,
+    lookup_code     TEXT, lookup_url TEXT, pdf_url TEXT, xml_url TEXT,
+    total_amount    BIGINT NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
+    buyer           JSONB NOT NULL DEFAULT '{}',                    -- {name, tax_code, address, email, phone}; rỗng = Bán cho người tiêu dùng
+    reason          TEXT,
+    attempts        SMALLINT NOT NULL DEFAULT 0,
+    next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_error      TEXT, last_error_code TEXT,
+    issued_at       TIMESTAMPTZ,
+    created_by      BIGINT REFERENCES users(id),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX ux_einvoice_one_issue ON einvoices(order_id) WHERE kind = 'ISSUE' AND status <> 'CANCELLED';
+CREATE INDEX ix_einvoice_due ON einvoices(next_attempt_at) WHERE status IN ('PENDING','SUBMITTED');
+CREATE INDEX ix_einvoice_order ON einvoices(order_id);
+CREATE INDEX ix_einvoice_status ON einvoices(status, created_at DESC);
+ALTER TABLE orders ADD COLUMN einvoice_wanted BOOLEAN NOT NULL DEFAULT false;   -- khách/thu ngân yêu cầu xuất (chế độ ON_REQUEST)
+ALTER TABLE orders ADD COLUMN einvoice_buyer  JSONB;
+ALTER TABLE customers ADD COLUMN invoice_info JSONB;                            -- MST/tên đơn vị lưu để tự điền lần sau

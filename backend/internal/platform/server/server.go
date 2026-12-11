@@ -17,6 +17,7 @@ import (
 	"github.com/symaishop/symaishop/internal/cash"
 	"github.com/symaishop/symaishop/internal/catalog"
 	"github.com/symaishop/symaishop/internal/customer"
+	"github.com/symaishop/symaishop/internal/einvoice"
 	"github.com/symaishop/symaishop/internal/inventory"
 	"github.com/symaishop/symaishop/internal/label"
 	"github.com/symaishop/symaishop/internal/loyalty"
@@ -130,10 +131,12 @@ func New(d Deps) *chi.Mux {
 			_, err := printing.AutoPrintPacking(ctx, tx, orderID)
 			return err
 		})
-		orderSvc.AfterComplete = append(orderSvc.AfterComplete, loyalty.EarnHook(time.Now))
-		orderSvc.AfterReturn = append(orderSvc.AfterReturn, loyalty.ReverseHook())
+		einvSvc := einvoice.NewService(d.Pool, d.Log)
+		orderSvc.AfterComplete = append(orderSvc.AfterComplete, loyalty.EarnHook(time.Now), einvSvc.CompleteHook())
+		orderSvc.AfterReturn = append(orderSvc.AfterReturn, loyalty.ReverseHook(), einvSvc.ReturnHook())
 		orderSvc.AfterCancel = append(orderSvc.AfterCancel, loyalty.CancelHook())
 		order.Mount(v1, orderSvc, d.Tokens, d.Idempotency)
+		einvoice.Mount(v1, einvSvc, d.Tokens)
 		shift.Mount(v1, shift.NewService(d.Pool), d.Tokens, d.Idempotency)
 		report.Mount(v1, report.NewService(d.Pool), d.Tokens)
 		supplier.Mount(v1, supplier.NewService(d.Pool), d.Tokens, d.Idempotency)

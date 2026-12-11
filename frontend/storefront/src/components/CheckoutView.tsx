@@ -8,14 +8,14 @@ import { voucherSaving, voucherShortfall } from '../lib/vouchers'
 import { turnstileErrorMessage } from '../lib/campaigns'
 import { CUTOFF_TEXT, FREE_SHIP_TEXT } from '../lib/config'
 import type { Voucher } from '../lib/data'
-import { ApiError, createOrder, validateVoucher, getTurnstileToken, preloadTurnstile, newIdempotencyKey, shortagesOf, type OrderPayload } from '../lib/api'
+import { ApiError, createOrder, getEinvoiceMode, validateVoucher, getTurnstileToken, preloadTurnstile, newIdempotencyKey, shortagesOf, type OrderPayload } from '../lib/api'
 import { loadContact, loadRedeem, loadSavedVouchers, saveContact, saveLastOrder, type RedeemSession } from '../lib/storage'
 import { FLAGS } from '../lib/flags'
 import { useQuote } from '../lib/useQuote'
 import { mergeGifts } from '../lib/gifts'
 import { CartGiftLines, GiftNotices } from './GiftPromo'
 
-type Errors = Partial<Record<'name' | 'phone' | 'address' | 'form', string>>
+type Errors = Partial<Record<'name' | 'phone' | 'address' | 'form' | 'tax_code' | 'invEmail', string>>
 
 /** Giỏ hàng + checkout 1 trang, không tài khoản (C-03). */
 interface Props {
@@ -32,6 +32,10 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
   const [fulfillment, setFulfillment] = useState<'DELIVERY' | 'PICKUP'>('DELIVERY')
   const [payment, setPayment] = useState<'COD' | 'BANK_TRANSFER'>('COD')
   const [note, setNote] = useState('')
+  // Hóa đơn điện tử: hiện form khi shop bật (ON_REQUEST = khách chọn; ALL = shop tự xuất, thông tin người mua tùy chọn).
+  const [einvMode, setEinvMode] = useState<'OFF' | 'ON_REQUEST' | 'ALL'>('OFF')
+  const [invWanted, setInvWanted] = useState(false)
+  const [inv, setInv] = useState({ tax_code: '', name: '', address: '', email: '' })
   const [errors, setErrors] = useState<Errors>({})
   const [busy, setBusy] = useState(false)
   // Idempotency-Key giữ nguyên khi bấm lại với cùng nội dung (timeout/mạng chập chờn).
@@ -41,6 +45,7 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
   const [savedCodes, setSavedCodes] = useState<string[]>([])
   const [redeem, setRedeem] = useState<RedeemSession | null>(null)
   const [points, setPoints] = useState(0)
+  const invOn = einvMode === 'ALL' || (einvMode === 'ON_REQUEST' && invWanted)
   const keyRef = useRef<{ sig: string; key: string } | null>(null)
   // Quà tặng kèm: server tính, client chỉ hiển thị (debounce theo giỏ).
   const { quote } = useQuote(lines, ready)
@@ -56,6 +61,7 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
     setSavedCodes(loadSavedVouchers())
     setRedeem(loadRedeem())
     preloadTurnstile()
+    void getEinvoiceMode().then(setEinvMode)
   }, [])
   const began = useRef(false)
   useEffect(() => {
@@ -106,6 +112,10 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
     if (!name.trim()) e.name = 'Vui lòng nhập họ tên'
     if (!isValidVnPhone(phone)) e.phone = 'Số điện thoại không hợp lệ (vd 0912 345 678)'
     if (fulfillment === 'DELIVERY' && !address.trim()) e.address = 'Vui lòng nhập địa chỉ giao hàng'
+    if (invOn) {
+      if (inv.tax_code.trim() && !/^(\d{10}|\d{13})$/.test(inv.tax_code.trim())) e.tax_code = 'Mã số thuế gồm 10 hoặc 13 chữ số'
+      if (inv.email.trim() && !/^\S+@\S+\.\S+$/.test(inv.email.trim())) e.invEmail = 'Email chưa đúng'
+    }
     return e
   }
 
@@ -136,6 +146,9 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
       voucher_code: voucherRes?.code,
       points_redeem: points > 0 && redeem ? points : undefined,
       redeem_token: points > 0 && redeem ? redeem.token : undefined,
+      einvoice: invOn
+        ? { wanted: true, buyer_name: inv.name.trim() || undefined, tax_code: inv.tax_code.trim() || undefined, address: inv.address.trim() || undefined, email: inv.email.trim() || undefined }
+        : undefined,
     }
     const sig = JSON.stringify({ ...body, turnstile_token: undefined })
     if (keyRef.current?.sig !== sig) keyRef.current = { sig, key: newIdempotencyKey() }
@@ -352,6 +365,41 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
           Ghi chú
           <input className="input text-ink" placeholder="Giờ giao, lời nhắn…" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
         </label>
+        {einvMode !== 'OFF' && (
+          <fieldset className="m-0 flex flex-col gap-2 rounded-[10px] border border-line p-3" data-testid="einvoice-form">
+            <legend className="px-1 text-sm text-muted">Hóa đơn điện tử</legend>
+            {einvMode === 'ON_REQUEST' ? (
+              <label className="flex min-h-11 items-center gap-2">
+                <input type="checkbox" className="h-5 w-5 accent-brand-700" checked={invWanted} onChange={(e) => setInvWanted(e.target.checked)} />
+                Tôi cần xuất hóa đơn
+              </label>
+            ) : (
+              <p className="m-0 text-sm text-muted">Shop sẽ xuất hóa đơn điện tử cho đơn này. Nhập thông tin bên dưới nếu cần hóa đơn công ty.</p>
+            )}
+            {invOn && (
+              <div className="flex flex-col gap-2">
+                <label className="flex flex-col gap-1 text-sm text-muted">
+                  Mã số thuế (bỏ trống nếu mua cá nhân)
+                  <input className="input text-ink" inputMode="numeric" maxLength={13} value={inv.tax_code} aria-invalid={!!errors.tax_code} onChange={(e) => setInv({ ...inv, tax_code: e.target.value.replace(/\D/g, '') })} />
+                  {errors.tax_code && <span role="alert" className="text-red-700">{errors.tax_code}</span>}
+                </label>
+                <label className="flex flex-col gap-1 text-sm text-muted">
+                  Tên công ty / người mua
+                  <input className="input text-ink" value={inv.name} onChange={(e) => setInv({ ...inv, name: e.target.value })} maxLength={200} />
+                </label>
+                <label className="flex flex-col gap-1 text-sm text-muted">
+                  Địa chỉ trên hóa đơn
+                  <input className="input text-ink" value={inv.address} onChange={(e) => setInv({ ...inv, address: e.target.value })} maxLength={300} />
+                </label>
+                <label className="flex flex-col gap-1 text-sm text-muted">
+                  Email nhận hóa đơn
+                  <input className="input text-ink" type="email" value={inv.email} aria-invalid={!!errors.invEmail} onChange={(e) => setInv({ ...inv, email: e.target.value })} />
+                  {errors.invEmail && <span role="alert" className="text-red-700">{errors.invEmail}</span>}
+                </label>
+              </div>
+            )}
+          </fieldset>
+        )}
         {FLAGS.voucher && (
           <div className="flex flex-col gap-1.5 text-sm text-muted">
             <label htmlFor="voucher">Mã giảm giá</label>

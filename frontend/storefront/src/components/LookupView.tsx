@@ -70,6 +70,16 @@ export default function LookupView() {
               {res.paid_amount ? ` (${formatVND(res.paid_amount)})` : ''}
             </p>
           )}
+          {res.einvoice?.status === 'ISSUED' && res.einvoice.invoice_no ? (
+            <p className="m-0 text-sm" data-testid="lookup-einvoice">
+              Hóa đơn điện tử: <b>{res.einvoice.series} {res.einvoice.invoice_no}</b>
+              {res.einvoice.lookup_url && (
+                <> · <a className="font-semibold text-brand-700" href={res.einvoice.lookup_url} target="_blank" rel="noreferrer noopener">Tra cứu hóa đơn</a></>
+              )}
+            </p>
+          ) : res.einvoice || res.einvoice_requested ? (
+            <p className="m-0 text-sm text-muted" data-testid="lookup-einvoice">Hóa đơn điện tử: shop đang xuất, vui lòng quay lại sau ít phút.</p>
+          ) : null}
           <p className="m-0 text-sm text-mint-800">{FREE_SHIP_TEXT}</p>
           {res.total != null && (
             <p className="m-0">

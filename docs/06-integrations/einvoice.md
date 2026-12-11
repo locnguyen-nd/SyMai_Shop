@@ -1,6 +1,12 @@
 # Hóa đơn điện tử (HĐĐT) — plan tích hợp (v0.8, 11/12/2026)
 
-Trạng thái: ĐỀ XUẤT, chờ chủ shop chốt mục 9. Phạm vi go-live 10/01/2027 (ngoại lệ sau khi đã chốt tính năng 11/12). Thay thế giả định A8 ("không cần HĐĐT").
+Trạng thái: **ĐÃ CHỐT 11/12/2026** (xem mục 0). Code bắt đầu theo phiếu B-31/B-34. Phạm vi go-live 10/01/2027 (ngoại lệ sau khi đã chốt tính năng 11/12). Thay thế giả định A8 ("không cần HĐĐT").
+
+## 0. Quyết định của chủ shop (11/12/2026)
+- Shop là **hộ kinh doanh**; **mã số thuế cung cấp sau** → mọi thông tin người bán (MST, series, token) nằm trong Cài đặt, hệ thống chạy được ở sandbox/mock khi chưa có MST.
+- Khoảng **50 đơn/ngày** (~18.000 hóa đơn/năm) → gói SePay **20K ≈ 3 triệu/năm** (hoặc 10K + 5K + 3K ≈ 3,2 triệu), chưa gồm VAT và HSM.
+- **Xuất hóa đơn do shop chủ động**, là tùy chọn trong Cài đặt: `einvoice_mode` = `OFF` (không xuất) | `ALL` (mọi đơn) | `ON_REQUEST` (chỉ khi khách yêu cầu / shop chọn xuất cho đơn đó). Mặc định `OFF`; cờ `einvoice` cũng mặc định tắt.
+- Nhà cung cấp: **SePay eInvoice**.
 
 ## 1. Kết luận ngắn
 - **Khuyến nghị nhà cung cấp: SePay eInvoice** (REST, Bearer token, sandbox công khai, idempotency bằng `reference_code`, có điều chỉnh/thay thế, 100–600đ/hóa đơn, cùng nhà cung cấp SePay đã dùng để đối soát CK). Phía sau là hóa đơn do đối tác (ví dụ Mắt Bão) phát hành.
@@ -37,7 +43,7 @@ Giả định đơn/ngày là con số CHƯA BIẾT (câu hỏi Q18); giá lấy
 | 60 | ~22.000 | 20K + 3K | ~3,7 tr | |
 | 100 | ~36.500 | 20K + 10K + 5K + 1K | ~6,0 tr | |
 | 150 | ~55.000 | 50K + 5K | ~7,4 tr | |
-Cộng HSM 1,272 tr/năm nếu cần. Phương án rẻ hơn khi luật cho phép: chỉ xuất khi khách yêu cầu, đơn còn lại không lập (hộ < 1 tỷ không bắt buộc) → gói 300–1K HĐ/năm ≈ 0,2–0,5 tr. Hệ thống hỗ trợ cả hai nhờ setting `einvoice_mode` = `ALL` | `ON_REQUEST`.
+Cộng HSM 1,272 tr/năm nếu cần. Phương án rẻ hơn khi luật cho phép: chỉ xuất khi khách yêu cầu, đơn còn lại không lập (hộ < 1 tỷ không bắt buộc) → gói 300–1K HĐ/năm ≈ 0,2–0,5 tr. Hệ thống hỗ trợ cả hai nhờ setting `einvoice_mode` = `OFF` | `ALL` | `ON_REQUEST`.
 
 ## 5. Kiến trúc
 ```
@@ -92,7 +98,7 @@ ALTER TABLE orders ADD COLUMN einvoice_wanted BOOLEAN NOT NULL DEFAULT false,   
                    ADD COLUMN einvoice_buyer  JSONB;                              -- thông tin xuất HĐ nhập lúc đặt/lúc thanh toán
 ALTER TABLE customers ADD COLUMN invoice_info JSONB;                              -- MST/tên đơn vị lưu để lần sau tự điền
 ```
-Settings mới: `einvoice_mode` (ALL|ON_REQUEST), `einvoice_provider`, `einvoice_env` (sandbox|prod), `einvoice_token` (secret), `einvoice_provider_account_id`, `einvoice_template_code`, `einvoice_series` (`C26` → tính từ năm), `einvoice_start_date`, `einvoice_model` (CASH_REGISTER|CODED|ENTERPRISE); flag `einvoice`. `settings/public` KHÔNG lộ các khóa này.
+Settings mới: `einvoice_mode` (OFF|ALL|ON_REQUEST, mặc định OFF), `einvoice_provider`, `einvoice_env` (sandbox|prod), `einvoice_token` (secret), `einvoice_provider_account_id`, `einvoice_template_code`, `einvoice_series` (`C26` → tính từ năm), `einvoice_start_date`, `einvoice_model` (CASH_REGISTER|CODED|ENTERPRISE); flag `einvoice`. `settings/public` KHÔNG lộ các khóa này.
 
 ## 7. Quy tắc nghiệp vụ
 - **BR-26 Khi nào lập**: POS: ngay khi đơn COMPLETED và đã thu tiền (đơn ghi nợ lập luôn khi bán, theo thời điểm chuyển giao). Web: khi đơn chuyển COMPLETED (đã giao/đã lấy; COD thu tiền). Đơn CANCELLED trước COMPLETED: không lập.

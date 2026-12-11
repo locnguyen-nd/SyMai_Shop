@@ -1,13 +1,10 @@
 openapi: 3.1.0
 info:
   title: Sỹ Mai Shop API
-  version: 0.7.5
+  version: 0.7.6
   description: |
     Spec v0.2 (2026-12-06) — agent plan. v0.2: thêm Marketing & nội dung (home, khuyến mãi, voucher, blog, trang tĩnh). v0.3: tích điểm/hạng, kiểm kê mobile theo lô, công nợ NCC, báo cáo lãi gộp theo lô.
-    Changelog v0.7.5 (2026-12-11, phân trang bổ sung, tham số mới đều tùy chọn, không phá tương thích): GET /inventory/stocktakes (limit/cursor = id phiên cuối trang trước, luôn trả {items,next_cursor}),
-    GET /inventory/stocktakes/{id}/variance (limit/cursor, cursor = offset trong danh sách đã lọc, thêm next_cursor; summary vẫn của toàn phiên), GET /inventory/batches (limit/cursor = id lô cuối trang trước, thứ tự FEFO; có limit → thêm next_cursor),
-    GET /reports/batch-profit (limit/cursor = offset; chỉ cắt rows, totals vẫn của toàn bộ dòng, thêm next_cursor; xlsx luôn đủ dòng). Kanban đơn web dùng GET /orders theo từng status + cursor (đã có từ trước).
-    Changelog v0.7.4 (2026-12-11, trang Chiến dịch, chỉ thêm endpoint đọc): `GET /admin/campaigns/overview` (số lượng theo trạng thái/loại, KPI, sắp hết hạn) và `GET /admin/campaigns/unified` (danh sách hợp nhất 5 loại, lọc status/kind/q, phân trang cursor); schema HubOverview, HubRow. Đồng bộ code PR 21: `POST /store/vouchers/validate` (phone tùy chọn, response thêm code/subtotal/message, lỗi VOUCHER_DAILY_LIMIT), khóa cài đặt `voucher_max_per_phone_per_day`.
+    Changelog v0.7.6 (2026-12-11, sửa lỗi hồ sơ khách): thêm `GET /customers/{id}` và `PUT /customers/{id}` (FE đã gọi nhưng backend chưa có, trả 405 làm trang Khách hàng/Công nợ lỗi).
     Changelog v0.7.3 (2026-12-10, phân trang list quản trị, tham số mới đều tùy chọn, không phá tương thích): `limit` (mặc định 50, tối đa 200) + `cursor` (= next_cursor trang trước) cho
     GET /customers (thêm next_cursor, thứ tự tên+id; offset cũ vẫn dùng được), /suppliers (thêm next_cursor), /cash/entries, /purchase-orders, /admin/outbox (ba list này: có limit/cursor → trả {items,next_cursor},
     không gửi → mảng như cũ); GET /products thêm lọc `in_stock`, `label` ở server (trước đây lọc phía client trên danh sách đã tải).
@@ -1649,6 +1646,24 @@ paths:
         '409': { description: PHONE_EXISTS }
   /customers/{id}:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [customers]
+      description: OWNER, STAFF. Hồ sơ một khách đang hoạt động (kèm công nợ, hạn mức, tổng mua). 404 nếu không có hoặc đã xóa.
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Customer' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+    put:
+      tags: [customers]
+      description: OWNER, STAFF. Thay tên, SĐT, địa chỉ, ngày sinh bé. `debt_limit` vắng = giữ nguyên; chỉ OWNER được đổi giá trị (STAFF đổi -> 403). SĐT trùng khách khác -> 409 PHONE_EXISTS.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CustomerInput' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Customer' } } } }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
     delete:
       tags: [customers]
       description: OWNER. Xóa mềm (is_active=false), ẩn khỏi danh sách; còn công nợ khác 0 -> 409 `CUSTOMER_HAS_DEBT`.

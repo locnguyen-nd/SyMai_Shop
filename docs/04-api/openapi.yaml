@@ -3397,6 +3397,7 @@ components:
         shop_zalo_url: { type: string, example: 'https://zalo.me/0965789728', description: 'Link Zalo cho nút nổi và trang thành công' }
         menu_hidden: { type: string, example: 'labels,migrate', description: 'Đường dẫn menu quản trị bị ẩn (bỏ dấu / đầu), cách nhau dấu phẩy. Chỉ OWNER đổi; có trong /settings/public. Tổng quan và Cài đặt không ẩn được.' }
         shop_messenger_url: { type: string, example: 'https://m.me/<page>', description: 'Link Messenger (m.me), ?ref=order_<mã> được thêm ở client. Rỗng → client dùng shop_facebook_url cho nút Messenger (không gắn ref)' }
+        brand_color: { type: string, pattern: '^#[0-9a-fA-F]{6}$', example: '#d92b2d', description: 'Màu chủ đạo dùng chung cho storefront và POS/quản trị; rỗng = đỏ logo #d92b2d. Có trong /settings/public.' }
         shop_phone: { type: string }
         shop_address: { type: string }
         bank.bin: { type: string, description: 'BIN ngân hàng VietQR, vd 970436' }

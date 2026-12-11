@@ -95,6 +95,21 @@ export function Receipt({ data, paper = 'K80', className }: { data: ReceiptData;
           Messenger
         </div>
       </div>
+      {data.einvoice && (
+        <div className="mt-1.5 text-center" data-testid="receipt-einvoice">
+          {hr}
+          <b>HĐĐT {data.einvoice.series} {data.einvoice.no}</b>
+          {data.einvoice.lookupUrl && (
+            <>
+              <br />
+              Quét QR để tra cứu hóa đơn
+              <div className="flex justify-center">
+                <QrImage value={data.einvoice.lookupUrl} size={w.qrPx} label="QR tra cứu hóa đơn" />
+              </div>
+            </>
+          )}
+        </div>
+      )}
       {data.wheelInvite && (
         <div className="mt-1.5 text-center" data-testid="receipt-wheel">
           {hr}

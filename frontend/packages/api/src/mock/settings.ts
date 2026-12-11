@@ -32,17 +32,27 @@ const defaults = (): Settings => ({
   notify_zalo_bot_token: '***',
   ocr_provider: 'gemini',
   ocr_api_key: '***',
-  feature_flags: { voucher: true, flash_sale: true, web_redeem: false, print_ble: false, print_rawbt: false, ocr_receipt: true },
+  einvoice_mode: 'ON_REQUEST',
+  einvoice_provider: 'mock',
+  einvoice_env: 'sandbox',
+  einvoice_model: 'CASH_REGISTER',
+  einvoice_client_id: '***',
+  einvoice_client_secret: '***',
+  einvoice_series: 'C27TYY',
+  einvoice_template_code: '2',
+  feature_flags: { einvoice: true, voucher: true, flash_sale: true, web_redeem: false, print_ble: false, print_rawbt: false, ocr_receipt: true },
 })
 const settings: Settings = defaults()
-const SECRETS = ['notify_zalo_bot_token', 'ocr_api_key']
+/** Chế độ hiệu lực (cờ tắt = OFF) — mock POS dùng để quyết định tạo hóa đơn. */
+export const einvoiceMode = (): string => (settings.feature_flags?.einvoice ? (settings.einvoice_mode ?? 'OFF') : 'OFF')
+const SECRETS = ['notify_zalo_bot_token', 'ocr_api_key', 'einvoice_client_id', 'einvoice_client_secret']
 const NUM_RANGE: Record<string, [number, number]> = {
   staff_max_discount_pct: [0, 100], return_window_days: [0, 365], ocr_daily_limit: [0, 1000], receipt_price_variance_pct: [0, 100],
   pin_max_attempts: [3, 20], pin_lock_minutes: [1, 1440], reservation_hours: [1, 720], voucher_max_per_phone_per_day: [0, 100], loyalty_earn_per_vnd: [1, 10_000_000],
   loyalty_redeem_vnd_per_point: [1, 1_000_000], loyalty_redeem_max_pct: [0, 100],
 }
-const STR_KEYS = ['shop_name', 'shop_phone', 'shop_address', 'bank.bin', 'bank.account_no', 'bank.account_name', 'daily_report_time', 'notify_zalo_bot_token', 'ocr_provider', 'ocr_api_key']
-const FLAG_KEYS = ['voucher', 'flash_sale', 'web_redeem', 'print_ble', 'print_rawbt', 'ocr_receipt']
+const STR_KEYS = ['shop_name', 'shop_phone', 'shop_address', 'bank.bin', 'bank.account_no', 'bank.account_name', 'daily_report_time', 'notify_zalo_bot_token', 'ocr_provider', 'ocr_api_key', 'einvoice_mode', 'einvoice_provider', 'einvoice_env', 'einvoice_model', 'einvoice_client_id', 'einvoice_client_secret', 'einvoice_provider_account_id', 'einvoice_template_code', 'einvoice_series', 'einvoice_seller_tax_code', 'einvoice_start_date']
+const FLAG_KEYS = ['voucher', 'flash_sale', 'web_redeem', 'print_ble', 'print_rawbt', 'ocr_receipt', 'store_events', 'einvoice']
 
 /** Kiểm kiểu theo khóa (spec 0.6.1: khóa lạ → 404, sai kiểu/ngoài khoảng → 422). Trả null nếu hợp lệ. */
 export function validateSetting(key: string, value: unknown): 'UNKNOWN' | string | null {
@@ -149,7 +159,7 @@ export const settingsHandlers = [
     return HttpResponse.json(masked())
   }),
   http.get(`${API}/settings/public`, () =>
-    HttpResponse.json({ shop_name: settings.shop_name, shop_phone: settings.shop_phone, flags: { voucher: settings.feature_flags?.voucher, flash_sale: settings.feature_flags?.flash_sale, web_redeem: settings.feature_flags?.web_redeem } }),
+    HttpResponse.json({ shop_name: settings.shop_name, shop_phone: settings.shop_phone, einvoice_mode: settings.feature_flags?.einvoice ? settings.einvoice_mode : 'OFF', flags: { voucher: settings.feature_flags?.voucher, flash_sale: settings.feature_flags?.flash_sale, web_redeem: settings.feature_flags?.web_redeem } }),
   ),
   http.get(`${API}/settings/:key`, ({ request, params }) => {
     const a = requireAuth(request, ['OWNER'])

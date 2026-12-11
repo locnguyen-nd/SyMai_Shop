@@ -120,3 +120,38 @@ describe('PaymentModal — Idempotency-Key', () => {
     })
   })
 })
+
+describe('PaymentModal — hóa đơn điện tử', () => {
+  it('ON_REQUEST: bật xuất HĐ + nhập MST → body có einvoice; MST sai chặn nút Hoàn tất', async () => {
+    server.use(
+      http.get('*/v1/settings/public', () => HttpResponse.json({ einvoice_mode: 'ON_REQUEST' })),
+      http.get('*/v1/orders/:id/einvoice', () => HttpResponse.json({ current: { id: 1, status: 'PENDING' } })),
+    )
+    let body: Record<string, unknown> | null = null
+    server.use(http.post('*/v1/pos/orders', async ({ request }) => { body = (await request.json()) as Record<string, unknown>; return HttpResponse.json(order, { status: 201 }) }))
+    const user = userEvent.setup()
+    renderModal(session(10))
+    await user.click(await screen.findByRole('checkbox', { name: /Xuất hóa đơn điện tử/ }))
+    await user.type(screen.getByLabelText(/Mã số thuế/), '123')
+    expect(await screen.findByText(/MST gồm 10 hoặc 13/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Hoàn tất/ })).toBeDisabled()
+    await user.clear(screen.getByLabelText(/Mã số thuế/))
+    await user.type(screen.getByLabelText(/Mã số thuế/), '0312345678')
+    await user.type(screen.getByLabelText(/Tên đơn vị/), 'Cty An Phát')
+    await user.click(screen.getByRole('button', { name: /Hoàn tất/ }))
+    await waitFor(() => expect(body).not.toBeNull())
+    expect(body!.einvoice).toEqual({ wanted: true, buyer_name: 'Cty An Phát', tax_code: '0312345678' })
+  }, 30_000)
+
+  it('OFF: không hiện tùy chọn và không gửi einvoice', async () => {
+    server.use(http.get('*/v1/settings/public', () => HttpResponse.json({ einvoice_mode: 'OFF' })))
+    let body: Record<string, unknown> | null = null
+    server.use(http.post('*/v1/pos/orders', async ({ request }) => { body = (await request.json()) as Record<string, unknown>; return HttpResponse.json(order, { status: 201 }) }))
+    const user = userEvent.setup()
+    renderModal(session(11))
+    await user.click(await screen.findByRole('button', { name: /Hoàn tất/ }))
+    await waitFor(() => expect(body).not.toBeNull())
+    expect(screen.queryByTestId('einvoice-box')).toBeNull()
+    expect(body).not.toHaveProperty('einvoice')
+  }, 30_000)
+})

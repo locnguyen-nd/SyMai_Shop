@@ -3615,7 +3615,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Cấu hình công khai cho storefront (tên shop, shop_hours, shop_zalo_url, shop_messenger_url, flags voucher/flash_sale/web_redeem). Cache 60s. */
+        /** @description Cấu hình công khai cho storefront (tên shop, shop_hours, shop_zalo_url, shop_messenger_url, flags voucher/flash_sale/web_redeem, `einvoice_mode` hiệu lực). Cache 60s. */
         get: {
             parameters: {
                 query?: never;
@@ -5127,6 +5127,350 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orders/{id}/einvoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** @description Hóa đơn hiện hành của đơn (`current`) và toàn bộ lịch sử thay thế/điều chỉnh (`history`). 404 nếu đơn chưa có hóa đơn. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            current?: components["schemas"]["Einvoice"];
+                            history?: components["schemas"]["Einvoice"][];
+                        };
+                    };
+                };
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        /**
+         * @description Yêu cầu xuất hóa đơn cho đơn đã hoàn tất (chế độ ON_REQUEST hoặc xuất bổ sung), hoặc cập nhật người mua khi hóa đơn còn PENDING.
+         *     Lỗi: 409 EINVOICE_NOT_ENABLED (cờ tắt / chế độ OFF), 409 EINVOICE_ORDER_NOT_COMPLETED, 409 EINVOICE_ALREADY_ISSUED (dùng replace), 422 (MST không phải 10 hoặc 13 số).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        buyer?: components["schemas"]["EinvoiceBuyer"];
+                        /** @description Lưu MST/tên đơn vị vào hồ sơ khách (customers.invoice_info) */
+                        save_to_customer?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Einvoice"];
+                    };
+                };
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/einvoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description OWNER. Danh sách hóa đơn, mới nhất trước. */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "PENDING" | "SUBMITTED" | "ISSUED" | "FAILED" | "NEEDS_ACTION" | "CANCELLED" | "SKIPPED";
+                    from?: string;
+                    to?: string;
+                    q?: string;
+                    cursor?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items?: components["schemas"]["Einvoice"][];
+                            next_cursor?: string | null;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/einvoices/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description OWNER. Thử lại hóa đơn FAILED/NEEDS_ACTION. 409 EINVOICE_NOT_RETRYABLE nếu trạng thái khác. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Einvoice"];
+                    };
+                };
+                409: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/einvoices/{id}/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description OWNER. Lập hóa đơn thay thế (sửa người mua/nội dung theo đơn hiện tại); bắt buộc `reason`, có audit. 409 EINVOICE_NOT_REPLACEABLE nếu hóa đơn chưa ISSUED. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        buyer?: components["schemas"]["EinvoiceBuyer"];
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Einvoice"];
+                    };
+                };
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/einvoices/{id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** @description Chuyển hướng (302) tới PDF của nhà cung cấp; 404 nếu chưa có. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Redirect */
+                302: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/einvoices/test-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description OWNER. Gọi nhà cung cấp (lấy hạn mức) để kiểm tra cấu hình/token. Luôn 200, `ok=false` kèm `error` khi lỗi. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            ok?: boolean;
+                            provider?: string;
+                            env?: string;
+                            quota_remaining?: number;
+                            error?: string;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/einvoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description OWNER. Số hóa đơn theo trạng thái, hóa đơn phát hành theo ngày (30 ngày), chế độ hiện tại và hạn mức còn lại. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            by_status?: {
+                                [key: string]: number;
+                            };
+                            issued_by_day?: {
+                                day?: string;
+                                count?: number;
+                                amount?: number;
+                            }[];
+                            mode?: string;
+                            enabled?: boolean;
+                            quota_remaining?: number;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/customers": {
         parameters: {
             query?: never;
@@ -5209,8 +5553,61 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
-        put?: never;
+        /** @description OWNER, STAFF. Hồ sơ một khách đang hoạt động (kèm công nợ, hạn mức, tổng mua). 404 nếu không có hoặc đã xóa. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Customer"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+            };
+        };
+        /** @description OWNER, STAFF. Thay tên, SĐT, địa chỉ, ngày sinh bé. `debt_limit` vắng = giữ nguyên; chỉ OWNER được đổi giá trị (STAFF đổi -> 403). SĐT trùng khách khác -> 409 PHONE_EXISTS. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CustomerInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Customer"];
+                    };
+                };
+                403: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
         post?: never;
         /** @description OWNER. Xóa mềm (is_active=false), ẩn khỏi danh sách; còn công nợ khác 0 -> 409 `CUSTOMER_HAS_DEBT`. */
         delete: {
@@ -7333,7 +7730,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Trạng thái + dòng hàng (ẩn địa chỉ đầy đủ) */
+                /** @description Trạng thái + dòng hàng (ẩn địa chỉ đầy đủ). v0.8.0: thêm `einvoice_requested` (khách đã yêu cầu xuất hóa đơn) và `einvoice` {status, series, invoice_no, lookup_url} hoặc null nếu chưa có. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -9945,15 +10342,15 @@ export interface components {
              */
             menu_hidden?: string;
             /**
-             * @description Màu chủ đạo #RRGGBB dùng chung cho storefront và POS/quản trị; rỗng = đỏ logo (#d92b2d). Có trong /settings/public.
-             * @example #d92b2d
-             */
-            brand_color?: string;
-            /**
              * @description Link Messenger (m.me), ?ref=order_<mã> được thêm ở client. Rỗng → client dùng shop_facebook_url cho nút Messenger (không gắn ref)
              * @example https://m.me/<page>
              */
             shop_messenger_url?: string;
+            /**
+             * @description Màu chủ đạo dùng chung cho storefront và POS/quản trị; rỗng = đỏ logo #d92b2d. Có trong /settings/public.
+             * @example #d92b2d
+             */
+            brand_color?: string;
             shop_phone?: string;
             shop_address?: string;
             /** @description BIN ngân hàng VietQR, vd 970436 */
@@ -10002,6 +10399,42 @@ export interface components {
             ocr_base_url?: string;
             /** @description Ghi được */
             ocr_api_key?: string;
+            /**
+             * @description v0.8.0: OFF không xuất; ALL xuất mọi đơn hoàn tất; ON_REQUEST chỉ khi khách yêu cầu. /settings/public trả giá trị hiệu lực (cờ einvoice tắt = OFF).
+             * @default OFF
+             * @enum {string}
+             */
+            einvoice_mode: "OFF" | "ALL" | "ON_REQUEST";
+            /**
+             * @default sepay
+             * @enum {string}
+             */
+            einvoice_provider: "sepay" | "mock";
+            /**
+             * @default sandbox
+             * @enum {string}
+             */
+            einvoice_env: "sandbox" | "prod";
+            /**
+             * @default CASH_REGISTER
+             * @enum {string}
+             */
+            einvoice_model: "CASH_REGISTER" | "CODED" | "ENTERPRISE";
+            /** @description Ghi được */
+            einvoice_client_id?: string;
+            /** @description Ghi được */
+            einvoice_client_secret?: string;
+            einvoice_provider_account_id?: string;
+            /** @example 2 */
+            einvoice_template_code?: string;
+            /** @example C27TYY */
+            einvoice_series?: string;
+            einvoice_seller_tax_code?: string;
+            /**
+             * Format: date
+             * @description Chỉ bù/đối soát đơn từ ngày này
+             */
+            einvoice_start_date?: string;
             feature_flags?: {
                 voucher?: boolean;
                 flash_sale?: boolean;
@@ -10009,6 +10442,8 @@ export interface components {
                 print_ble?: boolean;
                 print_rawbt?: boolean;
                 ocr_receipt?: boolean;
+                store_events?: boolean;
+                einvoice?: boolean;
             };
         };
         User: {
@@ -10774,6 +11209,14 @@ export interface components {
             }[];
             /** @default 0 */
             order_discount: number;
+            /** @description v0.8.0: yêu cầu xuất hóa đơn điện tử cùng đơn (chế độ ON_REQUEST); thiếu thông tin người mua = Bán cho người tiêu dùng */
+            einvoice?: {
+                wanted?: boolean;
+                buyer_name?: string;
+                tax_code?: string;
+                address?: string;
+                email?: string;
+            };
             payments: {
                 /** @enum {string} */
                 method: "CASH" | "BANK_TRANSFER" | "DEBT";
@@ -10964,6 +11407,14 @@ export interface components {
         };
         StoreOrderInput: {
             turnstile_token: string;
+            /** @description v0.8.0: khách yêu cầu xuất hóa đơn (chỉ có tác dụng khi chế độ ≠ OFF). tax_code 10 hoặc 13 số, sai → 422 `einvoice.tax_code`. */
+            einvoice?: {
+                wanted?: boolean;
+                buyer_name?: string;
+                tax_code?: string;
+                address?: string;
+                email?: string;
+            };
             name: string;
             phone: string;
             /** @enum {string} */
@@ -11423,6 +11874,40 @@ export interface components {
             amount?: number;
             /** @example SM2612060013 */
             content?: string;
+        };
+        /** @description Người mua trên hóa đơn; rỗng = "Bán cho người tiêu dùng". */
+        EinvoiceBuyer: {
+            name?: string;
+            /** @description 10 hoặc 13 chữ số */
+            tax_code?: string;
+            address?: string;
+            email?: string;
+            phone?: string;
+        };
+        Einvoice: {
+            id?: number;
+            order_id?: number;
+            order_code?: string;
+            /** @enum {string} */
+            kind?: "ISSUE" | "REPLACE" | "ADJUST" | "CANCEL";
+            /** @enum {string} */
+            status?: "PENDING" | "SUBMITTED" | "ISSUED" | "FAILED" | "NEEDS_ACTION" | "CANCELLED" | "SKIPPED";
+            /** @description Idempotency key gửi nhà cung cấp: mã đơn; thay thế -R{n}; điều chỉnh -DC{n} */
+            reference_code?: string;
+            invoice_no?: string | null;
+            series?: string | null;
+            lookup_url?: string | null;
+            pdf_available?: boolean;
+            /** @description Link PDF của nhà cung cấp (chỉ khi người gọi đã đăng nhập; mở trực tiếp được) */
+            pdf_url?: string;
+            total_amount?: number;
+            buyer?: components["schemas"]["EinvoiceBuyer"];
+            last_error?: string | null;
+            last_error_code?: string | null;
+            /** Format: date-time */
+            issued_at?: string | null;
+            /** Format: date-time */
+            created_at?: string;
         };
     };
     responses: {

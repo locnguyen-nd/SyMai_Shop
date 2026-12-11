@@ -6,6 +6,8 @@ import FloatingChat from '../components/FloatingChat.astro'
 import Toaster from '../components/Toaster.astro'
 import CompareBar from '../components/CompareBar.astro'
 import { SHOP, SITE_NAME, SITE_URL } from '../lib/config'
+import { fetchBrandColor } from '../lib/data'
+import { DEFAULT_BRAND, brandCss, brandPalette } from '../../../packages/ui/src/brand'
 
 interface Props {
   title: string
@@ -24,6 +26,7 @@ interface Props {
 }
 const { title, description = 'Sữa bột, bỉm tã, đồ ăn dặm chính hãng cho mẹ và bé. Date mới, giá tốt, giao nhanh.', image = '/og-default.png', path, nav, bare = false, noSearch = false, noindex = false, ogType = 'website', jsonLd } = Astro.props
 const jsonLds = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : []
+const brand = await fetchBrandColor()
 const beacon = import.meta.env.PUBLIC_CF_BEACON_TOKEN
 const fullTitle = title === SITE_NAME ? title : `${title} | ${SITE_NAME}`
 const canonical = new URL(path ?? Astro.url.pathname, SITE_URL).toString().replace(/\/$/, '') || SITE_URL
@@ -38,7 +41,8 @@ const ogImage = new URL(ogSrc, SITE_URL).toString()
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#be185d" />
+    <meta name="theme-color" content={brandPalette(brand)['700']} />
+    {brand !== DEFAULT_BRAND && <style is:inline set:html={brandCss(brand)}></style>}
     <link rel="canonical" href={canonical} />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -88,6 +92,30 @@ const ogImage = new URL(ogSrc, SITE_URL).toString()
       </nav>
       <p class="m-0 px-2 text-xs">© Sỹ Mai Shop · {SHOP.address} · Mở cửa {SHOP.hours}</p>
     </footer>
+    <script>
+      // Màu chủ đạo: bản build đã nhúng sẵn; đây chỉ đồng bộ khi chủ shop vừa đổi (cache localStorage, cập nhật nền)
+      import { BRAND_STORAGE_KEY, DEFAULT_BRAND, applyBrand, isBrandHex } from '../../../packages/ui/src/brand'
+      import { API_URL } from '../lib/config'
+      try {
+        const cached = localStorage.getItem(BRAND_STORAGE_KEY)
+        if (isBrandHex(cached)) applyBrand(cached)
+        fetch(`${API_URL}/settings/public`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((j: { brand_color?: string } | null) => {
+            if (!j) return
+            if (isBrandHex(j.brand_color)) {
+              if (j.brand_color !== cached) localStorage.setItem(BRAND_STORAGE_KEY, j.brand_color)
+              applyBrand(j.brand_color)
+            } else {
+              localStorage.removeItem(BRAND_STORAGE_KEY)
+              applyBrand(DEFAULT_BRAND) // chủ shop đã bỏ màu tùy chọn
+            }
+          })
+          .catch(() => {})
+      } catch {
+        /* localStorage bị chặn: bỏ qua */
+      }
+    </script>
     <script>
       // Huy hiệu giỏ (vanilla, không kéo React vào trang tĩnh)
       import { cartCount } from '../lib/cart'

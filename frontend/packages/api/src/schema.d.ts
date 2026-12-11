@@ -9945,6 +9945,11 @@ export interface components {
              */
             menu_hidden?: string;
             /**
+             * @description Màu chủ đạo #RRGGBB dùng chung cho storefront và POS/quản trị; rỗng = đỏ logo (#d92b2d). Có trong /settings/public.
+             * @example #d92b2d
+             */
+            brand_color?: string;
+            /**
              * @description Link Messenger (m.me), ?ref=order_<mã> được thêm ở client. Rỗng → client dùng shop_facebook_url cho nút Messenger (không gắn ref)
              * @example https://m.me/<page>
              */

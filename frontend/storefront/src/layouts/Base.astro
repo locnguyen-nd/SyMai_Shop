@@ -18,9 +18,11 @@ interface Props {
   /** Ẩn ô tìm kiếm ở header (trang danh mục đã có ô tìm riêng). */
   noSearch?: boolean
   noindex?: boolean
+  /** og:type: 'website' (mặc định) hoặc 'article' cho bài kiến thức, 'product' cho sản phẩm. */
+  ogType?: 'website' | 'article' | 'product'
   jsonLd?: Record<string, unknown> | Record<string, unknown>[]
 }
-const { title, description = 'Sữa bột, bỉm tã, đồ ăn dặm chính hãng cho mẹ và bé. Date mới, giá tốt, giao nhanh.', image = '/og-default.png', path, nav, bare = false, noSearch = false, noindex = false, jsonLd } = Astro.props
+const { title, description = 'Sữa bột, bỉm tã, đồ ăn dặm chính hãng cho mẹ và bé. Date mới, giá tốt, giao nhanh.', image = '/og-default.png', path, nav, bare = false, noSearch = false, noindex = false, ogType = 'website', jsonLd } = Astro.props
 const jsonLds = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : []
 const beacon = import.meta.env.PUBLIC_CF_BEACON_TOKEN
 const fullTitle = title === SITE_NAME ? title : `${title} | ${SITE_NAME}`
@@ -47,7 +49,7 @@ const ogImage = new URL(ogSrc, SITE_URL).toString()
     <link rel="alternate" hreflang="vi" href={canonical} />
     <link rel="alternate" hreflang="x-default" href={canonical} />
     {noindex && <meta name="robots" content="noindex,nofollow" />}
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={ogType} />
     <meta property="og:site_name" content={SITE_NAME} />
     <meta property="og:locale" content="vi_VN" />
     <meta property="og:title" content={fullTitle} />

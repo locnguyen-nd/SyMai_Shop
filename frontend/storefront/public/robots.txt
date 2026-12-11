@@ -2,6 +2,9 @@ User-agent: *
 Allow: /
 Disallow: /gio-hang
 Disallow: /dat-hang-thanh-cong
+Disallow: /tra-cuu-don
+Disallow: /diem-cua-toi
+Disallow: /so-sanh
 Disallow: /catalog/
 
 Sitemap: https://symaishop.com/sitemap-index.xml

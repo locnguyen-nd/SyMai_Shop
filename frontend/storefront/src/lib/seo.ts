@@ -13,6 +13,9 @@ export function storeJsonLd() {
     url: SITE_URL,
     image: abs('/og-default.png'),
     logo: abs('/icon-512.png'),
+    description: 'Cửa hàng sữa bột, bỉm tã, đồ ăn dặm chính hãng cho mẹ và bé tại Yên Thành, Nghệ An.',
+    hasMap: SHOP.mapsUrl,
+    areaServed: { '@type': 'AdministrativeArea', name: `${SHOP.district}, ${SHOP.region}` },
     telephone: SHOP.hotlineIntl,
     priceRange: '₫₫',
     address: {
@@ -31,6 +34,24 @@ export function storeJsonLd() {
       },
     ],
     sameAs: [ZALO_URL, FACEBOOK_URL],
+  }
+}
+
+/** WebSite + ô tìm kiếm (sitelinks search box) cho trang chủ. */
+export function websiteJsonLd() {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    '@id': `${SITE_URL}/#website`,
+    url: SITE_URL,
+    name: SITE_NAME,
+    inLanguage: 'vi-VN',
+    publisher: { '@id': `${SITE_URL}/#store` },
+    potentialAction: {
+      '@type': 'SearchAction',
+      target: { '@type': 'EntryPoint', urlTemplate: `${SITE_URL}/danh-muc?q={search_term_string}` },
+      'query-input': 'required name=search_term_string',
+    },
   }
 }
 

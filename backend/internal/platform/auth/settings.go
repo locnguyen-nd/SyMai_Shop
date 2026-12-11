@@ -52,6 +52,12 @@ var (
 	reAcct = regexp.MustCompile(`^[0-9]{6,19}$`)
 	reHHMM = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 	reHex6 = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	// HĐĐT (B-31): chế độ xuất, nhà cung cấp, môi trường, ngày bắt đầu; rỗng = mặc định.
+	reEinvMode  = regexp.MustCompile(`^(OFF|ALL|ON_REQUEST)$`)
+	reEinvProv  = regexp.MustCompile(`^(sepay|mock)$`)
+	reEinvEnv   = regexp.MustCompile(`^(sandbox|prod)$`)
+	reEinvModel = regexp.MustCompile(`^(CASH_REGISTER|CODED|ENTERPRISE)$`)
+	reDate      = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 )
 
 // settingDefs liệt kê mọi khóa hợp lệ (openapi Settings, additionalProperties=false). Khóa shop_hours,
@@ -86,11 +92,22 @@ var settingDefs = map[string]settingDef{
 	"ocr_base_url":                  {kind: kindString},
 	"ocr_api_key":                   {kind: kindString, secret: true},
 	"site_deploy_hook_url":          {kind: kindString, secret: true},
+	"einvoice_mode":                 {kind: kindString, re: reEinvMode},  // OFF (mặc định) | ALL | ON_REQUEST
+	"einvoice_provider":             {kind: kindString, re: reEinvProv},  // sepay | mock
+	"einvoice_env":                  {kind: kindString, re: reEinvEnv},   // sandbox (mặc định) | prod
+	"einvoice_model":                {kind: kindString, re: reEinvModel}, // CASH_REGISTER (mặc định) | CODED | ENTERPRISE
+	"einvoice_client_id":            {kind: kindString, secret: true},
+	"einvoice_client_secret":        {kind: kindString, secret: true},
+	"einvoice_provider_account_id":  {kind: kindString},
+	"einvoice_template_code":        {kind: kindString},
+	"einvoice_series":               {kind: kindString},
+	"einvoice_seller_tax_code":      {kind: kindString},
+	"einvoice_start_date":           {kind: kindString, re: reDate}, // chỉ bù đơn từ ngày này (YYYY-MM-DD, giờ VN)
 	KeyFeatureFlags:                 {kind: kindFlags},
 }
 
 // featureFlagNames là các cờ hợp lệ; cờ chưa đặt = false. publicFlags lộ ra storefront.
-var featureFlagNames = []string{"voucher", "flash_sale", "web_redeem", "print_ble", "print_rawbt", "ocr_receipt", "store_events"}
+var featureFlagNames = []string{"voucher", "flash_sale", "web_redeem", "print_ble", "print_rawbt", "ocr_receipt", "store_events", "einvoice"}
 var publicFlags = []string{"voucher", "flash_sale", "web_redeem"}
 
 const maxSettingString = 300

@@ -1,9 +1,10 @@
 openapi: 3.1.0
 info:
   title: Sỹ Mai Shop API
-  version: 0.7.6
+  version: 0.8.0
   description: |
     Spec v0.2 (2026-12-06) — agent plan. v0.2: thêm Marketing & nội dung (home, khuyến mãi, voucher, blog, trang tĩnh). v0.3: tích điểm/hạng, kiểm kê mobile theo lô, công nợ NCC, báo cáo lãi gộp theo lô.
+    Changelog v0.8.0 (2026-12-11, hóa đơn điện tử, TASK-B-31..B-34): tag `einvoice`, `GET/POST /orders/{id}/einvoice`, `GET /einvoices`, `POST /einvoices/{id}/retry|replace`, `GET /einvoices/{id}/pdf`, `POST /einvoices/test-connection`, `GET /reports/einvoice`; `POST /pos/orders` nhận `einvoice`; Settings thêm khóa einvoice_* và cờ `einvoice`; migration 0300. Xem docs/06-integrations/einvoice.md.
     Changelog v0.7.6 (2026-12-11, sửa lỗi hồ sơ khách): thêm `GET /customers/{id}` và `PUT /customers/{id}` (FE đã gọi nhưng backend chưa có, trả 405 làm trang Khách hàng/Công nợ lỗi).
     Changelog v0.7.3 (2026-12-10, phân trang list quản trị, tham số mới đều tùy chọn, không phá tương thích): `limit` (mặc định 50, tối đa 200) + `cursor` (= next_cursor trang trước) cho
     GET /customers (thêm next_cursor, thứ tự tên+id; offset cũ vẫn dùng được), /suppliers (thêm next_cursor), /cash/entries, /purchase-orders, /admin/outbox (ba list này: có limit/cursor → trả {items,next_cursor},
@@ -34,6 +35,7 @@ servers:
   - url: http://localhost:8080/v1
 tags:
   - name: auth
+  - name: einvoice
   - name: catalog
   - name: inventory
   - name: pos
@@ -1614,6 +1616,93 @@ paths:
       description: Các phiếu trả hàng của đơn.
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/OrderReturn' } } } } }
+
+  # ---------------- Hóa đơn điện tử (v0.8.0, docs/06-integrations/einvoice.md) ----------------
+  /orders/{id}/einvoice:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [einvoice]
+      description: Hóa đơn hiện hành của đơn (`current`) và toàn bộ lịch sử thay thế/điều chỉnh (`history`). 404 nếu đơn chưa có hóa đơn.
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { current: { $ref: '#/components/schemas/Einvoice' }, history: { type: array, items: { $ref: '#/components/schemas/Einvoice' } } } } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [einvoice]
+      description: |
+        Yêu cầu xuất hóa đơn cho đơn đã hoàn tất (chế độ ON_REQUEST hoặc xuất bổ sung), hoặc cập nhật người mua khi hóa đơn còn PENDING.
+        Lỗi: 409 EINVOICE_NOT_ENABLED (cờ tắt / chế độ OFF), 409 EINVOICE_ORDER_NOT_COMPLETED, 409 EINVOICE_ALREADY_ISSUED (dùng replace), 422 (MST không phải 10 hoặc 13 số).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                buyer: { $ref: '#/components/schemas/EinvoiceBuyer' }
+                save_to_customer: { type: boolean, description: 'Lưu MST/tên đơn vị vào hồ sơ khách (customers.invoice_info)' }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Einvoice' } } } }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /einvoices:
+    get:
+      tags: [einvoice]
+      description: OWNER. Danh sách hóa đơn, mới nhất trước.
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [PENDING, SUBMITTED, ISSUED, FAILED, NEEDS_ACTION, CANCELLED, SKIPPED] } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: q, in: query, schema: { type: string, description: 'Mã đơn hoặc số hóa đơn' } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Einvoice' } }, next_cursor: { type: string, nullable: true } } } } } }
+  /einvoices/{id}/retry:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [einvoice]
+      description: OWNER. Thử lại hóa đơn FAILED/NEEDS_ACTION. 409 EINVOICE_NOT_RETRYABLE nếu trạng thái khác.
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Einvoice' } } } }
+        '409': { $ref: '#/components/responses/Problem' }
+  /einvoices/{id}/replace:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [einvoice]
+      description: OWNER. Lập hóa đơn thay thế (sửa người mua/nội dung theo đơn hiện tại); bắt buộc `reason`, có audit. 409 EINVOICE_NOT_REPLACEABLE nếu hóa đơn chưa ISSUED.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                buyer: { $ref: '#/components/schemas/EinvoiceBuyer' }
+                reason: { type: string }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Einvoice' } } } }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /einvoices/{id}/pdf:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [einvoice]
+      description: Chuyển hướng (302) tới PDF của nhà cung cấp; 404 nếu chưa có.
+      responses:
+        '302': { description: Redirect }
+        '404': { $ref: '#/components/responses/Problem' }
+  /einvoices/test-connection:
+    post:
+      tags: [einvoice]
+      description: OWNER. Gọi nhà cung cấp (lấy hạn mức) để kiểm tra cấu hình/token. Luôn 200, `ok=false` kèm `error` khi lỗi.
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { ok: { type: boolean }, provider: { type: string }, env: { type: string }, quota_remaining: { type: integer }, error: { type: string } } } } } }
+  /reports/einvoice:
+    get:
+      tags: [einvoice]
+      description: OWNER. Số hóa đơn theo trạng thái, hóa đơn phát hành theo ngày (30 ngày), chế độ hiện tại và hạn mức còn lại.
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { by_status: { type: object, additionalProperties: { type: integer } }, issued_by_day: { type: array, items: { type: object, properties: { day: { type: string }, count: { type: integer }, amount: { type: integer } } } }, mode: { type: string }, enabled: { type: boolean }, quota_remaining: { type: integer } } } } } }
 
   # ---------------- Customers & Debt ----------------
   /customers:
@@ -4146,6 +4235,7 @@ components:
               unit_price: { type: integer, description: 'Giá client thấy; lệch giá server → 409 PRICE_CHANGED' }
               discount_amount: { type: integer, default: 0 }
         order_discount: { type: integer, default: 0 }
+        einvoice: { type: object, description: 'v0.8.0: yêu cầu xuất hóa đơn điện tử cùng đơn (chế độ ON_REQUEST); thiếu thông tin người mua = Bán cho người tiêu dùng', properties: { wanted: { type: boolean }, buyer_name: { type: string }, tax_code: { type: string }, address: { type: string }, email: { type: string } } }
         payments:
           type: array
           minItems: 1
@@ -4630,3 +4720,32 @@ components:
         account_name: { type: string }
         amount: { type: integer }
         content: { type: string, example: SM2612060013 }
+
+    EinvoiceBuyer:
+      type: object
+      description: Người mua trên hóa đơn; rỗng = "Bán cho người tiêu dùng".
+      properties:
+        name: { type: string }
+        tax_code: { type: string, description: '10 hoặc 13 chữ số' }
+        address: { type: string }
+        email: { type: string }
+        phone: { type: string }
+    Einvoice:
+      type: object
+      properties:
+        id: { type: integer }
+        order_id: { type: integer }
+        order_code: { type: string }
+        kind: { type: string, enum: [ISSUE, REPLACE, ADJUST, CANCEL] }
+        status: { type: string, enum: [PENDING, SUBMITTED, ISSUED, FAILED, NEEDS_ACTION, CANCELLED, SKIPPED] }
+        reference_code: { type: string, description: 'Idempotency key gửi nhà cung cấp: mã đơn; thay thế -R{n}; điều chỉnh -DC{n}' }
+        invoice_no: { type: string, nullable: true }
+        series: { type: string, nullable: true }
+        lookup_url: { type: string, nullable: true }
+        pdf_available: { type: boolean }
+        total_amount: { type: integer }
+        buyer: { $ref: '#/components/schemas/EinvoiceBuyer' }
+        last_error: { type: string, nullable: true }
+        last_error_code: { type: string, nullable: true }
+        issued_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }

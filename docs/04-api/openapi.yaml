@@ -1,9 +1,10 @@
 openapi: 3.1.0
 info:
   title: Sỹ Mai Shop API
-  version: 0.7.3
+  version: 0.7.4
   description: |
     Spec v0.2 (2026-12-06) — agent plan. v0.2: thêm Marketing & nội dung (home, khuyến mãi, voucher, blog, trang tĩnh). v0.3: tích điểm/hạng, kiểm kê mobile theo lô, công nợ NCC, báo cáo lãi gộp theo lô.
+    Changelog v0.7.4 (2026-12-11, trang Chiến dịch, chỉ thêm endpoint đọc): `GET /admin/campaigns/overview` (số lượng theo trạng thái/loại, KPI, sắp hết hạn) và `GET /admin/campaigns/unified` (danh sách hợp nhất 5 loại, lọc status/kind/q, phân trang cursor); schema HubOverview, HubRow. Đồng bộ code PR 21: `POST /store/vouchers/validate` (phone tùy chọn, response thêm code/subtotal/message, lỗi VOUCHER_DAILY_LIMIT), khóa cài đặt `voucher_max_per_phone_per_day`.
     Changelog v0.7.3 (2026-12-10, phân trang list quản trị, tham số mới đều tùy chọn, không phá tương thích): `limit` (mặc định 50, tối đa 200) + `cursor` (= next_cursor trang trước) cho
     GET /customers (thêm next_cursor, thứ tự tên+id; offset cũ vẫn dùng được), /suppliers (thêm next_cursor), /cash/entries, /purchase-orders, /admin/outbox (ba list này: có limit/cursor → trả {items,next_cursor},
     không gửi → mảng như cũ); GET /products thêm lọc `in_stock`, `label` ở server (trước đây lọc phía client trên danh sách đã tải).
@@ -2059,6 +2060,31 @@ paths:
         '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Campaign' } } } }
         '409': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+  /admin/campaigns/overview:
+    get:
+      tags: [campaigns]
+      description: |
+        OWNER, STAFF. Tổng quan trang Chiến dịch tính ở server, gộp 5 loại (wheel = vòng quay + quay số, gift, promo, flash, voucher).
+        Trạng thái chuẩn hóa: running | upcoming | ended | paused | draft. KPI: `participations` (lượt quay + số đã cấp + lượt dùng voucher, 30 ngày),
+        `revenue_30d` (VND, đơn có voucher/khuyến mãi/quà, không tính hủy/trả), `budget_remaining` (VND, vòng quay đang chạy),
+        `expiring_soon` (đang chạy, còn ≤ 3 ngày). `ending_soon` tối đa 5 chiến dịch.
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/HubOverview' } } } }
+  /admin/campaigns/unified:
+    get:
+      tags: [campaigns]
+      description: |
+        OWNER, STAFF. Danh sách hợp nhất 5 loại: đang chạy trước, rồi sắp chạy, tạm dừng, nháp, đã kết thúc; cùng trạng thái hết hạn sớm trước
+        (đã kết thúc: mới nhất trước). `limit` mặc định 50, tối đa 200; `cursor` = `next_cursor` trang trước (chuỗi mờ). `q` tìm theo tên (không phân biệt hoa thường).
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [running, upcoming, ended, paused, draft] } }
+        - { name: kind, in: query, schema: { type: string, enum: [wheel, gift, promo, flash, voucher] } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: '#/components/schemas/HubRow' } }, next_cursor: { type: string, nullable: true } } } } } }
+        '422': { $ref: '#/components/responses/Problem' }
   /admin/campaigns/{id}:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     get:
@@ -2506,10 +2532,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [code, phone, items]
+              required: [code, items]
               properties:
                 code: { type: string }
-                phone: { type: string }
+                phone: { type: string, description: 'Tùy chọn; có thì kiểm thêm giới hạn lượt theo SĐT (mỗi mã và mỗi ngày).' }
                 items: { type: array, items: { type: object, properties: { unit_id: { type: integer }, qty: { type: integer } } } }
       responses:
         '200':
@@ -2519,9 +2545,12 @@ paths:
               schema:
                 type: object
                 properties:
+                  code: { type: string }
                   discount: { type: integer }
+                  subtotal: { type: integer }
+                  message: { type: string, description: 'Câu tiếng Việt hiển thị được, ví dụ "Áp dụng mã X: giảm 10.000đ"' }
                   free_shipping: { type: boolean, deprecated: true, description: 'Không dùng: shop không tính phí ship (BR-25). Backend không trả trường này; sẽ xóa ở bản sau.' }
-        '422': { description: 'VOUCHER_INVALID | VOUCHER_EXPIRED | VOUCHER_MIN_ORDER | VOUCHER_USED_UP | VOUCHER_PHONE_LIMIT' }
+        '422': { description: 'VOUCHER_INVALID | VOUCHER_EXPIRED | VOUCHER_MIN_ORDER | VOUCHER_USED_UP | VOUCHER_PHONE_LIMIT | VOUCHER_DAILY_LIMIT (detail là câu tiếng Việt hiển thị được)' }
   /store/posts:
     get:
       tags: [store, marketing]
@@ -3145,6 +3174,50 @@ components:
             is_system: { type: boolean }
             is_active: { type: boolean }
             product_count: { type: integer }
+    HubMetric:
+      type: object
+      required: [label, value, total]
+      description: Chỉ số chính theo loại. `label` là mã để client tự định dạng - budget (VND đã chi / tổng ngân sách), numbers (số đã cấp / dải số), gifts (quà đã tặng / quota), items (số mục khuyến mãi), slots (suất flash đã bán / tổng suất), uses (lượt dùng voucher / tổng lượt).
+      properties:
+        label: { type: string, enum: [budget, numbers, gifts, items, slots, uses] }
+        value: { type: integer, format: int64 }
+        total: { type: integer, format: int64, nullable: true }
+    HubRow:
+      type: object
+      required: [kind, id, name, status, starts_at, ends_at, headline_metric, progress_pct]
+      properties:
+        kind: { type: string, enum: [wheel, gift, promo, flash, voucher] }
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        status: { type: string, enum: [running, upcoming, ended, paused, draft] }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        headline_metric: { $ref: '#/components/schemas/HubMetric' }
+        progress_pct: { type: integer, minimum: 0, maximum: 100, nullable: true }
+    HubOverview:
+      type: object
+      required: [counts, by_kind, kpis, ending_soon]
+      properties:
+        counts: { type: object, additionalProperties: { type: integer } }
+        by_kind: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } } }
+        kpis:
+          type: object
+          required: [participations, revenue_30d, budget_remaining, expiring_soon]
+          properties:
+            participations: { type: integer, format: int64 }
+            revenue_30d: { type: integer, format: int64 }
+            budget_remaining: { type: integer, format: int64 }
+            expiring_soon: { type: integer, format: int64 }
+        ending_soon:
+          type: array
+          items:
+            type: object
+            required: [kind, id, name, ends_at]
+            properties:
+              kind: { type: string, enum: [wheel, gift, promo, flash, voucher] }
+              id: { type: integer, format: int64 }
+              name: { type: string }
+              ends_at: { type: string, format: date-time }
     Campaign:
       type: object
       properties:
@@ -3324,6 +3397,7 @@ components:
         pin_max_attempts: { type: integer, default: 5 }
         pin_lock_minutes: { type: integer, default: 15 }
         reservation_hours: { type: integer, default: 24 }
+        voucher_max_per_phone_per_day: { type: integer, minimum: 0, maximum: 100, default: 1, description: 'Số mã giảm giá mỗi SĐT được dùng trong một ngày (giờ Việt Nam); 0 = không giới hạn.' }
         loyalty_earn_per_vnd: { type: integer, default: 10000 }
         site_deploy_hook_url: { type: string, description: 'URL https deploy hook Cloudflare Pages; worker gọi khi outbox site.rebuild (secret, bị che khi đọc)' }
         loyalty_redeem_vnd_per_point: { type: integer, default: 100 }

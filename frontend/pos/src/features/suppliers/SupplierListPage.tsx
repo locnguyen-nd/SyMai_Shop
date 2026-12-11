@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge, PageHeader } from '../../components/Card'
 import { DataTable, type Column } from '../../components/DataTable'
+import { Pagination } from '../../components/Pagination'
+import { usePager } from '../../lib/usePager'
 import { TextField } from '../../components/Field'
 import { formatVND } from '../../lib/format'
 import { Button } from '../../components/Button'
@@ -25,9 +27,10 @@ export function SupplierListPage() {
   const nav = useNavigate()
   const [q, setQ] = useState('')
   const [onlyDebt, setOnlyDebt] = useState(true)
+  const pager = usePager(JSON.stringify([q.trim(), onlyDebt]))
   const list = useQuery({
-    queryKey: ['suppliers', 'admin', q, onlyDebt],
-    queryFn: () => call<{ items: SupplierRow[] }>('GET', `/suppliers?has_debt=${onlyDebt}&q=${encodeURIComponent(q)}`),
+    queryKey: ['suppliers', 'admin', q, onlyDebt, pager.cursor ?? '', pager.limit],
+    queryFn: () => call<{ items: SupplierRow[]; next_cursor?: string | null }>('GET', `/suppliers?has_debt=${onlyDebt}&q=${encodeURIComponent(q)}&limit=${pager.limit}${pager.cursor ? `&cursor=${pager.cursor}` : ''}`),
   })
   const qc = useQueryClient()
   const del = useMutation({
@@ -60,6 +63,7 @@ export function SupplierListPage() {
         onRowClick={(r) => nav(`/suppliers/${r.id}`)}
         empty="Không có nhà cung cấp phù hợp"
       />
+      <Pagination pager={pager} count={list.data?.items.length ?? 0} nextCursor={list.data?.next_cursor} loading={list.isFetching} />
     </div>
   )
 }

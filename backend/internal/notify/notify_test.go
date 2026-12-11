@@ -513,6 +513,23 @@ func TestAdminOutboxAndTest(t *testing.T) {
 	if rec := e.do("GET", "/admin/outbox?status=XYZ", otok, ""); rec.Code != 422 {
 		t.Fatalf("status lạ: %d", rec.Code)
 	}
+	// Phân trang: có limit → {items,next_cursor}; cursor là id cuối trang trước.
+	e.exec(`INSERT INTO outbox_events (event_type,channel,payload,status) VALUES ('order.created','sse','{}','DEAD'),('order.created','sse','{}','DEAD')`)
+	rec = e.do("GET", "/admin/outbox?limit=2", otok, "")
+	var pg struct {
+		Items      []map[string]any `json:"items"`
+		NextCursor *string          `json:"next_cursor"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &pg)
+	if rec.Code != 200 || len(pg.Items) != 2 || pg.NextCursor == nil {
+		t.Fatalf("trang 1 %d %s", rec.Code, rec.Body)
+	}
+	rec = e.do("GET", "/admin/outbox?limit=2&cursor="+*pg.NextCursor, otok, "")
+	pg.Items, pg.NextCursor = nil, nil
+	_ = json.Unmarshal(rec.Body.Bytes(), &pg)
+	if rec.Code != 200 || len(pg.Items) != 1 || pg.NextCursor != nil {
+		t.Fatalf("trang 2 %d %s", rec.Code, rec.Body)
+	}
 	if rec := e.do("GET", "/admin/outbox", stok, ""); rec.Code != 403 {
 		t.Fatalf("STAFF: %d", rec.Code)
 	}

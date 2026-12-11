@@ -1,9 +1,12 @@
 openapi: 3.1.0
 info:
   title: Sỹ Mai Shop API
-  version: 0.7.2
+  version: 0.7.3
   description: |
     Spec v0.2 (2026-12-06) — agent plan. v0.2: thêm Marketing & nội dung (home, khuyến mãi, voucher, blog, trang tĩnh). v0.3: tích điểm/hạng, kiểm kê mobile theo lô, công nợ NCC, báo cáo lãi gộp theo lô.
+    Changelog v0.7.3 (2026-12-10, phân trang list quản trị, tham số mới đều tùy chọn, không phá tương thích): `limit` (mặc định 50, tối đa 200) + `cursor` (= next_cursor trang trước) cho
+    GET /customers (thêm next_cursor, thứ tự tên+id; offset cũ vẫn dùng được), /suppliers (thêm next_cursor), /cash/entries, /purchase-orders, /admin/outbox (ba list này: có limit/cursor → trả {items,next_cursor},
+    không gửi → mảng như cũ); GET /products thêm lọc `in_stock`, `label` ở server (trước đây lọc phía client trên danh sách đã tải).
     Changelog v0.7.2 (2026-12-08, đồng bộ code lô 6 phần 2): thêm POST /admin/uploads/presign (banner/post, trả key để gửi vào image_key/cover_key), CRUD /admin/post-categories,
     /admin/posts nhận/trả category_id + category_slug/category_name và lọc `category_id`, GET /inventory/receipts/{id} (chi tiết phiếu nhập); hết "SẮP CÓ": POST /suppliers/returns,
     POST /inventory/stocktakes/{id}/cancel, đổi điểm khi đặt đơn (points_redeem/redeem_token), outbox site.rebuild (setting site_deploy_hook_url); Problem.code thêm INSUFFICIENT_POINTS, STOCKTAKE_NOT_CANCELLABLE, CATEGORY_IN_USE;
@@ -140,6 +143,8 @@ paths:
         - { name: brand_id, in: query, schema: { type: integer } }
         - { name: category_id, in: query, schema: { type: integer } }
         - { name: is_active, in: query, schema: { type: boolean } }
+        - { name: in_stock, in: query, schema: { type: boolean }, description: 'true: tồn > 0; false: hết hàng (tồn <= 0)' }
+        - { name: label, in: query, schema: { type: string }, description: Mã nhãn (product_labels.code) }
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
       responses:
@@ -1009,8 +1014,20 @@ paths:
         - { name: from, in: query, schema: { type: string, format: date } }
         - { name: to, in: query, schema: { type: string, format: date } }
         - { name: status, in: query, schema: { type: string, enum: [POSTED, PENDING, CANCELLED] } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
       responses:
-        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/CashEntry' } } } } }
+        '200':
+          description: 'Không gửi limit/cursor: mảng tối đa 500 phiếu (cũ). Có limit/cursor: {items,next_cursor}, sắp (entry_date, id) giảm dần, cursor = id phiếu cuối trang trước.'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { type: array, items: { $ref: '#/components/schemas/CashEntry' } }
+                  - type: object
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/CashEntry' } }
+                      next_cursor: { type: [string, 'null'] }
     post:
       tags: [cash]
       description: Ghi thu/chi biến động. Chi tiền mặt trong ca gắn shift_id hiện tại.
@@ -1086,9 +1103,19 @@ paths:
   /purchase-orders:
     get:
       tags: [purchasing]
-      parameters: [ { name: status, in: query, schema: { type: string, enum: [DRAFT, SENT, PARTIAL, RECEIVED, CANCELLED] } } ]
+      parameters: [ { name: status, in: query, schema: { type: string, enum: [DRAFT, SENT, PARTIAL, RECEIVED, CANCELLED] } }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' } ]
       responses:
-        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/PurchaseOrder' } } } } }
+        '200':
+          description: 'Không gửi limit/cursor: mảng tối đa 200 đơn (cũ). Có limit/cursor: {items,next_cursor}, id giảm dần.'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { type: array, items: { $ref: '#/components/schemas/PurchaseOrder' } }
+                  - type: object
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/PurchaseOrder' } }
+                      next_cursor: { type: [string, 'null'] }
     post:
       tags: [purchasing]
       description: OWNER. Tạo đơn DRAFT.
@@ -1591,15 +1618,19 @@ paths:
       parameters:
         - { name: q, in: query, schema: { type: string } }
         - { name: has_debt, in: query, schema: { type: boolean } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 }, description: 'Cũ, nên dùng cursor' }
       responses:
         '200':
-          description: OK
+          description: OK, sắp theo (tên, id); cursor = id khách cuối trang trước
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/Customer' } }
+                  next_cursor: { type: [string, 'null'] }
     post:
       tags: [customers]
       requestBody:
@@ -2841,8 +2872,8 @@ paths:
   /suppliers:
     get:
       tags: [suppliers]
-      parameters: [ { name: has_debt, in: query, schema: { type: boolean } }, { name: q, in: query, schema: { type: string } } ]
-      responses: { '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Supplier' } } } } } } } }
+      parameters: [ { name: has_debt, in: query, schema: { type: boolean } }, { name: q, in: query, schema: { type: string } }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' } ]
+      responses: { '200': { description: 'Sắp (tên, id); không gửi limit trả tối đa 1000 như cũ. cursor = id NCC cuối trang trước.', content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Supplier' } }, next_cursor: { type: [string, 'null'] } } } } } } }
     post:
       tags: [suppliers]
       requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/Supplier' } } } }
@@ -2985,9 +3016,9 @@ paths:
     get:
       tags: [notifications]
       description: OWNER. Sự kiện gửi lỗi/DEAD để xem và gửi lại.
-      parameters: [ { name: status, in: query, schema: { type: string, enum: [PENDING, PROCESSING, SENT, DEAD], default: DEAD } } ]
+      parameters: [ { name: status, in: query, schema: { type: string, enum: [PENDING, PROCESSING, SENT, DEAD], default: DEAD } }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' } ]
       responses:
-        '200': { description: OK }
+        '200': { description: 'Không gửi limit/cursor: mảng tối đa 200 (cũ). Có limit/cursor: {items,next_cursor}, id giảm dần.' }
   /admin/outbox/{id}/retry:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     post:

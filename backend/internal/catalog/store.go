@@ -340,6 +340,8 @@ type Filter struct {
 	BrandID    *int
 	CategoryID *int
 	IsActive   *bool
+	InStock    *bool  // true: tồn > 0; false: hết hàng (tồn <= 0)
+	Label      string // mã nhãn (product_labels.code)
 	Cursor     int64 // lấy id < Cursor (0 = từ đầu)
 	Limit      int
 }
@@ -373,6 +375,16 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Product, int64, error) {
 	}
 	if f.IsActive != nil {
 		where = append(where, "p.is_active = "+arg(*f.IsActive))
+	}
+	if f.InStock != nil {
+		if *f.InStock {
+			where = append(where, "COALESCE(st.on_hand,0) > 0")
+		} else {
+			where = append(where, "COALESCE(st.on_hand,0) <= 0")
+		}
+	}
+	if f.Label != "" {
+		where = append(where, "EXISTS (SELECT 1 FROM product_label_links pll JOIN product_labels pl ON pl.id = pll.label_id WHERE pll.product_id = p.id AND pl.code = "+arg(f.Label)+")")
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		var terms []string

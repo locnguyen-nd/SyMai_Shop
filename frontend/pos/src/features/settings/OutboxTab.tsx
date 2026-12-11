@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { call, errMsg } from '../admin/http'
-import { listOf } from '../../lib/listOf'
+import { pageOf } from '../../lib/listOf'
+import { Pagination } from '../../components/Pagination'
+import { usePager } from '../../lib/usePager'
 import { formatDateTime } from '../../lib/format'
 import { Badge, Card, CardHeader } from '../../components/Card'
 import { Button } from '../../components/Button'
@@ -15,9 +17,10 @@ type Status = 'DEAD' | 'PENDING' | 'PROCESSING' | 'SENT'
 export function OutboxTab() {
   const qc = useQueryClient()
   const [status, setStatus] = useState<Status>('DEAD')
+  const pager = usePager(status)
   const list = useQuery({
-    queryKey: ['outbox', status],
-    queryFn: async () => listOf(await call<OutboxItem[] | { items: OutboxItem[] }>('GET', `/admin/outbox?status=${status}`)),
+    queryKey: ['outbox', status, pager.cursor ?? '', pager.limit],
+    queryFn: async () => pageOf(await call<OutboxItem[] | { items: OutboxItem[]; next_cursor?: string | null }>('GET', `/admin/outbox?status=${status}&limit=${pager.limit}${pager.cursor ? `&cursor=${pager.cursor}` : ''}`)),
     refetchInterval: 30_000,
   })
   const retry = useMutation({
@@ -50,10 +53,11 @@ export function OutboxTab() {
           </SelectField>} />
         {retry.isError && <p role="alert" className="text-red-700">{errMsg(retry.error)}</p>}
         <DataTable
-          label="Hàng đợi thông báo" rows={list.data} columns={cols} rowKey={(r) => r.id} loading={list.isLoading} error={list.error} onRetry={() => void list.refetch()}
+          label="Hàng đợi thông báo" rows={list.data?.items} columns={cols} rowKey={(r) => r.id} loading={list.isLoading} error={list.error} onRetry={() => void list.refetch()}
           empty="Không có thông báo nào ở trạng thái này"
           actions={(r) => (r.status === 'DEAD' ? <Button variant="secondary" loading={retry.isPending && retry.variables === r.id} onClick={() => retry.mutate(r.id)}>Gửi lại</Button> : null)}
         />
+        <Pagination pager={pager} count={list.data?.items.length ?? 0} nextCursor={list.data?.next_cursor} loading={list.isFetching} />
       </Card>
     </div>
   )

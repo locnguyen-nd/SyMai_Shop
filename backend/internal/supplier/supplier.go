@@ -84,6 +84,13 @@ func escapeLike(s string) string {
 
 // List lọc theo tên/mã/SĐT (q) và chỉ NCC còn nợ (hasDebt).
 func (s *Service) List(ctx context.Context, q string, hasDebt bool) ([]Supplier, error) {
+	out, _, err := s.ListPage(ctx, q, hasDebt, httpx.Page{Limit: 1000})
+	return out, err
+}
+
+// ListPage như List nhưng phân trang: pg.Paged → lấy pg.Limit dòng sau NCC pg.After theo (tên, id)
+// và trả id NCC cuối làm cursor trang kế (0 = hết). Không Paged → tối đa pg.Limit dòng, cursor 0.
+func (s *Service) ListPage(ctx context.Context, q string, hasDebt bool, pg httpx.Page) ([]Supplier, int64, error) {
 	sql := `SELECT ` + selectCols + ` FROM suppliers s LEFT JOIN v_supplier_debt d ON d.supplier_id = s.id WHERE s.is_active`
 	var args []any
 	if q = strings.TrimSpace(q); q != "" {
@@ -93,21 +100,34 @@ func (s *Service) List(ctx context.Context, q string, hasDebt bool) ([]Supplier,
 	if hasDebt {
 		sql += ` AND COALESCE(d.balance,0) > 0`
 	}
-	sql += ` ORDER BY s.name, s.id LIMIT 1000`
+	if pg.After > 0 {
+		args = append(args, pg.After)
+		sql += ` AND (s.name, s.id) > (SELECT a.name, a.id FROM suppliers a WHERE a.id = $` + strconv.Itoa(len(args)) + `)`
+	}
+	args = append(args, pg.Limit+1)
+	sql += ` ORDER BY s.name, s.id LIMIT $` + strconv.Itoa(len(args))
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	out := []Supplier{}
 	for rows.Next() {
 		sp, err := scan(rows)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, *sp)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	var next int64
+	if len(out) > pg.Limit {
+		out = out[:pg.Limit]
+		next = out[pg.Limit-1].ID
+	}
+	return out, next, nil
 }
 
 var codeRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,30}$`)
@@ -191,11 +211,23 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return httpx.Validation(httpx.FieldError{Field: "has_debt", Message: "must be true or false"})
 	}
-	items, err := s.List(r.Context(), q.Get("q"), hasDebt)
+	pg, err := httpx.ParsePage(q, 1000, 200)
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+	if !pg.Paged {
+		pg.Limit = 1000
+	}
+	items, next, err := s.ListPage(r.Context(), q.Get("q"), hasDebt, pg)
+	if err != nil {
+		return err
+	}
+	var nc *string
+	if next > 0 {
+		c := strconv.FormatInt(next, 10)
+		nc = &c
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "next_cursor": nc})
 	return nil
 }
 

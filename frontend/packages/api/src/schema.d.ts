@@ -197,6 +197,10 @@ export interface paths {
                     brand_id?: number;
                     category_id?: number;
                     is_active?: boolean;
+                    /** @description true: tồn > 0; false: hết hàng (tồn <= 0) */
+                    in_stock?: boolean;
+                    /** @description Mã nhãn (product_labels.code) */
+                    label?: string;
                     cursor?: components["parameters"]["Cursor"];
                     limit?: components["parameters"]["Limit"];
                 };
@@ -568,6 +572,83 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inventory/receipts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * @description OWNER, STAFF. Chi tiết phiếu nhập (DRAFT hoặc COMPLETED): header, supplier_id/supplier_name, po_id (nếu sinh từ đơn đặt hàng), scan_id (nếu sinh từ ảnh phiếu NCC),
+         *     items kèm product_name/product_sku/unit_name/batch_code/expiry_date/unit_cost/po_item_id (batch_id chỉ có sau khi hoàn tất). Dùng để mở phiếu nháp sau khi nhận hàng theo PO.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id?: number;
+                            code?: string;
+                            supplier_id?: number | null;
+                            supplier_name?: string | null;
+                            po_id?: number | null;
+                            scan_id?: number | null;
+                            /** @enum {string} */
+                            status?: "DRAFT" | "COMPLETED" | "CANCELLED";
+                            total_amount?: number;
+                            paid_amount?: number;
+                            note?: string | null;
+                            created_by?: number;
+                            /** Format: date-time */
+                            created_at?: string;
+                            /** Format: date-time */
+                            completed_at?: string | null;
+                            items?: {
+                                id?: number;
+                                product_id?: number;
+                                product_name?: string;
+                                product_sku?: string;
+                                unit_id?: number;
+                                unit_name?: string;
+                                qty?: number;
+                                base_qty?: number;
+                                unit_cost?: number;
+                                batch_code?: string;
+                                /** Format: date */
+                                expiry_date?: string | null;
+                                batch_id?: number | null;
+                                po_item_id?: number | null;
+                            }[];
+                        };
+                    };
+                };
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2356,6 +2437,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/inventory/receipt-scans/presign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Cấp URL PUT (R2) cho 1..5 ảnh phiếu NCC (OWNER/STAFF, cờ ocr_receipt tắt → 404). Tải ảnh lên `put_url`
+         *     (header Content-Type đúng `content_type`, tối đa 8 MB), rồi gửi các `key` vào `image_keys` của POST /inventory/receipt-scans.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @default 1 */
+                        count?: number;
+                        /** @enum {string} */
+                        content_type: "image/jpeg" | "image/png" | "image/webp";
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            uploads?: {
+                                /** @example receipt-scans/0b1c.webp */
+                                key?: string;
+                                put_url?: string;
+                                content_type?: string;
+                            }[];
+                            max_bytes?: number;
+                            expires_in?: number;
+                        };
+                    };
+                };
+                /** @description Cờ ocr_receipt đang tắt */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                422: components["responses"]["Problem"];
+                /** @description Chưa cấu hình R2 */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/inventory/receipt-scans": {
         parameters: {
             query?: never;
@@ -2665,6 +2818,8 @@ export interface paths {
                     from?: string;
                     to?: string;
                     status?: "POSTED" | "PENDING" | "CANCELLED";
+                    cursor?: components["parameters"]["Cursor"];
+                    limit?: components["parameters"]["Limit"];
                 };
                 header?: never;
                 path?: never;
@@ -2672,13 +2827,16 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description OK */
+                /** @description Không gửi limit/cursor: mảng tối đa 500 phiếu (cũ). Có limit/cursor: {items,next_cursor}, sắp (entry_date, id) giảm dần, cursor = id phiếu cuối trang trước. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["CashEntry"][];
+                        "application/json": components["schemas"]["CashEntry"][] | {
+                            items?: components["schemas"]["CashEntry"][];
+                            next_cursor?: string | null;
+                        };
                     };
                 };
             };
@@ -3006,6 +3164,8 @@ export interface paths {
             parameters: {
                 query?: {
                     status?: "DRAFT" | "SENT" | "PARTIAL" | "RECEIVED" | "CANCELLED";
+                    cursor?: components["parameters"]["Cursor"];
+                    limit?: components["parameters"]["Limit"];
                 };
                 header?: never;
                 path?: never;
@@ -3013,13 +3173,16 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description OK */
+                /** @description Không gửi limit/cursor: mảng tối đa 200 đơn (cũ). Có limit/cursor: {items,next_cursor}, id giảm dần. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["PurchaseOrder"][];
+                        "application/json": components["schemas"]["PurchaseOrder"][] | {
+                            items?: components["schemas"]["PurchaseOrder"][];
+                            next_cursor?: string | null;
+                        };
                     };
                 };
             };
@@ -4973,6 +5136,10 @@ export interface paths {
                 query?: {
                     q?: string;
                     has_debt?: boolean;
+                    cursor?: components["parameters"]["Cursor"];
+                    limit?: components["parameters"]["Limit"];
+                    /** @description Cũ, nên dùng cursor */
+                    offset?: number;
                 };
                 header?: never;
                 path?: never;
@@ -4980,7 +5147,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description OK */
+                /** @description OK, sắp theo (tên, id); cursor = id khách cuối trang trước */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -4988,6 +5155,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             items?: components["schemas"]["Customer"][];
+                            next_cursor?: string | null;
                         };
                     };
                 };
@@ -7622,6 +7790,200 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/uploads/presign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description OWNER. Cấp URL PUT presigned (R2, hạn 5 phút) để tải ảnh banner/bài viết lên trực tiếp. Key `banners/<uuid>.<ext>` hoặc `posts/<uuid>.<ext>`;
+         *     content_type chỉ image/webp, image/jpeg, image/png (đúng header khi PUT); `size` (tùy chọn) ≤ 5 MB. Sau khi PUT xong gửi `key` vào `image_key` (banner) / `cover_key` (bài viết).
+         *     Chưa cấu hình R2 → 503 SERVICE_UNAVAILABLE.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        purpose: "banner" | "post";
+                        /** @enum {string} */
+                        content_type: "image/webp" | "image/jpeg" | "image/png";
+                        size?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            key?: string;
+                            /** @description Bằng key */
+                            image_key?: string;
+                            put_url?: string;
+                            /** @description URL đọc ảnh (khi có R2_PUBLIC_BASE_URL) */
+                            public_url?: string;
+                            content_type?: string;
+                            max_bytes?: number;
+                            expires_in?: number;
+                        };
+                    };
+                };
+                422: components["responses"]["Problem"];
+                503: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/post-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description OWNER. Danh mục bài viết (sort_order, id), kèm post_count. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items?: components["schemas"]["PostCategory"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** @description OWNER. Tạo danh mục; slug vắng = sinh từ name. Trùng slug → 409 SLUG_EXISTS. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PostCategoryInput"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PostCategory"];
+                    };
+                };
+                409: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/post-categories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** @description OWNER. Sửa danh mục (name bắt buộc; slug vắng = sinh lại từ name). */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PostCategoryInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PostCategory"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                409: components["responses"]["Problem"];
+            };
+        };
+        post?: never;
+        /** @description OWNER. Xóa danh mục; còn bài viết dùng → 409 CATEGORY_IN_USE. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Problem"];
+                409: components["responses"]["Problem"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/posts": {
         parameters: {
             query?: never;
@@ -7636,6 +7998,8 @@ export interface paths {
                     status?: "DRAFT" | "SCHEDULED" | "PUBLISHED" | "ARCHIVED";
                     /** @description Tìm theo tiêu đề */
                     q?: string;
+                    /** @description Lọc theo danh mục bài viết */
+                    category_id?: number;
                     limit?: number;
                     offset?: number;
                 };
@@ -7659,7 +8023,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** @description OWNER. Tạo bài Markdown (mặc định DRAFT; status chỉ DRAFT|PUBLISHED|ARCHIVED, lên lịch qua /publish). `slug` tự sinh từ tiêu đề nếu vắng. Outbox `site.rebuild` SẮP CÓ (chưa có notifier deploy hook). */
+        /** @description OWNER. Tạo bài Markdown (mặc định DRAFT; status chỉ DRAFT|PUBLISHED|ARCHIVED, lên lịch qua /publish). `slug` tự sinh từ tiêu đề nếu vắng. Ghi outbox `site.rebuild` (worker gọi deploy hook `settings.site_deploy_hook_url`). */
         post: {
             parameters: {
                 query?: never;
@@ -7847,7 +8211,7 @@ export interface paths {
         /**
          * @description Tra điểm không cần tài khoản (A11) bằng SĐT + mã một đơn (không hủy) của chính SĐT đó. Rate limit 5 lần/giờ/IP (tính cả lượt thành công). Verify Turnstile.
          *     Sai cặp SĐT/mã → 404 chung (không lộ SĐT có tồn tại). Trả `redeem_token` (HMAC, 15 phút, khóa STORE_REDEEM_SECRET); header `Cache-Control: no-store`.
-         *     Dùng token này khi đặt đơn web có đổi điểm — SẮP CÓ (hiện /store/orders từ chối points_redeem/redeem_token).
+         *     Dùng token này khi đặt đơn web có đổi điểm.
          */
         post: {
             parameters: {
@@ -8026,8 +8390,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * @description SẮP CÓ (chưa hiện thực trong backend lô 6). OWNER. Hủy phiên COUNTING hoặc REVIEW → CANCELLED, không sinh điều chỉnh tồn, giải phóng phạm vi cho phiên khác.
-         *     Phiên APPLIED/CANCELLED → 409 `STOCKTAKE_NOT_CANCELLABLE` (mã dự kiến, chưa có trong enum Problem.code).
+         * @description OWNER. Hủy phiên COUNTING hoặc REVIEW → CANCELLED, không sinh điều chỉnh tồn, giải phóng phạm vi cho phiên khác.
+         *     Phiên APPLIED/CANCELLED → 409 `STOCKTAKE_NOT_CANCELLABLE`.
          */
         post: {
             parameters: {
@@ -8315,6 +8679,8 @@ export interface paths {
                 query?: {
                     has_debt?: boolean;
                     q?: string;
+                    cursor?: components["parameters"]["Cursor"];
+                    limit?: components["parameters"]["Limit"];
                 };
                 header?: never;
                 path?: never;
@@ -8322,7 +8688,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description OK */
+                /** @description Sắp (tên, id); không gửi limit trả tối đa 1000 như cũ. cursor = id NCC cuối trang trước. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -8330,6 +8696,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             items?: components["schemas"]["Supplier"][];
+                            next_cursor?: string | null;
                         };
                     };
                 };
@@ -8523,7 +8890,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * @description SẮP CÓ (chưa hiện thực trong backend lô 6). OWNER. Trả hàng NCC theo lô, 1 TX: trừ kho đúng lô (khóa product_stock → stock_batches theo thứ tự chuẩn, movement SUPPLIER_RETURN),
+         * @description OWNER. Trả hàng NCC theo lô, 1 TX: trừ kho đúng lô (khóa product_stock → stock_batches theo thứ tự chuẩn, movement SUPPLIER_RETURN),
          *     tạo supplier_returns(status=COMPLETED) + supplier_return_items, ghi sổ cái công nợ RETURN (âm). Không cho trả quá qty_on_hand của lô (409 INSUFFICIENT_STOCK).
          *     `unit_cost` mặc định = giá vốn lô, tổng tiền = Σ base_qty × unit_cost. Cần Idempotency-Key.
          */
@@ -8899,6 +9266,8 @@ export interface paths {
             parameters: {
                 query?: {
                     status?: "PENDING" | "PROCESSING" | "SENT" | "DEAD";
+                    cursor?: components["parameters"]["Cursor"];
+                    limit?: components["parameters"]["Limit"];
                 };
                 header?: never;
                 path?: never;
@@ -8906,7 +9275,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description OK */
+                /** @description Không gửi limit/cursor: mảng tối đa 200 (cũ). Có limit/cursor: {items,next_cursor}, id giảm dần. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -9450,6 +9819,8 @@ export interface components {
             voucher_max_per_phone_per_day: number;
             /** @default 10000 */
             loyalty_earn_per_vnd: number;
+            /** @description URL https deploy hook Cloudflare Pages; worker gọi khi outbox site.rebuild (secret, bị che khi đọc) */
+            site_deploy_hook_url?: string;
             /** @default 100 */
             loyalty_redeem_vnd_per_point: number;
             /** @default 50 */
@@ -9732,7 +10103,6 @@ export interface components {
             /** @description Công nợ còn lại sau khi chi */
             balance_after?: number;
         };
-        /** @description SẮP CÓ */
         SupplierReturnInput: {
             supplier_id: number;
             reason?: string;
@@ -9744,7 +10114,6 @@ export interface components {
                 unit_cost?: number;
             }[];
         };
-        /** @description SẮP CÓ */
         SupplierReturn: {
             id?: number;
             code?: string;
@@ -9954,7 +10323,7 @@ export interface components {
             /** @example 409 */
             status: number;
             /** @enum {string} */
-            code: "VALIDATION_ERROR" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "INSUFFICIENT_STOCK" | "OUT_OF_STOCK" | "PRICE_CHANGED" | "INVALID_TRANSITION" | "IDEMPOTENCY_CONFLICT" | "APPROVAL_REQUIRED" | "DEBT_LIMIT_EXCEEDED" | "PHONE_EXISTS" | "RATE_LIMITED" | "CAPTCHA_FAILED" | "LOCKED" | "LABEL_CODE_EXISTS" | "LABEL_IN_USE" | "LABEL_SYSTEM" | "ICON_UNKNOWN" | "LIMIT_REACHED" | "AMOUNT_EXCEEDS_DEBT" | "CONFLICT" | "RETURN_QTY_EXCEEDED" | "ORDER_NOT_RETURNABLE" | "NO_OPEN_SHIFT" | "VOUCHER_INVALID" | "POINTS_INSUFFICIENT" | "POINTS_OVER_LIMIT" | "STOCKTAKE_NOT_COUNTING" | "PRODUCT_OUT_OF_SCOPE" | "STOCKTAKE_SCOPE_BUSY" | "STOCKTAKE_NOT_REVIEW" | "PROMOTION_OVERLAP" | "PROMOTION_IN_USE" | "VOUCHER_IN_USE" | "LIMIT_BELOW_USED" | "CODE_EXISTS" | "SLUG_EXISTS" | "VARIANT_EXISTS" | "PRODUCT_IN_OTHER_GROUP";
+            code: "VALIDATION_ERROR" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "INSUFFICIENT_STOCK" | "OUT_OF_STOCK" | "PRICE_CHANGED" | "INVALID_TRANSITION" | "IDEMPOTENCY_CONFLICT" | "APPROVAL_REQUIRED" | "DEBT_LIMIT_EXCEEDED" | "PHONE_EXISTS" | "RATE_LIMITED" | "CAPTCHA_FAILED" | "LOCKED" | "LABEL_CODE_EXISTS" | "LABEL_IN_USE" | "LABEL_SYSTEM" | "ICON_UNKNOWN" | "LIMIT_REACHED" | "AMOUNT_EXCEEDS_DEBT" | "CONFLICT" | "RETURN_QTY_EXCEEDED" | "ORDER_NOT_RETURNABLE" | "NO_OPEN_SHIFT" | "VOUCHER_INVALID" | "POINTS_INSUFFICIENT" | "POINTS_OVER_LIMIT" | "STOCKTAKE_NOT_COUNTING" | "PRODUCT_OUT_OF_SCOPE" | "STOCKTAKE_SCOPE_BUSY" | "STOCKTAKE_NOT_REVIEW" | "PROMOTION_OVERLAP" | "PROMOTION_IN_USE" | "VOUCHER_IN_USE" | "LIMIT_BELOW_USED" | "CODE_EXISTS" | "SLUG_EXISTS" | "VARIANT_EXISTS" | "PRODUCT_IN_OTHER_GROUP" | "INSUFFICIENT_POINTS" | "STOCKTAKE_NOT_CANCELLABLE" | "CATEGORY_IN_USE";
             detail?: string;
             errors?: {
                 field?: string;
@@ -10445,9 +10814,9 @@ export interface components {
             }[];
             note?: string;
             voucher_code?: string;
-            /** @description SẮP CÓ: đổi điểm khi đặt đơn. Hiện backend từ chối mọi giá trị khác 0 (422) */
+            /** @description Số điểm đổi khi đặt đơn (cần redeem_token); thiếu điểm → 422 INSUFFICIENT_POINTS */
             points_redeem?: number;
-            /** @description Từ /store/loyalty/lookup (HMAC, hạn 15 phút). SẮP CÓ: hiện backend từ chối khi có mặt (422); VerifyRedeemToken đã sẵn */
+            /** @description Từ /store/loyalty/lookup (HMAC, hạn 15 phút), bắt buộc khi points_redeem > 0 */
             redeem_token?: string;
             /** @description utm_source, utm_campaign, ref (vd post:cach-chon-sua) */
             utm?: {
@@ -10716,6 +11085,10 @@ export interface components {
             /** @description admin */
             category_id?: number | null;
             /** @description admin */
+            category_slug?: string | null;
+            /** @description admin */
+            category_name?: string | null;
+            /** @description admin */
             tags?: string[];
             /** @description admin */
             age_ranges?: ("0_6M" | "6_12M" | "1_3Y" | "3Y_PLUS" | "ALL")[];
@@ -10733,6 +11106,18 @@ export interface components {
              * @description admin
              */
             updated_at?: string;
+        };
+        PostCategory: {
+            id?: number;
+            name?: string;
+            slug?: string;
+            sort_order?: number;
+            post_count?: number;
+        };
+        PostCategoryInput: {
+            name: string;
+            slug?: string;
+            sort_order?: number;
         };
         PostInput: {
             /** @description Chữ thường, số, gạch ngang; vắng = tự sinh từ title (PUT: vắng = giữ slug) */

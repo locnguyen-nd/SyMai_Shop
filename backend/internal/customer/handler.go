@@ -78,11 +78,24 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	items, err := h.Svc.List(r.Context(), q.Get("q"), hasDebt, limit, offset)
+	var after int64
+	if v := q.Get("cursor"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n <= 0 {
+			return fieldErr("cursor", "invalid cursor")
+		}
+		after = n
+	}
+	items, next, err := h.Svc.ListPage(r.Context(), q.Get("q"), hasDebt, limit, offset, after)
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+	var nc *string
+	if next > 0 {
+		s := strconv.FormatInt(next, 10)
+		nc = &s
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "next_cursor": nc})
 	return nil
 }
 

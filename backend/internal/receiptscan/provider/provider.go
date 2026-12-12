@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ type Line struct {
 	Qty        float64  `json:"qty"`
 	Unit       string   `json:"unit,omitempty"`
 	UnitCost   int64    `json:"unit_cost"`
+	LineTotal  int64    `json:"line_total,omitempty"` // thành tiền trên phiếu (nếu có) — dùng đối chiếu qty × unit_cost
 	BatchCode  string   `json:"batch_code,omitempty"`
 	ExpiryDate string   `json:"expiry_date,omitempty"` // YYYY-MM-DD
 	Warnings   []string `json:"-"`
@@ -59,8 +61,9 @@ type Caller interface {
 
 // Prompt chỉ chứa yêu cầu đọc phiếu — không kèm dữ liệu khách hay giá bán của shop (AC3).
 const Prompt = `Đọc ảnh phiếu/hóa đơn nhà cung cấp và trả về DUY NHẤT một JSON, không kèm chữ nào khác, theo dạng:
-{"supplier":"tên nhà cung cấp hoặc rỗng","lines":[{"name":"tên hàng","barcode":"mã vạch nếu có","qty":số lượng,"unit":"đơn vị tính","unit_cost":đơn giá nhập (số nguyên đồng VND),"batch_code":"số lô nếu có","expiry_date":"YYYY-MM-DD nếu có"}]}
-Quy tắc: tiền là số nguyên VND (bỏ dấu chấm/phẩy ngăn cách); không bịa dòng; trường không thấy trên phiếu để rỗng hoặc 0.`
+{"supplier":"tên nhà cung cấp hoặc rỗng","lines":[{"name":"tên hàng","barcode":"mã vạch nếu có","qty":số lượng,"unit":"đơn vị tính","unit_cost":đơn giá nhập (số nguyên đồng VND),"line_total":thành tiền của dòng (số nguyên đồng VND),"batch_code":"số lô nếu có","expiry_date":"YYYY-MM-DD nếu có"}]}
+Quy tắc: tiền là số nguyên VND (bỏ dấu chấm/phẩy ngăn cách); không bịa dòng; trường không thấy trên phiếu để rỗng hoặc 0.
+Đọc đúng cột: qty = cột SỐ LƯỢNG, unit_cost = cột ĐƠN GIÁ, line_total = cột THÀNH TIỀN; đừng lẫn các cột. Số lượng in dạng "2,000" hoặc "2.000" (3 số 0 sau dấu) nghĩa là 2 chứ không phải 2000; số lượng thường là số nhỏ. Nên có qty × unit_cost ≈ line_total, nếu lệch hãy đọc lại các cột.`
 
 const repairPrompt = Prompt + "\nLần trước bạn trả JSON không hợp lệ. Chỉ trả đúng JSON theo dạng trên, không markdown, không giải thích."
 
@@ -108,6 +111,7 @@ func Parse(text string) (ParsedReceipt, error) {
 			Qty        json.RawMessage `json:"qty"`
 			Unit       string          `json:"unit"`
 			UnitCost   json.RawMessage `json:"unit_cost"`
+			LineTotal  json.RawMessage `json:"line_total"`
 			BatchCode  string          `json:"batch_code"`
 			ExpiryDate string          `json:"expiry_date"`
 		} `json:"lines"`
@@ -133,6 +137,10 @@ func Parse(text string) (ParsedReceipt, error) {
 		if !ok || cost < 0 {
 			return ParsedReceipt{}, fmt.Errorf("lines[%d].unit_cost invalid", i)
 		}
+		total, ok := num(l.LineTotal)
+		if !ok || total < 0 {
+			total = 0 // thành tiền chỉ để đối chiếu: đọc hỏng thì bỏ qua, không làm hỏng cả phiếu
+		}
 		exp := strings.TrimSpace(l.ExpiryDate)
 		if exp != "" {
 			if _, err := time.Parse("2006-01-02", exp); err != nil {
@@ -143,12 +151,43 @@ func Parse(text string) (ParsedReceipt, error) {
 		if len(l.Barcode) > 0 && string(l.Barcode) != "null" {
 			bc = strings.Trim(strings.TrimSpace(string(l.Barcode)), `"`)
 		}
-		out.Lines = append(out.Lines, Line{
+		line := Line{
 			Name: name, Barcode: bc, Qty: qty, Unit: strings.TrimSpace(l.Unit),
-			UnitCost: int64(cost + 0.5), BatchCode: strings.TrimSpace(l.BatchCode), ExpiryDate: exp,
-		})
+			UnitCost: int64(cost + 0.5), LineTotal: int64(total + 0.5), BatchCode: strings.TrimSpace(l.BatchCode), ExpiryDate: exp,
+		}
+		Reconcile(&line)
+		out.Lines = append(out.Lines, line)
 	}
 	return out, nil
+}
+
+// Mã cảnh báo số liệu bất thường (lưu vào receipt_scan_lines.warnings).
+const (
+	WarnQtyScaled     = "QTY_SCALED"     // đã tự chia 1000: model đọc "2,000" thành 2000
+	WarnQtySuspect    = "QTY_SUSPECT"    // số lượng nguyên, chia hết 1000, không có thành tiền để đối chiếu
+	WarnTotalMismatch = "TOTAL_MISMATCH" // qty × đơn giá lệch thành tiền trên phiếu
+)
+
+// Reconcile đối chiếu qty × unit_cost với thành tiền: sửa lỗi nhân 1000 do dấu phân cách thập phân,
+// ngoài ra chỉ gắn cảnh báo (không tự đổi số liệu khác).
+func Reconcile(l *Line) {
+	near := func(a, b float64) bool { return math.Abs(a-b) <= math.Max(1, 0.02*math.Abs(b)) }
+	cost := float64(l.UnitCost)
+	if l.LineTotal > 0 && l.UnitCost > 0 {
+		total := float64(l.LineTotal)
+		switch {
+		case near(l.Qty*cost, total):
+		case l.Qty >= 1000 && near(l.Qty/1000*cost, total):
+			l.Qty /= 1000
+			l.Warnings = append(l.Warnings, WarnQtyScaled)
+		default:
+			l.Warnings = append(l.Warnings, WarnTotalMismatch)
+		}
+		return
+	}
+	if l.Qty >= 1000 && math.Mod(l.Qty, 1000) == 0 {
+		l.Warnings = append(l.Warnings, WarnQtySuspect)
+	}
 }
 
 // num nhận số hoặc chuỗi số ("1.200.000" không hợp lệ: spec yêu cầu số nguyên không phân cách).

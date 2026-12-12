@@ -4,6 +4,7 @@ import { newIdempotencyKey } from '@symai/api'
 import { call, errMsg } from '../admin/http'
 import { Button } from '../../components/Button'
 import { resizeToWebp } from '../products/image'
+import { ScanReview, needsReview, type ScanResult } from './ScanReview'
 
 const MAX_IMAGES = 5
 const POLL_MS = 2000
@@ -14,6 +15,7 @@ interface ScanOut {
   status: 'PENDING' | 'PROCESSING' | 'DONE' | 'FAILED'
   receipt_id?: number | null
   error?: string | null
+  lines?: ScanResult['lines']
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -24,9 +26,11 @@ export function ScanReceipt({ supplierId }: { supplierId?: number }) {
   const input = useRef<HTMLInputElement>(null)
   const [step, setStep] = useState<string>()
   const [error, setError] = useState<string>()
+  const [review, setReview] = useState<ScanResult | null>(null)
 
   const run = async (files: File[]) => {
     setError(undefined)
+    setReview(null)
     try {
       const picked = files.slice(0, MAX_IMAGES)
       setStep('Đang xử lý ảnh…')
@@ -49,6 +53,9 @@ export function ScanReceipt({ supplierId }: { supplierId?: number }) {
         scan = await call<ScanOut>('GET', `/inventory/receipt-scans/${scan.id}`)
       }
       if (scan.status === 'DONE' && scan.receipt_id) {
+        const lines = scan.lines ?? []
+        // Có dòng chưa khớp / số liệu bất thường: dừng lại cho người dùng xử lý, không mở phiếu trống.
+        if (lines.length > 0 && needsReview(lines)) return void setReview({ id: scan.id, receipt_id: scan.receipt_id, lines })
         nav(`/receipts?draft=${scan.receipt_id}`)
         return
       }
@@ -81,6 +88,7 @@ export function ScanReceipt({ supplierId }: { supplierId?: number }) {
         {step ?? 'Chụp phiếu NCC (tự điền)'}
       </Button>
       {error && <p role="alert" className="m-0 text-sm text-red-700">{error}</p>}
+      {review && <ScanReview scan={review} onChange={(r) => setReview({ ...r, receipt_id: r.receipt_id ?? review.receipt_id })} onOpen={() => nav(`/receipts?draft=${review.receipt_id}`)} />}
     </div>
   )
 }

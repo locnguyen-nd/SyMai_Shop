@@ -1,4 +1,3 @@
-import type React from 'react'
 import { createPortal } from 'react-dom'
 import { formatDateTime, formatVND } from '../../lib/format'
 import { PAPER, SHOP_RECEIPT, type PaperSize } from './config'
@@ -14,26 +13,18 @@ function ReceiptRow({ l, r, strong, small }: { l: string; r: string; strong?: bo
   )
 }
 
-/** Thanh nền đen chữ trắng (tiêu đề, TỔNG): tương phản tối đa cho máy in nhiệt. */
-function Bar({ children, size }: { children: React.ReactNode; size: number }) {
-  return (
-    <div style={{ background: '#000', color: '#fff', fontWeight: 700, fontSize: size, lineHeight: 1.3, padding: '3px 6px', margin: '4px 0', printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' }}>
-      {children}
-    </div>
-  )
-}
-
 /**
- * Hóa đơn K80/K58 (đen trắng, tương phản cao): logo + tên shop, thanh tiêu đề, thông tin đơn, hàng hóa đánh số,
- * thanh TỔNG CỘNG nổi bật, QR đặt hàng (website + Zalo) ở chân. Bản máy in nhiệt/ảnh/PDF do server vẽ cùng bố cục.
+ * Hóa đơn K80/K58 gọn (tiết kiệm giấy/mực, đen trắng): tên shop + địa chỉ + SĐT, số HĐ/giờ trên 1 dòng, tên hàng 1 dòng riêng
+ * rồi đơn giá | SL | thành tiền (giá gốc gạch ngang khi giảm), TỔNG đậm cỡ lớn, CHỈ 1 QR theo phương thức
+ * (chưa trả -> VietQR; đã trả -> Zalo shop + dòng chữ website). Bản máy in nhiệt/ảnh/PDF do server vẽ cùng bố cục.
  * - `<Receipt>`: bản xem trên màn hình.
  * - `<PrintReceipt>`: gắn vào <body> và chỉ nó được in (CSS @page + ẩn phần còn lại của trang).
  */
 export function Receipt({ data, paper = 'K80', className }: { data: ReceiptData; paper?: PaperSize; className?: string }) {
   const w = PAPER[paper]
   const small = paper === 'K58'
-  const rule = <div className="my-1.5 border-t-[2px] border-solid border-black" />
-  const dash = <div className="my-1.5 border-t border-dashed border-black" />
+  const dash = <div className="my-1 border-t border-dashed border-black" />
+  const site = SHOP_RECEIPT.websiteUrl.replace(/^https?:\/\//, '')
   return (
     <section
       aria-label={`Hóa đơn ${paper}`}
@@ -41,77 +32,79 @@ export function Receipt({ data, paper = 'K80', className }: { data: ReceiptData;
       className={`receipt bg-white text-black ${className ?? ''}`}
       style={{
         width: `${w.bodyMm}mm`,
-        fontFamily: "'Roboto', 'Roboto Mono', ui-sans-serif, Arial, sans-serif",
-        fontSize: small ? 11 : 12.5,
-        lineHeight: '17px',
-        padding: '4mm 0',
+        fontFamily: "'Roboto', ui-sans-serif, Arial, sans-serif",
+        fontSize: small ? 10.5 : 11.5,
+        lineHeight: '14px',
+        padding: '2mm 0',
         color: '#000',
       }}
     >
       <div className="text-center">
-        <img src="/receipt-logo.png" alt="" width={small ? 90 : 120} height={small ? 90 : 120} style={{ display: 'block', margin: '0 auto 4px', imageRendering: 'pixelated' }} />
-        <b style={{ fontSize: small ? 16 : 19, lineHeight: '24px' }}>{SHOP_RECEIPT.name}</b>
-        <br />
-        {SHOP_RECEIPT.tagline}
+        <b style={{ fontSize: small ? 14 : 16, lineHeight: '20px' }}>{SHOP_RECEIPT.name}</b>
         <br />
         {SHOP_RECEIPT.address}
         <br />
-        <b>ĐT / Zalo: {SHOP_RECEIPT.hotline}</b>
+        ĐT/Zalo: {SHOP_RECEIPT.hotline}
       </div>
-      <Bar size={small ? 14 : 16}>
-        <div className="text-center">HÓA ĐƠN BÁN HÀNG</div>
-      </Bar>
-      <ReceiptRow small={small} l="Số HĐ" r={data.code} strong />
-      <ReceiptRow small={small} l="Ngày" r={formatDateTime(data.createdAt)} />
-      <ReceiptRow small={small} l="Thu ngân" r={data.cashier} />
-      {data.customerName && <ReceiptRow small={small} l="Khách" r={data.customerName} />}
-      {rule}
+      {dash}
+      <div className="text-center font-bold">HÓA ĐƠN BÁN HÀNG</div>
+      <ReceiptRow small={small} l={data.code} r={formatDateTime(data.createdAt)} />
+      <div>
+        TN: {data.cashier}
+        {data.customerName ? ` · KH: ${data.customerName}` : ''}
+      </div>
+      {dash}
+      <div className="grid grid-cols-[1fr_auto_1fr] gap-x-1">
+        <span>Đơn giá</span>
+        <span>SL</span>
+        <span className="text-right">Thành tiền</span>
+      </div>
       {data.lines.map((l, i) => (
-        <div key={i} className="mb-1">
-          <div className="font-bold">
-            {i + 1}. {l.name}
+        <div key={i}>
+          <div className="font-bold">{l.name}</div>
+          <div className="grid grid-cols-[1fr_auto_1fr] items-baseline gap-x-1 tabular-nums">
+            <span>{formatVND(l.unitPrice)}</span>
+            <span>
+              {l.qty} {l.unit}
+            </span>
+            <span className="text-right">
+              {l.discount > 0 && <s className="mr-1 font-normal">{formatVND(l.unitPrice * l.qty)}</s>}
+              <b>{formatVND(l.lineTotal)}</b>
+            </span>
           </div>
-          <ReceiptRow small={small} l={`   ${l.qty} ${l.unit} x ${formatVND(l.unitPrice)}`} r={formatVND(l.unitPrice * l.qty)} strong />
-          {l.discount > 0 && <ReceiptRow small={small} l="   Giảm giá" r={`-${formatVND(l.discount)}`} />}
         </div>
       ))}
       {(data.gifts?.length ?? 0) > 0 && (
         <div data-testid="receipt-gifts">
           {dash}
-          <div className="text-center font-bold">-- QUÀ TẶNG --</div>
+          <div className="text-center font-bold">QUÀ TẶNG</div>
           {data.gifts!.map((g, i) => (
-            <ReceiptRow key={i} small={small} l={`   ${g.qty} x ${g.name} (${g.unit})`} r="0đ" />
+            <ReceiptRow key={i} small={small} l={g.name} r={`${g.qty} ${g.unit}`} />
           ))}
         </div>
       )}
-      {rule}
-      <ReceiptRow small={small} l="Tạm tính" r={formatVND(data.subtotal)} />
+      {dash}
+      <ReceiptRow small={small} l="Tiền hàng" r={formatVND(data.subtotal)} />
       {data.discount > 0 && <ReceiptRow small={small} l="Giảm giá / voucher" r={`-${formatVND(data.discount)}`} />}
-      <Bar size={small ? 16 : 20}>
-        <div className="flex items-baseline justify-between gap-2">
-          <span style={{ fontSize: small ? 12 : 13 }}>TỔNG CỘNG</span>
-          <span className="tabular-nums">{formatVND(data.total)}đ</span>
-        </div>
-      </Bar>
-      {data.cashReceived != null && <ReceiptRow small={small} l="Khách đưa (tiền mặt)" r={formatVND(data.cashReceived)} />}
-      {data.cashReceived != null && <ReceiptRow small={small} l="Tiền thừa trả khách" r={formatVND(data.change)} strong />}
+      <div className="flex items-baseline justify-between font-bold" style={{ fontSize: small ? 15 : 18, lineHeight: '24px' }}>
+        <span>TỔNG CỘNG</span>
+        <span className="tabular-nums">{formatVND(data.total)}đ</span>
+      </div>
+      {data.cashReceived != null && <ReceiptRow small={small} l="Khách đưa" r={formatVND(data.cashReceived)} />}
+      {data.cashReceived != null && <ReceiptRow small={small} l="Tiền thừa" r={formatVND(data.change)} strong />}
       {data.transfer > 0 && <ReceiptRow small={small} l="Chuyển khoản" r={formatVND(data.transfer)} />}
       {data.debt > 0 && <ReceiptRow small={small} l="Ghi nợ" r={formatVND(data.debt)} strong />}
       {data.debtBefore != null && data.debtAfter != null && (data.debtBefore > 0 || data.debt > 0) && (
         <ReceiptRow small={small} l="Nợ cũ / Nợ mới" r={`${formatVND(data.debtBefore)}/${formatVND(data.debtAfter)}`} />
       )}
-      {rule}
+      {dash}
       {data.payQr ? (
         <div className="text-center" data-testid="receipt-payqr">
-          <Bar size={small ? 13 : 14}>
-            <div className="text-center">QUÉT MÃ ĐỂ THANH TOÁN</div>
-          </Bar>
+          <b>Quét mã để chuyển khoản {formatVND(data.payQr.amount)}đ</b>
           <div className="flex justify-center">
-            <QrImage value={data.payQr.payload} size={small ? 120 : 168} label="QR thanh toán VietQR" />
+            <QrImage value={data.payQr.payload} size={small ? 110 : 150} label="QR thanh toán VietQR" />
           </div>
-          <b>Số tiền: {formatVND(data.payQr.amount)}đ</b>
-          <br />
-          Nội dung CK: <b>{data.payQr.content}</b>
+          Nội dung: <b>{data.payQr.content}</b>
           {data.payQr.account && (
             <>
               <br />
@@ -120,22 +113,16 @@ export function Receipt({ data, paper = 'K80', className }: { data: ReceiptData;
           )}
         </div>
       ) : (
-        <>
-          <div className="text-center font-bold">{SHOP_RECEIPT.footer}</div>
-          <div className="flex justify-around text-center">
-            <div>
-              <QrImage value={SHOP_RECEIPT.websiteUrl} size={w.qrPx} label="QR website" />
-              Website
-            </div>
-            <div>
-              <QrImage value={SHOP_RECEIPT.zaloUrl} size={w.qrPx} label="QR Zalo" />
-              Zalo shop
-            </div>
+        <div className="text-center">
+          <div className="flex justify-center">
+            <QrImage value={SHOP_RECEIPT.zaloUrl} size={small ? 100 : 130} label="QR Zalo shop" />
           </div>
-        </>
+          Quét Zalo shop để đặt hàng lần sau
+        </div>
       )}
+      <div className="text-center">{site}</div>
       {data.einvoice && (
-        <div className="mt-1.5 text-center" data-testid="receipt-einvoice">
+        <div className="mt-1 text-center" data-testid="receipt-einvoice">
           {dash}
           <b>HĐĐT {data.einvoice.series} {data.einvoice.no}</b>
           {data.einvoice.lookupUrl && (
@@ -150,7 +137,7 @@ export function Receipt({ data, paper = 'K80', className }: { data: ReceiptData;
         </div>
       )}
       {data.wheelInvite && (
-        <div className="mt-1.5 text-center" data-testid="receipt-wheel">
+        <div className="mt-1 text-center" data-testid="receipt-wheel">
           {dash}
           <b>QUAY VÒNG QUAY MAY MẮN</b>
           <br />
@@ -160,7 +147,7 @@ export function Receipt({ data, paper = 'K80', className }: { data: ReceiptData;
           </div>
         </div>
       )}
-      <div className="mt-1.5 text-center font-bold">{SHOP_RECEIPT.thanks}</div>
+      <div className="mt-1 text-center font-bold">Cảm ơn quý khách!</div>
     </section>
   )
 }

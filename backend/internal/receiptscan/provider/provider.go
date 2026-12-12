@@ -188,7 +188,7 @@ func DefaultModel(p string) string {
 	case "anthropic":
 		return "claude-haiku-5-5"
 	default:
-		return "gemini-2.5-flash-lite"
+		return "gemini-3.1-flash-lite"
 	}
 }
 

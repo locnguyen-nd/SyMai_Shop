@@ -63,7 +63,7 @@ func TestGeminiContract(t *testing.T) {
 	if err != nil || len(pr.Lines) != 1 || u.In != 1500 || u.Out != 300 {
 		t.Fatalf("%v %+v %+v", err, pr, u)
 	}
-	if gotKey != "k1" || gotPath != "/v1beta/models/gemini-2.5-flash-lite:generateContent" {
+	if gotKey != "k1" || gotPath != "/v1beta/models/gemini-3.1-flash-lite:generateContent" {
 		t.Fatalf("key=%q path=%q", gotKey, gotPath)
 	}
 }
@@ -143,7 +143,7 @@ func TestNewValidation(t *testing.T) {
 		t.Fatal("unknown provider")
 	}
 	ex, err := provider.New(provider.Config{APIKey: "k"})
-	if err != nil || ex.Name() != "gemini" || ex.Model() != "gemini-2.5-flash-lite" {
+	if err != nil || ex.Name() != "gemini" || ex.Model() != "gemini-3.1-flash-lite" {
 		t.Fatalf("%v %v", err, ex)
 	}
 }

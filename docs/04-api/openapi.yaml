@@ -1688,8 +1688,10 @@ paths:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     get:
       tags: [einvoice]
-      description: Chuyển hướng (302) tới PDF của nhà cung cấp; 404 nếu chưa có.
+      description: Chuyển hướng (302) tới PDF của nhà cung cấp; 404 nếu chưa có. Với `stream=1` backend tải PDF từ nhà cung cấp rồi trả trực tiếp (application/pdf, tối đa 10MB) để app nhúng/chia sẻ khi nhà cung cấp chặn iframe/CORS.
+      parameters: [ { name: stream, in: query, required: false, schema: { type: string, enum: ['1'] } } ]
       responses:
+        '200': { description: PDF, content: { application/pdf: { schema: { type: string, format: binary } } } }
         '302': { description: Redirect }
         '404': { $ref: '#/components/responses/Problem' }
   /einvoices/test-connection:

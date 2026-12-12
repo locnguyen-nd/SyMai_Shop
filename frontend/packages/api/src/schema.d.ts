@@ -5351,10 +5351,12 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description Chuyển hướng (302) tới PDF của nhà cung cấp; 404 nếu chưa có. */
+        /** @description Chuyển hướng (302) tới PDF của nhà cung cấp; 404 nếu chưa có. Với `stream=1` backend tải PDF từ nhà cung cấp rồi trả trực tiếp (application/pdf, tối đa 10MB) để app nhúng/chia sẻ khi nhà cung cấp chặn iframe/CORS. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    stream?: "1";
+                };
                 header?: never;
                 path: {
                     id: components["parameters"]["Id"];
@@ -5363,6 +5365,15 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
+                /** @description PDF */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/pdf": string;
+                    };
+                };
                 /** @description Redirect */
                 302: {
                     headers: {

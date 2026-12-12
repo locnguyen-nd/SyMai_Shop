@@ -39,7 +39,17 @@ describe('InvoiceActions', () => {
   it('mở khung xem PDF; ẩn nếu không có link', async () => {
     render(<InvoiceActions inv={inv} />)
     await userEvent.click(screen.getByRole('button', { name: 'Xem hóa đơn' }))
-    expect(screen.getByTitle('Hóa đơn C26TSE 100538')).toHaveAttribute('src', 'https://p.test/a.pdf')
+    expect(await screen.findByTitle('Hóa đơn C26TSE 100538')).toHaveAttribute('src', 'https://p.test/a.pdf')
+  })
+  it('có id: tải PDF qua backend và nhúng bằng blob', async () => {
+    const f = vi.fn().mockResolvedValue({ ok: true, status: 200, blob: async () => new Blob(['%PDF']) })
+    vi.stubGlobal('fetch', f)
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+    render(<InvoiceActions inv={{ ...inv, id: 7 }} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Xem hóa đơn' }))
+    expect(await screen.findByTitle('Hóa đơn C26TSE 100538')).toHaveAttribute('src', 'blob:x')
+    expect(String(f.mock.calls[0][0])).toContain('/einvoices/7/pdf?stream=1')
   })
   it('không có PDF/link thì không hiện nút', () => {
     const { container } = render(<InvoiceActions inv={{ invoice_no: '1' }} />)

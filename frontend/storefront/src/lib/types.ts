@@ -55,4 +55,6 @@ export type StoreOrderResult = {
   items?: { product_name: string; unit_name?: string; qty: number; unit_price?: number; line_total?: number; is_gift?: boolean }[]
   /** Quà đã báo ở giỏ lúc đặt (dự phòng khi response chưa có items[]). */
   quoted_gifts?: QuoteGift[]
+  /** 4 số cuối SĐT khách (lưu lúc đặt) để tra trạng thái thanh toán công khai. */
+  phone_last4?: string
 }

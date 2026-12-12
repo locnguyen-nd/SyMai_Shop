@@ -5,6 +5,8 @@ import { loadLastOrder } from '../lib/storage'
 import WheelBanner from './lottery/WheelBanner'
 import { orderGifts } from '../lib/gifts'
 import { OrderGifts } from './GiftPromo'
+import { lookupOrder } from '../lib/api'
+import { PAY_POLL_MS, PAY_POLL_MAX_MS, isPollDone } from '../lib/payPoll'
 
 const BANKS: Record<string, string> = { '970436': 'Vietcombank', '970422': 'MB Bank', '970415': 'VietinBank', '970418': 'BIDV', '970407': 'Techcombank' }
 
@@ -12,11 +14,49 @@ export default function SuccessView() {
   const [order, setOrder] = useState<StoreOrderResult | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [pay, setPay] = useState<{ status: string; paid: number } | null>(null)
 
   useEffect(() => {
     setOrder(loadLastOrder<StoreOrderResult>())
     setLoaded(true)
   }, [])
+
+  // Chuyển khoản: hỏi trạng thái thanh toán mỗi vài giây (tối đa ~10 phút), tạm dừng khi tab ẩn, dừng khi đã trả đủ.
+  const code = order?.code
+  const last4 = order?.phone_last4
+  const wantsPoll = !!order?.vietqr && !!code && !!last4 && /^\d{4}$/.test(last4)
+  useEffect(() => {
+    if (!wantsPoll || !code || !last4) return
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const startedAt = Date.now()
+    const tick = async () => {
+      if (stopped) return
+      if (document.hidden) return // quay lại tab sẽ kiểm tra ngay (visibilitychange)
+      try {
+        const r = await lookupOrder(code, last4)
+        if (stopped) return
+        setPay({ status: r.payment_status ?? 'UNPAID', paid: r.paid_amount ?? 0 })
+        if (isPollDone(r.payment_status, r.status)) return
+      } catch {
+        /* mạng chập chờn: thử lại lần sau */
+      }
+      if (Date.now() - startedAt < PAY_POLL_MAX_MS) timer = setTimeout(() => void tick(), PAY_POLL_MS)
+    }
+    const onVisible = () => {
+      if (!document.hidden && !stopped && Date.now() - startedAt < PAY_POLL_MAX_MS) {
+        clearTimeout(timer)
+        void tick()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    timer = setTimeout(() => void tick(), PAY_POLL_MS)
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [wantsPoll, code, last4])
 
   async function copy(text: string) {
     try {
@@ -46,6 +86,7 @@ export default function SuccessView() {
   }
 
   const qr = order.vietqr
+  const paid = pay?.status === 'PAID'
   return (
     <div className="mx-auto flex max-w-md flex-col items-center gap-3.5 text-center">
       <div className="flex h-16 w-16 items-center justify-center rounded-full bg-mint-50">
@@ -69,7 +110,12 @@ export default function SuccessView() {
 
       <OrderGifts gifts={orderGifts(order)} />
 
-      {qr ? (
+      {qr && paid ? (
+        <section aria-label="Đã thanh toán" role="status" className="flex w-full flex-col items-center gap-1.5 rounded-2xl border border-mint-700 bg-mint-50 p-4" data-testid="paid-ok">
+          <b className="text-lg text-mint-700">Đã nhận thanh toán ✓</b>
+          <p className="m-0 text-sm">Cảm ơn bạn! Shop đã nhận {formatVND(pay?.paid || order.total)} cho đơn {order.code} và sẽ chuẩn bị hàng ngay.</p>
+        </section>
+      ) : qr ? (
         <section aria-label="Chuyển khoản" className="flex w-full flex-col items-center gap-2.5 rounded-2xl border border-line-soft bg-white p-4">
           <img src={qr.image_url} alt="Mã VietQR" width={190} height={190} className="h-[190px] w-[190px] rounded-[10px] border border-line" />
           <div className="leading-[22px]">
@@ -79,7 +125,12 @@ export default function SuccessView() {
             <br />
             Nội dung: <b>{qr.content ?? order.code}</b>
           </div>
-          <p className="m-0 text-xs text-muted">Đã chuyển? Shop sẽ xác nhận và nhắn lại cho bạn.</p>
+          {pay?.status === 'PARTIAL' && (
+            <p role="status" className="m-0 text-sm font-semibold text-amber-700">
+              Shop đã nhận {formatVND(pay.paid)}, còn thiếu {formatVND(Math.max(0, order.total - pay.paid))}.
+            </p>
+          )}
+          <p className="m-0 text-xs text-muted">Chuyển xong trang sẽ tự cập nhật khi shop nhận được tiền.</p>
         </section>
       ) : (
         <p className="m-0 w-full rounded-xl bg-white p-3 text-muted">Thanh toán khi nhận hàng (COD). Shop sẽ liên hệ xác nhận đơn.</p>

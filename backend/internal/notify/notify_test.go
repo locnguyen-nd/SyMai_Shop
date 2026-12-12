@@ -596,3 +596,22 @@ func TestDispatcherEndToEnd(t *testing.T) {
 		t.Fatal("cả 3 dòng phải SENT")
 	}
 }
+
+// Zalo chỉ báo đơn mới: sự kiện khác (nhận CK, chốt ca, cảnh báo...) bị bỏ qua, không gọi API.
+func TestZaloOnlyNewOrders(t *testing.T) {
+	e := newEnv(t)
+	oid := e.seedOrder("SM2612120004", 1)
+	ctx := context.Background()
+	e.exec(`INSERT INTO settings (key,value) VALUES ('notify_zalo_bot_token','"TOK"'), ('notify.zalo_bot_recipients','[{"user_id":1,"chat_id":"c1"}]')`)
+	for _, typ := range []string{"payment.received", "shift.closed", "order.return", "ocr.quota", "einvoice.failed"} {
+		if err := e.svc.Zalo.Send(ctx, outbox.Event{Type: typ, Payload: []byte(`{"order_code":"SM2612120004"}`)}); err != nil {
+			t.Fatalf("%s: %v", typ, err)
+		}
+	}
+	if e.hits.n.Load() != 0 {
+		t.Fatalf("sự kiện không phải đơn mới vẫn gọi Zalo: %d", e.hits.n.Load())
+	}
+	if err := e.svc.Zalo.Send(ctx, orderEvent(oid, "SM2612120004")); err != nil || e.hits.n.Load() != 1 {
+		t.Fatalf("order.created: err=%v hits=%d", err, e.hits.n.Load())
+	}
+}

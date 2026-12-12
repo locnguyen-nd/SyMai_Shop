@@ -80,7 +80,7 @@ function useOrder(id: number) {
 }
 
 export function OrderDetailPage() {
-  const id = Number(useParams().id)
+  const id = Number(useParams().ref)
   const qc = useQueryClient()
   const q = useOrder(id)
   const o = q.data

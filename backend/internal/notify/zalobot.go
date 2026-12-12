@@ -52,6 +52,10 @@ func (z *ZaloBot) Recipients(ctx context.Context) []ZaloRecipient {
 
 // Send gửi tin cho mọi người nhận (hoặc riêng chat_id nếu payload là zalo.reply). Chưa cấu hình -> bỏ qua (nil).
 func (z *ZaloBot) Send(ctx context.Context, ev outbox.Event) error {
+	// Zalo chỉ báo ĐƠN MỚI (và trả lời hội thoại); các sự kiện khác (cập nhật đơn, nhận CK, chốt ca...) đi kênh khác.
+	if ev.Type != "order.created" && ev.Type != "zalo.reply" {
+		return nil
+	}
 	token := z.token(ctx)
 	if token == "" {
 		return nil

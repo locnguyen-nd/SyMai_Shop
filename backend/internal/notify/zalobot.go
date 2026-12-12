@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -33,8 +34,11 @@ func (z *ZaloBot) Channel() string { return "zalo_bot" }
 
 func (z *ZaloBot) token(ctx context.Context) string {
 	var t string
-	if settingJSON(ctx, z.Pool, "notify_zalo_bot_token", &t) && trimStr(t) != "" {
-		return trimStr(t)
+	if settingJSON(ctx, z.Pool, "notify_zalo_bot_token", &t) {
+		// settings lưu JSON string; phòng trường hợp bị bọc thêm dấu ngoặc kép khi dán/nhập tay.
+		if t = strings.Trim(trimStr(t), `"'`); t != "" {
+			return t
+		}
 	}
 	return z.Cfg.ZaloTokenEnv
 }
@@ -114,7 +118,34 @@ func (z *ZaloBot) sendAll(ctx context.Context, token string, chats []string, tex
 	return nil
 }
 
-// sendOne trả (permanent, err): 4xx (trừ 429) là lỗi vĩnh viễn; mạng/5xx/429 thử lại.
+// zaloResp là phần thân phản hồi của Zalo Bot API. API trả HTTP 200 kể cả khi lỗi, nên phải đọc {"ok":false,"error_code":...}.
+type zaloResp struct {
+	OK          *bool  `json:"ok"`
+	ErrorCode   int    `json:"error_code"`
+	Description string `json:"description"`
+	Message     string `json:"message"`
+}
+
+// failure trả (có lỗi?, mô tả) theo ok=false hoặc error_code != 0.
+func (r zaloResp) failure() (bool, string) {
+	if (r.OK == nil || *r.OK) && r.ErrorCode == 0 {
+		return false, ""
+	}
+	d := r.Description
+	if d == "" {
+		d = r.Message
+	}
+	if d == "" {
+		d = "unknown error"
+	}
+	if r.ErrorCode != 0 {
+		return true, fmt.Sprintf("%d %s", r.ErrorCode, d)
+	}
+	return true, d
+}
+
+// sendOne trả (permanent, err). Lỗi vĩnh viễn: HTTP 4xx (trừ 429) hoặc error_code trong thân phản hồi kiểu 4xx;
+// mạng/5xx/429 (kể cả error_code 429/5xx) thử lại. HTTP 2xx mà ok=false/error_code != 0 vẫn là lỗi.
 func (z *ZaloBot) sendOne(ctx context.Context, token, chatID, text string) (bool, error) {
 	body, _ := json.Marshal(map[string]string{"chat_id": chatID, "text": text})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(z.Cfg.ZaloAPIBase, "/")+"/bot"+token+"/sendMessage", bytes.NewReader(body))
@@ -127,9 +158,27 @@ func (z *ZaloBot) sendOne(ctx context.Context, token, chatID, text string) (bool
 		return false, fmt.Errorf("zalo sendMessage: %s", sanitizeErr(err))
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode/100 == 2 {
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	var zr zaloResp
+	_ = json.Unmarshal(raw, &zr) // thân rỗng/không phải JSON: chỉ dựa vào mã HTTP
+	failed, desc := zr.failure()
+	if resp.StatusCode/100 == 2 && !failed {
 		return false, nil
 	}
-	perm := resp.StatusCode/100 == 4 && resp.StatusCode != http.StatusTooManyRequests
-	return perm, fmt.Errorf("zalo sendMessage: HTTP %d", resp.StatusCode)
+	code := resp.StatusCode
+	if resp.StatusCode/100 == 2 { // HTTP 200 nhưng ok=false: lấy error_code làm mã lỗi
+		code = zr.ErrorCode
+	}
+	perm := code/100 == 4 && code != http.StatusTooManyRequests
+	if resp.StatusCode/100 == 2 && zr.ErrorCode == 0 {
+		perm = true // ok=false không kèm mã: lỗi cấu hình (token/chat_id sai), thử lại cũng vậy
+	}
+	msg := fmt.Sprintf("zalo sendMessage: HTTP %d", resp.StatusCode)
+	if desc != "" {
+		msg += ": " + desc
+	}
+	if perm {
+		msg += fmt.Sprintf(" (token %d ký tự)", len(token)) // gợi ý khi token bị cắt/dán thiếu; không lộ giá trị
+	}
+	return perm, errors.New(msg)
 }

@@ -10376,6 +10376,11 @@ export interface components {
              * @default 1
              */
             voucher_max_per_phone_per_day: number;
+            /**
+             * @description Đơn web chuyển khoản: hoãn tin Zalo/WebPush "ĐƠN MỚI" N giây chờ tiền về (trả kịp thì gộp 1 tin ĐÃ THANH TOÁN; quá hạn gửi tin CHƯA nhận rồi thêm 1 tin ĐÃ THANH TOÁN khi tiền về). 0 = gửi ngay.
+             * @default 30
+             */
+            zalo_paid_wait_seconds: number;
             /** @default 10000 */
             loyalty_earn_per_vnd: number;
             /** @description URL https deploy hook Cloudflare Pages; worker gọi khi outbox site.rebuild (secret, bị che khi đọc) */

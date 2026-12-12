@@ -1,9 +1,10 @@
 openapi: 3.1.0
 info:
   title: Sỹ Mai Shop API
-  version: 0.8.0
+  version: 0.8.1
   description: |
     Spec v0.2 (2026-12-06) — agent plan. v0.2: thêm Marketing & nội dung (home, khuyến mãi, voucher, blog, trang tĩnh). v0.3: tích điểm/hạng, kiểm kê mobile theo lô, công nợ NCC, báo cáo lãi gộp theo lô.
+    Changelog v0.8.1 (2026-12-12): Settings thêm `zalo_paid_wait_seconds`; Zalo chỉ báo đơn mới (+ 1 tin đã thanh toán cho đơn web CK); migration 0301_zalo_message_log.sql.
     Changelog v0.8.0 (2026-12-11, hóa đơn điện tử, TASK-B-31..B-34): tag `einvoice`, `GET/POST /orders/{id}/einvoice`, `GET /einvoices`, `POST /einvoices/{id}/retry|replace`, `GET /einvoices/{id}/pdf`, `POST /einvoices/test-connection`, `GET /reports/einvoice`; `POST /pos/orders` nhận `einvoice`; Settings thêm khóa einvoice_* và cờ `einvoice`; migration 0300. Xem docs/06-integrations/einvoice.md.
     Changelog v0.7.6 (2026-12-11, sửa lỗi hồ sơ khách): thêm `GET /customers/{id}` và `PUT /customers/{id}` (FE đã gọi nhưng backend chưa có, trả 405 làm trang Khách hàng/Công nợ lỗi).
     Changelog v0.7.3 (2026-12-10, phân trang list quản trị, tham số mới đều tùy chọn, không phá tương thích): `limit` (mặc định 50, tối đa 200) + `cursor` (= next_cursor trang trước) cho
@@ -3515,6 +3516,7 @@ components:
         pin_lock_minutes: { type: integer, default: 15 }
         reservation_hours: { type: integer, default: 24 }
         voucher_max_per_phone_per_day: { type: integer, minimum: 0, maximum: 100, default: 1, description: 'Số mã giảm giá mỗi SĐT được dùng trong một ngày (giờ Việt Nam); 0 = không giới hạn.' }
+        zalo_paid_wait_seconds: { type: integer, minimum: 0, maximum: 600, default: 30, description: 'Đơn web chuyển khoản: hoãn tin Zalo/WebPush "ĐƠN MỚI" N giây chờ tiền về (trả kịp thì gộp 1 tin ĐÃ THANH TOÁN; quá hạn gửi tin CHƯA nhận rồi thêm 1 tin ĐÃ THANH TOÁN khi tiền về). 0 = gửi ngay.' }
         loyalty_earn_per_vnd: { type: integer, default: 10000 }
         site_deploy_hook_url: { type: string, description: 'URL https deploy hook Cloudflare Pages; worker gọi khi outbox site.rebuild (secret, bị che khi đọc)' }
         loyalty_redeem_vnd_per_point: { type: integer, default: 100 }

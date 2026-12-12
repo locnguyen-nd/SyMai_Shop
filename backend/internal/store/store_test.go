@@ -750,3 +750,44 @@ func TestStoreFunnelReport(t *testing.T) {
 		t.Fatalf("bad from %d", c)
 	}
 }
+
+// Tin Zalo/WebPush của đơn CK bị hoãn zalo_paid_wait_seconds (mặc định 30s); COD và kênh SSE (chuông POS) gửi ngay.
+func TestOrderCreatedOutboxDelay(t *testing.T) {
+	e := newEnv(t)
+	a := e.seed("alpha", 30)
+	e.exec(`INSERT INTO settings (key,value) VALUES ('bank.bin','"970436"'),('bank.account_no','"0123456789"'),('bank.account_name','"SY MAI"')`)
+	items := fmt.Sprintf(`[{"unit_id":%d,"qty":1}]`, a.lon)
+	delayOf := func(oc, ch string) int64 {
+		return e.one(`SELECT round(extract(epoch FROM next_attempt_at - created_at))::bigint FROM outbox_events WHERE event_type='order.created' AND channel=$2 AND payload->>'code'=$1`, oc, ch)
+	}
+	// COD: gửi ngay
+	_, m := e.order(orderBody(nextPhone(), items), "10.0.1.1")
+	cod := m["code"].(string)
+	for _, ch := range []string{"zalo_bot", "webpush", "sse"} {
+		if d := delayOf(cod, ch); d > 1 {
+			t.Fatalf("COD %s hoãn %ds", ch, d)
+		}
+	}
+	// CK: Zalo + WebPush hoãn 30s mặc định, SSE ngay
+	body := strings.Replace(orderBody(nextPhone(), items), `"COD"`, `"BANK_TRANSFER"`, 1)
+	code, m := e.order(body, "10.0.1.2")
+	if code != 201 {
+		t.Fatalf("create %d %v", code, m)
+	}
+	ck := m["code"].(string)
+	if d := delayOf(ck, "zalo_bot"); d < 29 || d > 31 {
+		t.Fatalf("zalo_bot hoãn %ds, muốn ~30", d)
+	}
+	if d := delayOf(ck, "webpush"); d < 29 || d > 31 {
+		t.Fatalf("webpush hoãn %ds", d)
+	}
+	if d := delayOf(ck, "sse"); d > 1 {
+		t.Fatalf("sse hoãn %ds", d)
+	}
+	// đổi cài đặt = 0: gửi ngay
+	e.exec(`INSERT INTO settings (key,value) VALUES ('zalo_paid_wait_seconds','0')`)
+	_, m = e.order(strings.Replace(orderBody(nextPhone(), items), `"COD"`, `"BANK_TRANSFER"`, 1), "10.0.1.3")
+	if d := delayOf(m["code"].(string), "zalo_bot"); d > 1 {
+		t.Fatalf("wait=0 vẫn hoãn %ds", d)
+	}
+}

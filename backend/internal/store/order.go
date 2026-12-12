@@ -281,6 +281,21 @@ func buildQR(b vietqr.BankInfo, code string, amount int64, exp time.Time) (*viet
 
 // createTx thứ tự khóa: advisory(phone, ip) -> product_stock (id tăng dần, gồm cả SP quà) -> promotion_items (id tăng dần)
 // -> promotions (quà, id tăng dần) -> customers -> daily_counters. Đặt hàng web chỉ giữ chỗ (qty_reserved), không đổi qty_on_hand (AC6).
+// zaloPaidWaitSeconds đọc cài đặt zalo_paid_wait_seconds (mặc định 30, 0..600).
+func zaloPaidWaitSeconds(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}) int {
+	var raw []byte
+	if err := q.QueryRow(ctx, `SELECT value FROM settings WHERE key='zalo_paid_wait_seconds'`).Scan(&raw); err != nil {
+		return 30
+	}
+	var n float64
+	if json.Unmarshal(raw, &n) != nil || n < 0 || n > 600 {
+		return 30
+	}
+	return int(n)
+}
+
 func (s *Service) createTx(ctx context.Context, tx pgx.Tx, in *OrderInput, phone string, items []OrderItemInput, ip string) (*OrderCreated, time.Time, error) {
 	now := s.now()
 	// 0. rate limit chính xác theo SĐT (khóa advisory) và IP
@@ -602,8 +617,17 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, in *OrderInput, phone
 	// 7. outbox order.created: 1 dòng mỗi kênh (I-02 xử lý/fan-out sau). Payload không chứa SĐT/địa chỉ.
 	payload, _ := json.Marshal(map[string]any{"order_id": orderID, "code": code, "total": total, "item_count": len(lines) + len(gres.Gifts),
 		"fulfillment": in.Fulfillment, "payment_method": in.PaymentMethod, "utm": cleanUTM(in.UTM)})
+	// Đơn CK: hoãn tin Zalo/WebPush vài chục giây để nếu tiền về kịp thì chỉ gửi 1 tin "ĐƠN MỚI – ĐÃ THANH TOÁN" (SSE/chuông POS vẫn tức thì).
+	delay := 0
+	if in.PaymentMethod == "BANK_TRANSFER" {
+		delay = zaloPaidWaitSeconds(ctx, tx)
+	}
 	for _, ch := range []string{"zalo_bot", "webpush", "sse"} {
-		if _, err := tx.Exec(ctx, `INSERT INTO outbox_events (event_type, channel, payload) VALUES ('order.created',$1,$2::jsonb)`, ch, payload); err != nil {
+		d := 0
+		if ch != "sse" {
+			d = delay
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO outbox_events (event_type, channel, payload, next_attempt_at) VALUES ('order.created',$1,$2::jsonb, now() + ($3::int * interval '1 second'))`, ch, payload, d); err != nil {
 			return nil, time.Time{}, err
 		}
 	}

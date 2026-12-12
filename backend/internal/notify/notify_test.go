@@ -181,17 +181,20 @@ func TestZaloSendAndErrors(t *testing.T) {
 	if body["chat_id"] != "c1" || !strings.Contains(body["text"], "SM2612060013") {
 		t.Fatalf("body %v", body)
 	}
+	e.exec(`DELETE FROM zalo_message_log`) // bỏ nhật ký chống gửi trùng để thử các lỗi HTTP
 	// 500 -> lỗi tạm (retry), không lộ token
 	e.hits.status.Store(500)
 	err := e.svc.Zalo.Send(ctx, orderEvent(oid, "SM2612060013"))
 	if err == nil || errors.Is(err, outbox.ErrPermanent) {
 		t.Fatalf("500 phải là lỗi tạm: %v", err)
 	}
+	e.exec(`DELETE FROM zalo_message_log`)
 	// 403 -> vĩnh viễn
 	e.hits.status.Store(403)
 	if err := e.svc.Zalo.Send(ctx, orderEvent(oid, "SM2612060013")); !errors.Is(err, outbox.ErrPermanent) {
 		t.Fatalf("403 phải ErrPermanent: %v", err)
 	}
+	e.exec(`DELETE FROM zalo_message_log`)
 	// lỗi mạng: không lộ token trong thông báo lỗi
 	e.zalo.Close()
 	err = e.svc.Zalo.Send(ctx, orderEvent(oid, "SM2612060013"))
@@ -613,5 +616,101 @@ func TestZaloOnlyNewOrders(t *testing.T) {
 	}
 	if err := e.svc.Zalo.Send(ctx, orderEvent(oid, "SM2612120004")); err != nil || e.hits.n.Load() != 1 {
 		t.Fatalf("order.created: err=%v hits=%d", err, e.hits.n.Load())
+	}
+}
+
+func paidEvent(oid int64, code string, status string) outbox.Event {
+	p, _ := json.Marshal(map[string]any{"order_id": oid, "order_code": code, "payment_id": 1, "amount": 520000, "paid_amount": 520000, "total": 520000, "payment_status": status})
+	return outbox.Event{ID: 2, Type: "payment.received", Payload: p}
+}
+
+func (e *env) zaloConfigured() {
+	e.exec(`INSERT INTO settings (key,value) VALUES ('notify_zalo_bot_token','"TOK"'), ('notify.zalo_bot_recipients','[{"user_id":1,"chat_id":"c1"}]')`)
+}
+
+func (e *env) lastZaloText() string {
+	var last string
+	for len(e.hits.bodies) > 0 {
+		var body map[string]string
+		_ = json.Unmarshal([]byte(<-e.hits.bodies), &body)
+		last = body["text"]
+	}
+	return last
+}
+
+// Nhánh 1: tiền về trong thời gian chờ -> tin đơn mới đọc trạng thái mới nhất, đúng 1 tin "ĐƠN MỚI – ĐÃ THANH TOÁN"; payment.received không gửi thêm.
+func TestZaloPaidWithinWait(t *testing.T) {
+	e := newEnv(t)
+	oid := e.seedOrder("SM2612120101", 1)
+	e.zaloConfigured()
+	ctx := context.Background()
+	e.exec(`INSERT INTO outbox_events (event_type, channel, payload, status) VALUES ('order.created','zalo_bot',$1::jsonb,'PENDING')`, fmt.Sprintf(`{"order_id":%d}`, oid))
+	// tiền về khi tin đơn mới còn chờ: gộp, chưa gửi gì
+	e.exec(`UPDATE orders SET payment_status='PAID', paid_amount=total WHERE id=$1`, oid)
+	if err := e.svc.Zalo.Send(ctx, paidEvent(oid, "SM2612120101", "PAID")); err != nil || e.hits.n.Load() != 0 {
+		t.Fatalf("paid khi đơn mới còn chờ phải gộp: err=%v hits=%d", err, e.hits.n.Load())
+	}
+	if err := e.svc.Zalo.Send(ctx, orderEvent(oid, "SM2612120101")); err != nil || e.hits.n.Load() != 1 {
+		t.Fatalf("tin đơn mới: err=%v hits=%d", err, e.hits.n.Load())
+	}
+	if txt := e.lastZaloText(); !strings.Contains(txt, "ĐƠN MỚI – ĐÃ THANH TOÁN") || !strings.Contains(txt, "ĐÃ nhận") {
+		t.Fatalf("text: %s", txt)
+	}
+	// worker retry + payment.received đến muộn: không gửi thêm
+	_ = e.svc.Zalo.Send(ctx, orderEvent(oid, "SM2612120101"))
+	_ = e.svc.Zalo.Send(ctx, paidEvent(oid, "SM2612120101", "PAID"))
+	if e.hits.n.Load() != 1 {
+		t.Fatalf("gửi trùng: %d", e.hits.n.Load())
+	}
+}
+
+// Nhánh 2: quá thời gian chưa trả -> tin đơn mới "CHƯA nhận"; khi tiền về gửi thêm đúng 1 tin "ĐƠN ĐÃ THANH TOÁN"; PARTIAL không gửi.
+func TestZaloPaidAfterWait(t *testing.T) {
+	e := newEnv(t)
+	oid := e.seedOrder("SM2612120102", 1)
+	e.zaloConfigured()
+	ctx := context.Background()
+	if err := e.svc.Zalo.Send(ctx, orderEvent(oid, "SM2612120102")); err != nil || e.hits.n.Load() != 1 {
+		t.Fatalf("tin đơn mới: err=%v hits=%d", err, e.hits.n.Load())
+	}
+	if txt := e.lastZaloText(); !strings.Contains(txt, "CHƯA nhận") || strings.Contains(txt, "ĐÃ THANH TOÁN") {
+		t.Fatalf("text: %s", txt)
+	}
+	// trả một phần: không gửi
+	if err := e.svc.Zalo.Send(ctx, paidEvent(oid, "SM2612120102", "PARTIAL")); err != nil || e.hits.n.Load() != 1 {
+		t.Fatalf("PARTIAL: err=%v hits=%d", err, e.hits.n.Load())
+	}
+	e.exec(`UPDATE orders SET payment_status='PAID', paid_amount=total WHERE id=$1`, oid)
+	if err := e.svc.Zalo.Send(ctx, paidEvent(oid, "SM2612120102", "PAID")); err != nil || e.hits.n.Load() != 2 {
+		t.Fatalf("tin đã thanh toán: err=%v hits=%d", err, e.hits.n.Load())
+	}
+	if txt := e.lastZaloText(); !strings.Contains(txt, "ĐƠN ĐÃ THANH TOÁN SM2612120102") {
+		t.Fatalf("text: %s", txt)
+	}
+	// retry / sự kiện trùng: không gửi lại
+	_ = e.svc.Zalo.Send(ctx, paidEvent(oid, "SM2612120102", "PAID"))
+	_ = e.svc.Zalo.Send(ctx, orderEvent(oid, "SM2612120102"))
+	if e.hits.n.Load() != 2 {
+		t.Fatalf("gửi trùng: %d", e.hits.n.Load())
+	}
+}
+
+// Nhánh 3: COD/tại quầy gửi ngay như cũ, không có tin "đã thanh toán"; đơn mới đang PROCESSING thì payment.received phải thử lại.
+func TestZaloCODAndRace(t *testing.T) {
+	e := newEnv(t)
+	oid := e.seedOrder("SM2612120103", 1)
+	e.zaloConfigured()
+	ctx := context.Background()
+	p, _ := json.Marshal(map[string]any{"order_id": oid, "code": "SM2612120103", "total": 520000, "payment_method": "COD"})
+	if err := e.svc.Zalo.Send(ctx, outbox.Event{ID: 3, Type: "order.created", Payload: p}); err != nil || e.hits.n.Load() != 1 {
+		t.Fatalf("COD: err=%v hits=%d", err, e.hits.n.Load())
+	}
+	e2 := newEnv(t)
+	oid2 := e2.seedOrder("SM2612120104", 1)
+	e2.zaloConfigured()
+	e2.exec(`UPDATE orders SET payment_status='PAID', paid_amount=total WHERE id=$1`, oid2)
+	e2.exec(`INSERT INTO outbox_events (event_type, channel, payload, status) VALUES ('order.created','zalo_bot',$1::jsonb,'PROCESSING')`, fmt.Sprintf(`{"order_id":%d}`, oid2))
+	if err := e2.svc.Zalo.Send(ctx, paidEvent(oid2, "SM2612120104", "PAID")); err == nil || errors.Is(err, outbox.ErrPermanent) {
+		t.Fatalf("đơn mới đang gửi: phải lỗi tạm để retry, got %v", err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -238,7 +239,29 @@ func (s *Service) hPDF(w http.ResponseWriter, r *http.Request) error {
 	if url == nil || *url == "" {
 		return httpx.NotFound("hóa đơn chưa có PDF")
 	}
-	http.Redirect(w, r, *url, http.StatusFound)
+	if r.URL.Query().Get("stream") != "1" {
+		http.Redirect(w, r, *url, http.StatusFound)
+		return nil
+	}
+	// stream=1: server tải PDF và trả inline để app xem/chia sẻ ngay (tránh CORS/X-Frame của nhà cung cấp).
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, *url, nil)
+	if err != nil {
+		return httpx.NotFound("hóa đơn chưa có PDF")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return httpx.New(http.StatusBadGateway, "UPSTREAM_ERROR", "Nhà cung cấp lỗi", "không tải được PDF từ nhà cung cấp")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return httpx.New(http.StatusBadGateway, "UPSTREAM_ERROR", "Nhà cung cấp lỗi", "nhà cung cấp chưa trả PDF")
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", `inline; filename="hoa-don.pdf"`)
+	w.Header().Set("Cache-Control", "private, no-store")
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, 10<<20))
 	return nil
 }
 

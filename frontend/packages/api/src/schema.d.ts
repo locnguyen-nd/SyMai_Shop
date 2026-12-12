@@ -894,6 +894,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pos/vietqr/{ref}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Màn chờ tiền về của POS poll mỗi ~3s: tiền CK có nội dung chứa `ref` đã vào ngân hàng chưa (kể cả khi đơn CHƯA tồn tại,
+         *     giao dịch nằm ở "CK chưa gán"). `paid` = received >= amount. Khi đủ tiền POS tự xác nhận; checkout (order_ref) tự ghép giao dịch. 404 nếu ref không phải của người dùng.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    ref: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            ref?: string;
+                            amount?: number;
+                            received?: number;
+                            paid?: boolean;
+                        };
+                    };
+                };
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/pay-qr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description VietQR động cho phần còn phải trả của đơn (nội dung CK = mã đơn). `required=false` khi đã trả đủ hoặc chưa cấu hình ngân hàng. Dùng cho bản in/xem trước ở trình duyệt. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            required?: boolean;
+                            payload?: string;
+                            amount?: number;
+                            content?: string;
+                            account?: string;
+                        };
+                    };
+                };
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/pos/shifts/open": {
         parameters: {
             query?: never;

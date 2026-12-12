@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, unwrap } from '@symai/api'
 import { api } from '../../lib/api'
+import { call } from '../admin/http'
 import { formatDate, formatDateTime, formatVND } from '../../lib/format'
 import { Badge, Card, CardHeader, ErrorState, PageHeader, Spinner } from '../../components/Card'
 import { Button } from '../../components/Button'
@@ -92,6 +93,13 @@ export function OrderDetailPage() {
   const printOrder = usePrintReceipt()
   const cashier = useAuth((s) => s.user?.full_name ?? '')
   const einv = useOrderEinvoice(id).data?.current
+  // Đơn chưa trả đủ: bản in qua trình duyệt cần VietQR động (server tính số còn lại + nội dung = mã đơn).
+  const payQr = useQuery({
+    queryKey: ['pay-qr', id, o?.paid_amount ?? 0],
+    enabled: !!o && o.payment_status !== 'PAID',
+    queryFn: () => call<{ required: boolean; payload?: string; amount?: number; content?: string; account?: string }>('GET', `/orders/${id}/pay-qr`),
+    staleTime: 15_000,
+  }).data
 
   useEffect(() => {
     if (!browserPrint) return
@@ -149,7 +157,7 @@ export function OrderDetailPage() {
         }
       />
       {printMsg && <p role="status" data-testid="print-msg" className={cx('mb-3 mt-0', printMsg.ok ? 'text-emerald-700' : 'text-red-800')}>{printMsg.text}</p>}
-      {browserPrint && <PrintReceipt data={buildReceiptData(o, { cashier, cashReceived: null, debtBefore: null, einvoice: einv?.status === 'ISSUED' && einv.invoice_no ? { series: einv.series ?? '', no: einv.invoice_no, lookupUrl: einv.lookup_url ?? null } : null })} paper="K80" />}
+      {browserPrint && <PrintReceipt data={buildReceiptData(o, { cashier, cashReceived: null, debtBefore: null, payQr: payQr?.required && payQr.payload ? { payload: payQr.payload, amount: payQr.amount ?? 0, content: payQr.content ?? o.code ?? '', account: payQr.account } : null, einvoice: einv?.status === 'ISSUED' && einv.invoice_no ? { series: einv.series ?? '', no: einv.invoice_no, lookupUrl: einv.lookup_url ?? null } : null })} paper="K80" />}
       {error && (
         <div role="alert" className="mb-4 rounded-card border border-red-300 bg-red-50 p-3 text-red-900" data-testid="order-error">
           <b>{ERROR_TITLE[errKind]}</b>

@@ -276,6 +276,13 @@ export const posHandlers = [
     return HttpResponse.json(order, { status: 201 })
   }),
 
+  // Mock: chưa bao giờ "đã nhận" (xác nhận tay như trước); BE thật tra bank_transactions theo ref.
+  http.get(`${API}/pos/vietqr/:ref/status`, ({ request, params }) => {
+    const a = requireAuth(request, ['OWNER', 'STAFF'])
+    if (a.error) return a.error
+    return HttpResponse.json({ ref: String(params.ref), amount: 0, received: 0, paid: false })
+  }),
+
   http.post(`${API}/pos/vietqr`, async ({ request }) => {
     const a = requireAuth(request, ['OWNER', 'STAFF'])
     if (a.error) return a.error

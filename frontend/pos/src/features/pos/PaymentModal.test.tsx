@@ -155,3 +155,30 @@ describe('PaymentModal — hóa đơn điện tử', () => {
     expect(body).not.toHaveProperty('einvoice')
   }, 30_000)
 })
+
+describe('PaymentModal — chờ chuyển khoản', () => {
+  it('CK thuần: khi server báo tiền đã về thì tự hoàn tất đơn với order_ref của QR', async () => {
+    let body: { order_ref?: string; payments?: { method: string; amount: number }[] } | undefined
+    let polls = 0
+    server.use(
+      http.post('*/v1/pos/vietqr', () =>
+        HttpResponse.json({ ref: 'SM2612120022', expires_at: new Date(Date.now() + 1800_000).toISOString(), payload: '000201', image_url: '', bank_bin: '970436', account_no: '0123', account_name: 'SY MAI', amount: 520000, content: 'SM2612120022' }),
+      ),
+      http.get('*/v1/pos/vietqr/SM2612120022/status', () => {
+        polls++
+        return HttpResponse.json({ ref: 'SM2612120022', amount: 520000, received: polls >= 2 ? 520000 : 0, paid: polls >= 2 })
+      }),
+      http.post('*/v1/pos/orders', async ({ request }) => {
+        body = (await request.json()) as typeof body
+        return HttpResponse.json({ ...order, payments: [{ method: 'BANK_TRANSFER', amount: 520000 }] }, { status: 201 })
+      }),
+    )
+    const user = userEvent.setup()
+    const { onPaid } = renderModal({ ...session(9), mode: 'BANK' })
+    await user.click(await screen.findByRole('tab', { name: /Chuyển khoản/ }).catch(() => screen.getByRole('tab', { selected: true })))
+    await waitFor(() => expect(onPaid).toHaveBeenCalledTimes(1), { timeout: 15_000 })
+    expect(body?.order_ref).toBe('SM2612120022')
+    expect(body?.payments?.[0]).toMatchObject({ method: 'BANK_TRANSFER', amount: 520000 })
+    expect(polls).toBeGreaterThanOrEqual(2)
+  }, 30_000)
+})

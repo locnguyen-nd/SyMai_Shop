@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -39,6 +40,14 @@ func TestLot2_Settings(t *testing.T) {
 	var tok string
 	if err := e.app.Pool.QueryRow(context.Background(), `SELECT value #>> '{}' FROM settings WHERE key='notify_zalo_bot_token'`).Scan(&tok); err != nil || tok != "sekret-token" {
 		t.Fatalf("secret overwritten: %q %v", tok, err)
+	}
+	// token thật dài ~84 ký tự (có dấu ':') phải được lưu nguyên vẹn, không bị cắt
+	long := strings.Repeat("a", 40) + ":" + strings.Repeat("B", 43)
+	if c, _ = e.call(e.ownT, "PATCH", "/settings", `{"notify_zalo_bot_token":" `+long+` "}`); c != 200 {
+		t.Fatalf("patch long token: %d", c)
+	}
+	if err := e.app.Pool.QueryRow(context.Background(), `SELECT value #>> '{}' FROM settings WHERE key='notify_zalo_bot_token'`).Scan(&tok); err != nil || tok != long {
+		t.Fatalf("token bị cắt/đổi: len=%d %v", len(tok), err)
 	}
 	_, m = e.call(e.ownT, "GET", "/settings/feature_flags", "")
 	if fl, _ := m["value"].(map[string]any); fl["voucher"] != true || fl["flash_sale"] != true {

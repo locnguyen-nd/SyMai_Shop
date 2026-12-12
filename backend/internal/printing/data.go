@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/symaishop/symaishop/internal/payment/vietqr"
 	"github.com/symaishop/symaishop/internal/platform/httpx"
 )
 
@@ -19,10 +21,18 @@ type DB interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
+// Giá trị mặc định khi settings chưa khai báo (thông tin thương hiệu in trên hóa đơn).
+const (
+	DefaultShopName    = "Sỹ Mai Shop"
+	DefaultShopPhone   = "0965789728"
+	DefaultShopAddress = "Thị Tứ Thọ Thành - Yên Thành - Nghệ An"
+	DefaultShopWebsite = "https://symaishop.com"
+)
+
 // LoadShop đọc thông tin cửa hàng từ settings (giá trị chuỗi JSON).
 func LoadShop(ctx context.Context, q DB) (Shop, error) {
 	rows, err := q.Query(ctx, `SELECT key, COALESCE(value #>> '{}', '') FROM settings
-		WHERE key IN ('shop_name','shop_address','shop_phone','shop_zalo_url','shop_messenger_url')`)
+		WHERE key IN ('shop_name','shop_address','shop_phone','shop_zalo_url','shop_messenger_url','shop_website_url')`)
 	if err != nil {
 		return Shop{}, err
 	}
@@ -44,7 +54,21 @@ func LoadShop(ctx context.Context, q DB) (Shop, error) {
 			s.ZaloURL = v
 		case "shop_messenger_url":
 			s.MessengerURL = v
+		case "shop_website_url":
+			s.Website = v
 		}
+	}
+	if s.Name == "" {
+		s.Name = DefaultShopName
+	}
+	if s.Phone == "" {
+		s.Phone = DefaultShopPhone
+	}
+	if s.Address == "" {
+		s.Address = DefaultShopAddress
+	}
+	if s.Website == "" {
+		s.Website = DefaultShopWebsite
 	}
 	return s, rows.Err()
 }
@@ -123,7 +147,42 @@ func LoadReceipt(ctx context.Context, q DB, orderID int64) (ReceiptData, error) 
 		}
 		d.Payments = append(d.Payments, p)
 	}
-	return d, prows.Err()
+	if err := prows.Err(); err != nil {
+		return d, err
+	}
+	prows.Close()
+	d.loadPayQR(ctx, q)
+	return d, nil
+}
+
+// loadPayQR dựng VietQR động cho phần còn phải trả (nội dung CK = mã đơn, đúng cú pháp đối soát). Thiếu cấu hình ngân hàng thì bỏ qua.
+func (d *ReceiptData) loadPayQR(ctx context.Context, q DB) {
+	owe := d.Total - d.Paid
+	if owe < vietqr.MinAmount {
+		return
+	}
+	rows, err := q.Query(ctx, `SELECT key, COALESCE(value #>> '{}', '') FROM settings WHERE key IN ($1,$2,$3)`, vietqr.KeyBIN, vietqr.KeyAccountNo, vietqr.KeyAccountName)
+	if err != nil {
+		return
+	}
+	m := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if rows.Scan(&k, &v) == nil {
+			m[k] = v
+		}
+	}
+	rows.Close()
+	bin, no := m[vietqr.KeyBIN], m[vietqr.KeyAccountNo]
+	if bin == "" || no == "" {
+		return
+	}
+	payload, err := vietqr.Build(vietqr.Params{BankBIN: bin, AccountNo: no, Amount: owe, Purpose: d.Code})
+	if err != nil {
+		return
+	}
+	d.PayQR, d.PayAmount = payload, owe
+	d.PayAccount = strings.TrimSpace("STK " + no + " " + m[vietqr.KeyAccountName])
 }
 
 // RenderOrderDoc nạp dữ liệu và vẽ chứng từ của đơn (RECEIPT hoặc PACKING_SLIP).

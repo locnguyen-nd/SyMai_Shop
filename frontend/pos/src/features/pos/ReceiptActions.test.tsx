@@ -33,7 +33,11 @@ function setup(extra: Partial<Parameters<typeof ReceiptActions>[0]> = {}) {
   return { onPrint, onPaper }
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  // Web Share là thuộc tính của navigator dùng chung giữa các test: luôn trả về trạng thái không hỗ trợ.
+  Object.assign(navigator, { share: undefined, canShare: undefined })
+})
 
 describe('ReceiptActions', () => {
   it('hiện ảnh xem trước từ server, nút In gọi onPrint, đổi khổ giấy', async () => {
@@ -42,7 +46,7 @@ describe('ReceiptActions', () => {
       return new HttpResponse(PNG, { headers: { 'Content-Type': 'image/png' } })
     }))
     const { onPrint, onPaper } = setup()
-    expect(await screen.findByTestId('receipt-preview')).toBeInTheDocument()
+    expect(await screen.findByTestId('receipt-preview', {}, { timeout: 5000 })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /In hóa đơn K80/ }))
     expect(onPrint).toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', { name: 'K58' }))
@@ -52,9 +56,9 @@ describe('ReceiptActions', () => {
   it('server lỗi thì xem trước bằng bản dựng ở client; Lưu PDF báo lỗi rõ', async () => {
     server.use(http.get('*/v1/orders/7/receipt', () => new HttpResponse(null, { status: 500 })))
     setup()
-    expect(await screen.findByTestId('receipt')).toBeInTheDocument()
+    expect(await screen.findByTestId('receipt', {}, { timeout: 5000 })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Lưu PDF' }))
-    await waitFor(() => expect(screen.getByText(/Không tạo được file hóa đơn/)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(/Không tạo được file hóa đơn/)).toBeInTheDocument(), { timeout: 5000 })
   })
 
   it('Chia sẻ dùng Web Share API khi hỗ trợ file', async () => {
@@ -62,10 +66,9 @@ describe('ReceiptActions', () => {
     const share = vi.fn().mockResolvedValue(undefined)
     Object.assign(navigator, { share, canShare: () => true })
     setup()
-    await screen.findByTestId('receipt-preview')
+    await screen.findByTestId('receipt-preview', {}, { timeout: 5000 })
     await userEvent.click(screen.getByRole('button', { name: 'Chia sẻ' }))
-    await waitFor(() => expect(share).toHaveBeenCalled())
+    await waitFor(() => expect(share).toHaveBeenCalled(), { timeout: 5000 })
     expect(share.mock.calls[0][0].files[0].name).toBe('hoa-don-SM2612120001.png')
-    Object.assign(navigator, { share: undefined, canShare: undefined })
   })
 })

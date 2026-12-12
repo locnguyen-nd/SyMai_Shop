@@ -21,6 +21,7 @@ type Message struct {
 	Title string // tiêu đề ngắn (Web Push)
 	Text  string // nội dung đầy đủ (Zalo Bot)
 	URL   string // đường dẫn mở khi bấm thông báo
+	Paid  bool   // tin đơn mới của đơn web mà tiền đã về (đã gộp thông báo thanh toán)
 }
 
 type querier interface {
@@ -126,7 +127,12 @@ func composeOrderCreated(ctx context.Context, q querier, base string, p map[stri
 		chLabel = "Web"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "🛒 ĐƠN MỚI %s (%s)\n", code, chLabel)
+	paidWeb := channel == "WEB" && payStatus == "PAID"
+	if paidWeb { // đơn web chuyển khoản mà tiền đã về kịp: gộp thành 1 tin
+		fmt.Fprintf(&b, "🛒 ĐƠN MỚI – ĐÃ THANH TOÁN %s (%s)\n", code, chLabel)
+	} else {
+		fmt.Fprintf(&b, "🛒 ĐƠN MỚI %s (%s)\n", code, chLabel)
+	}
 	if name != nil || phone != nil {
 		n, ph := deref(name), deref(phone)
 		switch {
@@ -179,7 +185,11 @@ func composeOrderCreated(ctx context.Context, q querier, base string, p map[stri
 		fmt.Fprintf(&b, "Tổng: %sđ (%s)\n", FormatVND(total), status)
 	}
 	fmt.Fprintf(&b, "Xem: %s", orderURL(base, code))
-	return Message{Title: "Đơn mới " + code, Text: truncateRunes(b.String(), MaxTextRunes), URL: "/orders/" + code}
+	title := "Đơn mới " + code
+	if paidWeb {
+		title = "Đơn mới – đã thanh toán " + code
+	}
+	return Message{Title: title, Text: truncateRunes(b.String(), MaxTextRunes), URL: "/orders/" + code, Paid: paidWeb}
 }
 
 func deref(s *string) string {

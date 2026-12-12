@@ -10,6 +10,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/symaishop/symaishop/internal/outbox"
 )
 
@@ -22,9 +25,15 @@ type ZaloRecipient struct {
 	ChatID string `json:"chat_id"`
 }
 
+// zaloPool: truy vấn + ghi nhật ký tin đã gửi (zalo_message_log).
+type zaloPool interface {
+	querier
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
 // ZaloBot gửi tin qua Zalo Bot API: POST {base}/bot<TOKEN>/sendMessage {chat_id,text}.
 type ZaloBot struct {
-	Pool querier
+	Pool zaloPool
 	Cfg  Config
 	HTTP *http.Client
 }
@@ -53,7 +62,8 @@ func (z *ZaloBot) Recipients(ctx context.Context) []ZaloRecipient {
 // Send gửi tin cho mọi người nhận (hoặc riêng chat_id nếu payload là zalo.reply). Chưa cấu hình -> bỏ qua (nil).
 func (z *ZaloBot) Send(ctx context.Context, ev outbox.Event) error {
 	// Zalo chỉ báo ĐƠN MỚI (và trả lời hội thoại); các sự kiện khác (cập nhật đơn, nhận CK, chốt ca...) đi kênh khác.
-	if ev.Type != "order.created" && ev.Type != "zalo.reply" {
+	// Ngoại lệ duy nhất: "ĐƠN ĐÃ THANH TOÁN" cho đơn web khi tin đơn mới đã gửi lúc chưa có tiền (xem sendPaid).
+	if ev.Type != "order.created" && ev.Type != "zalo.reply" && ev.Type != "payment.received" {
 		return nil
 	}
 	token := z.token(ctx)
@@ -75,9 +85,88 @@ func (z *ZaloBot) Send(ctx context.Context, ev outbox.Event) error {
 		for _, r := range z.Recipients(ctx) {
 			chats = append(chats, r.ChatID)
 		}
-		text = Compose(ctx, z.Pool, z.Cfg.POSBaseURL, ev).Text
+		if ev.Type == "payment.received" {
+			return z.sendPaid(ctx, token, chats, ev)
+		}
+		var p struct {
+			OrderID int64 `json:"order_id"`
+		}
+		_ = json.Unmarshal(ev.Payload, &p)
+		if p.OrderID > 0 && (z.logged(ctx, p.OrderID, "created") || z.logged(ctx, p.OrderID, "created_paid")) {
+			return nil // worker retry sau khi đã gửi: không gửi trùng
+		}
+		msg := Compose(ctx, z.Pool, z.Cfg.POSBaseURL, ev)
+		if err := z.sendAll(ctx, token, chats, msg.Text); err != nil {
+			return err
+		}
+		if p.OrderID > 0 {
+			kind := "created"
+			if msg.Paid {
+				kind = "created_paid"
+			}
+			z.record(ctx, p.OrderID, kind)
+		}
+		return nil
 	}
 	return z.sendAll(ctx, token, chats, text)
+}
+
+func (z *ZaloBot) logged(ctx context.Context, orderID int64, kind string) bool {
+	var n int
+	if err := z.Pool.QueryRow(ctx, `SELECT count(*) FROM zalo_message_log WHERE order_id=$1 AND kind=$2`, orderID, kind).Scan(&n); err != nil {
+		return false
+	}
+	return n > 0
+}
+
+func (z *ZaloBot) record(ctx context.Context, orderID int64, kind string) {
+	_, _ = z.Pool.Exec(ctx, `INSERT INTO zalo_message_log (order_id, kind) VALUES ($1,$2) ON CONFLICT DO NOTHING`, orderID, kind)
+}
+
+// sendPaid: tin "ĐƠN ĐÃ THANH TOÁN" đúng 1 lần cho đơn web, và chỉ khi tin "ĐƠN MỚI" đã được gửi lúc chưa đủ tiền.
+// Nếu tin đơn mới chưa gửi (đang chờ) thì bỏ qua: khi gửi nó sẽ đọc trạng thái mới nhất (đã thanh toán) -> gộp 1 tin.
+func (z *ZaloBot) sendPaid(ctx context.Context, token string, chats []string, ev outbox.Event) error {
+	var p struct {
+		OrderID       int64  `json:"order_id"`
+		OrderCode     string `json:"order_code"`
+		PaymentStatus string `json:"payment_status"`
+		PaidAmount    int64  `json:"paid_amount"`
+		Total         int64  `json:"total"`
+	}
+	if err := json.Unmarshal(ev.Payload, &p); err != nil || p.OrderID == 0 || p.PaymentStatus != "PAID" {
+		return nil
+	}
+	var channel string
+	if err := z.Pool.QueryRow(ctx, `SELECT channel::text FROM orders WHERE id=$1`, p.OrderID).Scan(&channel); err != nil || channel != "WEB" {
+		return nil
+	}
+	if z.logged(ctx, p.OrderID, "paid") || z.logged(ctx, p.OrderID, "created_paid") {
+		return nil
+	}
+	if !z.logged(ctx, p.OrderID, "created") {
+		var st string
+		err := z.Pool.QueryRow(ctx, `SELECT status::text FROM outbox_events
+			WHERE event_type='order.created' AND channel='zalo_bot' AND (payload->>'order_id')::bigint=$1
+			ORDER BY id DESC LIMIT 1`, p.OrderID).Scan(&st)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return nil
+		case err != nil:
+			return err
+		case st == "PROCESSING":
+			return errors.New("tin đơn mới đang gửi, thử lại để quyết định gộp hay gửi riêng")
+		case st != "SENT":
+			return nil // PENDING (sẽ gộp khi gửi) hoặc DEAD
+		}
+		// SENT mà chưa có nhật ký (gửi trước khi có bảng log): coi như đã báo đơn mới.
+	}
+	code := p.OrderCode
+	text := fmt.Sprintf("✅ ĐƠN ĐÃ THANH TOÁN %s – đã nhận %sđ/%sđ\nXem: %s", code, FormatVND(p.PaidAmount), FormatVND(p.Total), orderURL(z.Cfg.POSBaseURL, code))
+	if err := z.sendAll(ctx, token, chats, text); err != nil {
+		return err
+	}
+	z.record(ctx, p.OrderID, "paid")
+	return nil
 }
 
 // SendText gửi một đoạn text (dùng cho /notifications/test); trả lỗi nếu chưa cấu hình.

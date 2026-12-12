@@ -37,7 +37,7 @@ const TABS = [
 type NumKey =
   | 'staff_max_discount_pct' | 'return_window_days' | 'ocr_daily_limit' | 'receipt_price_variance_pct' | 'pin_max_attempts'
   | 'pin_lock_minutes' | 'reservation_hours' | 'loyalty_earn_per_vnd' | 'loyalty_redeem_vnd_per_point' | 'loyalty_redeem_max_pct'
-  | 'voucher_max_per_phone_per_day'
+  | 'voucher_max_per_phone_per_day' | 'zalo_paid_wait_seconds'
 
 /** /settings (OWNER). GET /settings + PATCH /settings (chỉ gửi khóa đã đổi); khóa bí mật trả `***`. */
 export function SettingsPage() {
@@ -106,6 +106,7 @@ function Section({ tab, settings }: { tab: Exclude<Tab, 'users' | 'printers' | '
     body = (
       <FormGrid>
         <TextField label="Token Zalo Bot (chỉ ghi)" type="password" autoComplete="off" value={draft.notify_zalo_bot_token ?? ''} onFocus={(e) => { if (e.target.value === SECRET_MASK) set({ notify_zalo_bot_token: '' }) }} onChange={(e) => set({ notify_zalo_bot_token: e.target.value })} hint="Giá trị đã lưu hiển thị ***" />
+        {num('zalo_paid_wait_seconds', 'Chờ tiền về trước khi báo Zalo (giây)', 'Đơn web chuyển khoản: chờ N giây; trả kịp thì chỉ gửi 1 tin ĐƠN MỚI – ĐÃ THANH TOÁN, quá hạn gửi tin CHƯA nhận rồi thêm 1 tin khi tiền về. Mặc định 30; 0 = gửi ngay')}
         <TextField label="Giờ gửi báo cáo ngày (HH:mm)" placeholder="21:00" value={draft.daily_report_time ?? ''} error={draft.daily_report_time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.daily_report_time) ? 'Định dạng HH:mm' : undefined} onChange={(e) => set({ daily_report_time: e.target.value })} />
         <SelectField label="Nhà cung cấp OCR" value={draft.ocr_provider ?? 'gemini'} onChange={(e) => set({ ocr_provider: e.target.value as NonNullable<Settings['ocr_provider']> })}>
           <option value="gemini">Gemini</option>

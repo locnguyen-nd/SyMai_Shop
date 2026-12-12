@@ -17,6 +17,7 @@
 --         (cột/kiểu giữ nguyên nên v_net_profit_month vẫn dùng được). product_groups/products.group_id/variant_values đã khớp migration 0250_product_groups.sql (không đổi schema).
 --         Ghi chú: vouchers.usage_limit hiển thị ở API là `total_limit`; promotion_items.per_order_limit lưu `per_customer_limit` của flash sale. Số migration kế: 0290+.
 --   v0.7.2 Đồng bộ migration 0285_loyalty_redeem.sql: loyalty_entry_type thêm REFUND, ux_loyalty_redeem_once, ix_loyalty_expiry. API 0.7.2 không đổi schema DB (post_categories/posts đã có từ 0001).
+--   v0.8.1 zalo_message_log (chống gửi trùng tin Zalo theo đơn; kind created|created_paid|paid) + settings zalo_paid_wait_seconds. Migration 0301_zalo_message_log.sql.
 --   v0.8.0 Hóa đơn điện tử: einvoices, orders.einvoice_wanted/einvoice_buyer, customers.invoice_info; settings einvoice_*, cờ einvoice. Migration 0300_einvoices.sql.
 -- =====================================================================
 
@@ -1383,6 +1384,16 @@ INSERT INTO settings(key, value) VALUES
   ('ocr_model',          '"gemini-2.5-flash-lite"'),
   ('ocr_daily_limit',    '30')
 ON CONFLICT (key) DO NOTHING;
+
+-- ---------------------------------------------------------------------
+-- 22. v0.8.1 — nhật ký tin Zalo (migration 0301)
+-- ---------------------------------------------------------------------
+CREATE TABLE zalo_message_log (
+    order_id BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    kind     TEXT   NOT NULL CHECK (kind IN ('created','created_paid','paid')),
+    sent_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (order_id, kind)
+);
 
 -- ---------------------------------------------------------------------
 -- 21. v0.8.0 — hóa đơn điện tử (migration 0300_einvoices.sql; docs/06-integrations/einvoice.md mục 6)

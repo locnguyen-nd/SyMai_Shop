@@ -87,6 +87,7 @@ var settingDefs = map[string]settingDef{
 	"loyalty_redeem_max_pct":        {kind: kindInt, def: 50, min: 0, max: 100},
 	"daily_report_time":             {kind: kindString, re: reHHMM},
 	"notify_zalo_bot_token":         {kind: kindString, secret: true},
+	"zalo_paid_wait_seconds":        {kind: kindInt, def: 30, min: 0, max: 600}, // đơn web CK: hoãn tin Zalo "ĐƠN MỚI" tối đa N giây chờ tiền về; 0 = gửi ngay
 	"ocr_provider":                  {kind: kindString},
 	"ocr_model":                     {kind: kindString},
 	"ocr_base_url":                  {kind: kindString},

@@ -102,8 +102,7 @@ export function preloadTurnstile() {
   if (turnstileEnabled()) void loadTurnstile().catch(() => {})
 }
 
-export async function getTurnstileToken(): Promise<string> {
-  if (!turnstileEnabled()) return 'mock-turnstile-token'
+async function requestTurnstileToken(): Promise<string> {
   await loadTurnstile()
   return new Promise<string>((resolve, reject) => {
     const box = document.createElement('div')
@@ -135,7 +134,39 @@ export async function getTurnstileToken(): Promise<string> {
   })
 }
 
-export async function validateVoucher(code: string, phone: string, items: { unit_id: number; qty: number }[]) {
+/**
+ * Token Turnstile dùng 1 lần, sống 300s. Lấy trước khi khách bấm "Đặt hàng" (lúc vào trang đặt hàng)
+ * để bấm là gửi đơn ngay, không phải chờ Cloudflare chấm điểm ở thời điểm bấm.
+ */
+const TOKEN_TTL_MS = 240_000
+let cachedToken: { p: Promise<string>; at: number } | null = null
+
+/** Bắt đầu lấy sẵn token (bỏ qua nếu đã có token còn hạn). Gọi lại sau khi token đã bị dùng. */
+export function prefetchTurnstileToken() {
+  if (!turnstileEnabled()) return
+  if (cachedToken && Date.now() - cachedToken.at < TOKEN_TTL_MS) return
+  const entry = { p: requestTurnstileToken(), at: Date.now() }
+  cachedToken = entry
+  entry.p.catch(() => {
+    if (cachedToken === entry) cachedToken = null
+  })
+}
+
+export async function getTurnstileToken(): Promise<string> {
+  if (!turnstileEnabled()) return 'mock-turnstile-token'
+  const c = cachedToken
+  cachedToken = null // dùng 1 lần
+  if (c && Date.now() - c.at < TOKEN_TTL_MS) {
+    try {
+      return await c.p
+    } catch {
+      /* lấy sẵn thất bại: xin token mới bên dưới */
+    }
+  }
+  return requestTurnstileToken()
+}
+
+export async function validateVoucher(code: string, phone: string | undefined, items: { unit_id: number; qty: number }[]) {
   await ensureMock()
   return unwrap(client.POST('/store/vouchers/validate', { body: { code, phone, items } }))
 }

@@ -20,3 +20,23 @@ export function voucherSaving(v: VoucherLike, total: number): number {
 export function voucherShortfall(v: VoucherLike, total: number): number {
   return Math.max(0, (v.min_order ?? 0) - total)
 }
+
+export interface RankedVoucher<V extends VoucherLike & { code?: string }> {
+  v: V
+  code: string
+  save: number
+  lack: number
+}
+
+/** Mã dùng được xếp trước (giảm nhiều nhất lên đầu); mã chưa đủ điều kiện xếp sau (thiếu ít nhất lên đầu). */
+export function rankVouchers<V extends VoucherLike & { code?: string }>(vouchers: V[], total: number): RankedVoucher<V>[] {
+  return vouchers
+    .map((v) => ({ v, code: v.code ?? '', save: voucherSaving(v, total), lack: voucherShortfall(v, total) }))
+    .filter((r) => r.code)
+    .sort((a, b) => (b.save > 0 ? 1 : 0) - (a.save > 0 ? 1 : 0) || b.save - a.save || a.lack - b.lack)
+}
+
+/** Mã nên tự áp: dùng được và giảm nhiều nhất; '' nếu không có. */
+export function bestVoucherCode<V extends VoucherLike & { code?: string }>(ranked: RankedVoucher<V>[]): string {
+  return ranked.find((r) => r.save > 0 && r.lack === 0)?.code ?? ''
+}

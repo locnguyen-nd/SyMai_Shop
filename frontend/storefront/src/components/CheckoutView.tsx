@@ -4,11 +4,11 @@ import { cartTotal, clearCart, markOutOfStock, removeLine, setQty } from '../lib
 import { useCart } from '../lib/useCart'
 import { track } from '../lib/analytics'
 import { compactVND, formatVND, isValidVnPhone, normalizePhone, voucherBadge } from '../lib/format'
-import { voucherSaving, voucherShortfall } from '../lib/vouchers'
+import { bestVoucherCode, rankVouchers } from '../lib/vouchers'
 import { turnstileErrorMessage } from '../lib/campaigns'
 import { CUTOFF_TEXT, FREE_SHIP_TEXT } from '../lib/config'
 import type { Voucher } from '../lib/data'
-import { ApiError, createOrder, getEinvoiceMode, validateVoucher, getTurnstileToken, preloadTurnstile, newIdempotencyKey, shortagesOf, type OrderPayload } from '../lib/api'
+import { ApiError, createOrder, getEinvoiceMode, validateVoucher, getTurnstileToken, prefetchTurnstileToken, newIdempotencyKey, shortagesOf, type OrderPayload } from '../lib/api'
 import { loadContact, loadRedeem, loadSavedVouchers, saveContact, saveLastOrder, type RedeemSession } from '../lib/storage'
 import { FLAGS } from '../lib/flags'
 import { useQuote } from '../lib/useQuote'
@@ -38,15 +38,20 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
   const [inv, setInv] = useState({ tax_code: '', name: '', address: '', email: '' })
   const [errors, setErrors] = useState<Errors>({})
   const [busy, setBusy] = useState(false)
+  const [step, setStep] = useState<'verify' | 'send'>('verify')
+  const lockRef = useRef(false) // chặn bấm đúp trước khi React kịp render busy
   // Idempotency-Key giữ nguyên khi bấm lại với cùng nội dung (timeout/mạng chập chờn).
   const [voucher, setVoucher] = useState('')
   const [voucherRes, setVoucherRes] = useState<{ code: string; discount: number; free_shipping: boolean } | null>(null)
   const [voucherMsg, setVoucherMsg] = useState('')
+  const [voucherBusy, setVoucherBusy] = useState(false)
   const [savedCodes, setSavedCodes] = useState<string[]>([])
   const [redeem, setRedeem] = useState<RedeemSession | null>(null)
   const [points, setPoints] = useState(0)
   const invOn = einvMode === 'ALL' || (einvMode === 'ON_REQUEST' && invWanted)
   const keyRef = useRef<{ sig: string; key: string } | null>(null)
+  const applySeq = useRef(0)
+  const dismissed = useRef(false) // khách đã tự bỏ mã -> không tự áp lại
   // Quà tặng kèm: server tính, client chỉ hiển thị (debounce theo giỏ).
   const { quote } = useQuote(lines, ready)
   const gifts = mergeGifts(quote.gifts)
@@ -60,7 +65,7 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
     if (c.payment) setPayment(c.payment)
     setSavedCodes(loadSavedVouchers())
     setRedeem(loadRedeem())
-    preloadTurnstile()
+    prefetchTurnstileToken() // lấy sẵn token chống bot: bấm Đặt hàng là gửi ngay
     void getEinvoiceMode().then(setEinvMode)
   }, [])
   const began = useRef(false)
@@ -85,17 +90,59 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
   const listSaving = lines.reduce((n, l) => n + (l.compare_at && l.compare_at > l.price ? (l.compare_at - l.price) * l.qty : 0), 0)
   const totalSaving = listSaving + discount + points * 100
 
-  async function applyVoucher(code = voucher) {
+  // Mã dành cho giỏ hiện tại: dùng được xếp trước (giảm nhiều nhất lên đầu), chưa đủ điều kiện xếp sau.
+  const ranked = rankVouchers(vouchers, total)
+  const bestCode = bestVoucherCode(ranked)
+
+  // Tự áp mã có lợi nhất cho giỏ (khách vẫn bỏ/đổi mã được). Chạy lại khi giỏ đổi.
+  useEffect(() => {
+    if (!FLAGS.voucher || !ready || !bestCode || dismissed.current || lines.length === 0) return
+    void applyVoucher(bestCode, { auto: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, cartSig, bestCode])
+
+  /** Áp mã: SĐT không bắt buộc (có thì kiểm thêm giới hạn lượt, server kiểm lại khi đặt). auto=true: tự áp mã tốt nhất, im lặng nếu không dùng được. */
+  async function applyVoucher(code = voucher, opts: { auto?: boolean } = {}) {
+    const c = code.trim().toUpperCase()
+    const seq = ++applySeq.current
     setVoucherMsg('')
-    setVoucherRes(null)
-    if (!code.trim()) return
-    if (!isValidVnPhone(phone)) return setVoucherMsg('Nhập số điện thoại hợp lệ trước khi áp mã (mỗi SĐT có giới hạn lượt dùng).')
+    if (!c) return
+    if (!opts.auto) dismissed.current = false
+    setVoucherBusy(true)
     try {
-      const r = await validateVoucher(code.trim().toUpperCase(), normalizePhone(phone), lines.map((l) => ({ unit_id: l.unit_id, qty: l.qty })))
-      setVoucher(code.trim().toUpperCase())
-      setVoucherRes({ code: code.trim().toUpperCase(), discount: r.discount ?? 0, free_shipping: !!(r as { free_shipping?: boolean }).free_shipping })
+      const r = await validateVoucher(c, isValidVnPhone(phone) ? normalizePhone(phone) : undefined, lines.map((l) => ({ unit_id: l.unit_id, qty: l.qty })))
+      if (seq !== applySeq.current) return
+      setVoucher(c)
+      setVoucherRes({ code: c, discount: r.discount ?? 0, free_shipping: !!(r as { free_shipping?: boolean }).free_shipping })
     } catch (e) {
-      setVoucherMsg(e instanceof ApiError ? e.message : 'Không kiểm tra được mã, thử lại sau.')
+      if (seq !== applySeq.current) return
+      setVoucherRes(null)
+      if (!opts.auto) setVoucherMsg(e instanceof ApiError ? e.message : 'Không kiểm tra được mã, thử lại sau.')
+    } finally {
+      if (seq === applySeq.current) setVoucherBusy(false)
+    }
+  }
+
+  function removeVoucher() {
+    applySeq.current++
+    dismissed.current = true
+    setVoucherRes(null)
+    setVoucherMsg('')
+    setVoucherBusy(false)
+  }
+
+  /** Nhập SĐT xong: kiểm lại mã đang áp với SĐT (giới hạn lượt theo SĐT/ngày) để báo lý do sớm, không đợi tới lúc đặt. */
+  async function recheckVoucherWithPhone() {
+    if (!voucherRes || !isValidVnPhone(phone)) return
+    const code = voucherRes.code
+    const seq = ++applySeq.current
+    try {
+      await validateVoucher(code, normalizePhone(phone), lines.map((l) => ({ unit_id: l.unit_id, qty: l.qty })))
+    } catch (e) {
+      if (seq !== applySeq.current) return
+      setVoucherRes(null)
+      dismissed.current = true
+      setVoucherMsg(e instanceof ApiError ? `Mã ${code} không dùng được với số này: ${e.message}` : '')
     }
   }
 
@@ -121,15 +168,26 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
 
   async function submit(ev: FormEvent) {
     ev.preventDefault()
-    if (busy || lines.length === 0 || hasOos) return
+    if (lockRef.current || busy || lines.length === 0 || hasOos) return
     const e = validate()
     setErrors(e)
-    if (Object.keys(e).length) return
+    if (Object.keys(e).length) {
+      // Đưa khách tới ô sai đầu tiên (nút Đặt hàng nằm cố định dưới màn hình, lỗi có thể ở ngoài tầm nhìn).
+      requestAnimationFrame(() => {
+        const el = document.querySelector<HTMLElement>('[aria-invalid="true"]')
+        el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        el?.focus({ preventScroll: true })
+      })
+      return
+    }
     let token: string
+    lockRef.current = true
+    setStep('verify')
     setBusy(true)
     try {
       token = await getTurnstileToken()
     } catch {
+      lockRef.current = false
       setBusy(false)
       setErrors({ form: 'Không xác minh được bạn là người thật (kiểm tra mạng rồi bấm “Đặt hàng” lại), hoặc nhắn Zalo để shop chốt đơn giúp bạn.' })
       return
@@ -152,12 +210,15 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
     }
     const sig = JSON.stringify({ ...body, turnstile_token: undefined })
     if (keyRef.current?.sig !== sig) keyRef.current = { sig, key: newIdempotencyKey() }
+    let sent = false
+    setStep('send')
     try {
       const res = await createOrder(body, keyRef.current.key)
       saveContact({ name: body.name, phone: body.phone, address, fulfillment, payment })
       saveLastOrder({ ...res, customer_name: body.name, quoted_gifts: gifts })
       track('purchase', { value: res.total ?? 0 })
       clearCart()
+      sent = true // giữ nút khóa tới khi chuyển trang, tránh bấm đúp gây đặt lại
       location.assign('/dat-hang-thanh-cong')
     } catch (err) {
       const short = shortagesOf(err)
@@ -188,7 +249,11 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
         setErrors({ form: 'Không gửi được đơn hàng (lỗi mạng). Bấm “Đặt hàng” để thử lại, đơn sẽ không bị tạo trùng.' })
       }
     } finally {
-      setBusy(false)
+      if (!sent) {
+        lockRef.current = false
+        setBusy(false)
+        prefetchTurnstileToken() // token đã dùng/hết hạn: chuẩn bị sẵn token mới cho lần bấm tiếp
+      }
     }
   }
 
@@ -258,36 +323,86 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
       </section>
       <CartGiftLines gifts={gifts} />
       <GiftNotices hints={quote.hints} warnings={quote.warnings} />
-      {(vouchers.length > 0 || promos.length > 0) && (
+      {(FLAGS.voucher || vouchers.length > 0 || promos.length > 0) && (
         <section aria-labelledby="h-offers" className="flex flex-col gap-2 rounded-2xl border border-brand-300 bg-brand-50 p-3 md:p-4" data-testid="checkout-offers">
           <h2 id="h-offers" className="m-0 flex items-center gap-2 text-base font-bold text-brand-800">
-            <span aria-hidden="true">🎟️</span> Ưu đãi dành cho bạn
+            <span aria-hidden="true">🎟️</span> Mã giảm giá & ưu đãi
           </h2>
-          {vouchers.length > 0 && (
+          {FLAGS.voucher && voucherRes && (
+            <div role="status" className="flex items-center gap-2 rounded-xl border border-mint-700 bg-white p-2.5 text-sm" data-testid="voucher-ok">
+              <span aria-hidden="true" className="text-mint-700">✓</span>
+              <span className="min-w-0 flex-1 text-mint-700">
+                Đã áp mã <b>{voucherRes.code}</b>: {voucherRes.free_shipping ? 'miễn phí giao hàng' : `giảm ${formatVND(voucherRes.discount)}`}
+              </span>
+              <button type="button" className="min-h-11 px-2 font-semibold text-red-700" onClick={removeVoucher}>
+                Bỏ mã
+              </button>
+            </div>
+          )}
+          {FLAGS.voucher && !voucherRes && (
+            <div className="flex flex-col gap-1.5 text-sm text-muted">
+              <label htmlFor="voucher">Có mã? Nhập vào đây</label>
+              <div className="flex gap-2">
+                <input
+                  id="voucher"
+                  className="input text-ink"
+                  value={voucher}
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  enterKeyHint="done"
+                  onChange={(e) => setVoucher(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      void applyVoucher()
+                    }
+                  }}
+                />
+                <button type="button" className="btn border border-brand-700 bg-white !text-brand-700 disabled:opacity-50" disabled={voucherBusy || !voucher.trim()} onClick={() => applyVoucher()}>
+                  {voucherBusy ? 'Đang kiểm tra…' : 'Áp dụng'}
+                </button>
+              </div>
+              {savedCodes.length > 0 && (
+                <div className="flex flex-wrap gap-1.5" aria-label="Mã đã lưu">
+                  {savedCodes.map((c) => (
+                    <button key={c} type="button" className="chip" onClick={() => applyVoucher(c)}>
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {voucherMsg && (
+            <p role="alert" className="m-0 rounded-lg bg-red-50 p-2 text-sm text-red-800">
+              {voucherMsg}
+            </p>
+          )}
+          {ranked.length > 0 && (
             <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
-              {vouchers.map((v) => {
-                const save = voucherSaving(v, total)
-                const lack = voucherShortfall(v, total)
-                const code = v.code ?? ''
+              {ranked.map(({ v, code, save, lack }) => {
                 const used = voucherRes?.code === code || (!FLAGS.voucher && noteHasCode(code))
                 return (
-                  <li key={code} className="flex items-center gap-3 rounded-xl border border-dashed border-brand-300 bg-white p-2.5" data-testid="offer-voucher">
+                  <li key={code} className={`flex items-center gap-3 rounded-xl border border-dashed bg-white p-2.5 ${lack > 0 ? 'border-line opacity-80' : 'border-brand-300'}`} data-testid="offer-voucher">
                     <span className="flex w-16 flex-none flex-col items-center rounded-lg bg-brand-50 py-2 text-center">
                       <b className="text-base text-brand-800">{voucherBadge(v)}</b>
                       {!!v.min_order && <span className="text-[10px] text-muted">từ {compactVND(v.min_order)}</span>}
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col text-sm">
-                      <b className="line-clamp-2 leading-5">{v.name || v.code}</b>
+                      <b className="line-clamp-2 leading-5">
+                        {v.name || v.code}
+                        {code === bestCode && <span className="ml-1.5 badge bg-mint-50 align-middle text-[11px] font-semibold text-mint-700">Tốt nhất</span>}
+                      </b>
                       <span className="text-muted">Mã {v.code}</span>
                       {lack > 0 ? <span className="text-amber-700">Mua thêm {formatVND(lack)} để dùng</span> : save > 0 ? <span className="font-semibold text-mint-700">Giảm khoảng {formatVND(save)}</span> : null}
                     </span>
                     <button
                       type="button"
                       className="btn !min-h-11 border border-brand-700 bg-white px-3 !text-brand-700 disabled:opacity-50"
-                      disabled={lack > 0 || used}
+                      disabled={lack > 0 || used || voucherBusy}
                       onClick={() => (FLAGS.voucher ? applyVoucher(code) : useCodeInNote(code))}
                     >
-                      {used ? 'Đã dùng' : 'Dùng mã'}
+                      {used ? 'Đang dùng' : 'Dùng mã'}
                     </button>
                   </li>
                 )
@@ -322,7 +437,7 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
         </label>
         <label className="flex flex-col gap-1 text-sm text-muted">
           Số điện thoại
-          <input className="input text-ink" type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} aria-invalid={!!errors.phone} aria-describedby="e-phone" />
+          <input className="input text-ink" type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} aria-invalid={!!errors.phone} aria-describedby="e-phone" onBlur={() => void recheckVoucherWithPhone()} />
           {fieldErr(errors.phone, 'e-phone')}
         </label>
         <fieldset className="m-0 grid grid-cols-2 gap-2 border-0 p-0">
@@ -400,36 +515,6 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
             )}
           </fieldset>
         )}
-        {FLAGS.voucher && (
-          <div className="flex flex-col gap-1.5 text-sm text-muted">
-            <label htmlFor="voucher">Mã giảm giá</label>
-            <div className="flex gap-2">
-              <input id="voucher" className="input text-ink" value={voucher} onChange={(e) => setVoucher(e.target.value)} autoCapitalize="characters" />
-              <button type="button" className="btn border border-brand-700 bg-white !text-brand-700" onClick={() => applyVoucher()}>
-                Áp dụng
-              </button>
-            </div>
-            {savedCodes.length > 0 && !voucherRes && (
-              <div className="flex flex-wrap gap-1.5" aria-label="Mã đã lưu">
-                {savedCodes.map((c) => (
-                  <button key={c} type="button" className="chip" onClick={() => applyVoucher(c)}>
-                    {c}
-                  </button>
-                ))}
-              </div>
-            )}
-            {voucherRes && (
-              <span role="status" className="text-mint-700" data-testid="voucher-ok">
-                Đã áp mã {voucherRes.code}: {voucherRes.free_shipping ? 'miễn phí giao hàng' : `giảm ${formatVND(voucherRes.discount)}`}
-              </span>
-            )}
-            {voucherMsg && (
-              <span role="alert" className="text-red-700">
-                {voucherMsg}
-              </span>
-            )}
-          </div>
-        )}
         {FLAGS.web_redeem && redeem && maxPoints > 0 && (
           <div className="flex flex-col gap-1 rounded-xl bg-brand-50 p-3 text-sm">
             <label htmlFor="points">
@@ -455,14 +540,16 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
               {totalSaving > 0 && <div className="flex justify-between font-semibold text-mint-700"><dt>Bạn tiết kiệm</dt><dd className="m-0">{formatVND(totalSaving)}</dd></div>}
             </dl>
           )}
+          {totalSaving > 0 && <p className="m-0 text-xs font-semibold text-mint-700 md:hidden" data-testid="saving-mobile">Đã tiết kiệm {formatVND(totalSaving)}{discount > 0 && voucherRes ? ` (mã ${voucherRes.code})` : ''}</p>}
           <div className="flex items-baseline justify-between">
             <span>Tổng cộng</span>
             <b className="text-xl text-brand-800" data-testid="total">
               {formatVND(payable)}
             </b>
           </div>
-          <button type="submit" className="btn btn-primary !min-h-[52px] text-base" disabled={busy || hasOos}>
-            {busy ? 'Đang gửi…' : 'Đặt hàng'}
+          <button type="submit" className="btn btn-primary !min-h-[52px] gap-2 text-base" disabled={busy || hasOos} aria-busy={busy}>
+            {busy && <span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />}
+            {busy ? (step === 'verify' ? 'Đang xác minh…' : 'Đang gửi đơn…') : 'Đặt hàng'}
           </button>
         </div>
       </div>

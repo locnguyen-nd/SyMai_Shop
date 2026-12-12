@@ -265,6 +265,18 @@ func (s *Service) PublicSettings(ctx context.Context) (map[string]any, error) {
 		flags[f] = all[f]
 	}
 	out[KeyFeatureFlags] = flags
+	// Chế độ xuất hóa đơn hiệu lực cho POS/storefront: cờ tắt = OFF.
+	mode := "OFF"
+	if all["einvoice"] {
+		if r, ok := rows["einvoice_mode"]; ok {
+			if v, ok2 := present(settingDefs["einvoice_mode"], r, true); ok2 {
+				if m, _ := v.(string); m == "ALL" || m == "ON_REQUEST" {
+					mode = m
+				}
+			}
+		}
+	}
+	out["einvoice_mode"] = mode
 	return out, nil
 }
 

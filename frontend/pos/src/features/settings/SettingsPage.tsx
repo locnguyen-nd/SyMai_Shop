@@ -13,11 +13,12 @@ import { OutboxTab } from './OutboxTab'
 import { MenuTab } from './MenuTab'
 import { LabelsAdmin } from '../labels/LabelsAdmin'
 import { UsersTab } from './UsersTab'
+import { EinvoiceSettingsTab } from '../einvoice/EinvoiceSettingsTab'
 import { BRAND_PRESETS, DEFAULT_BRAND, brandPalette, isBrandHex } from '@symai/ui'
 import { setBrand } from '../../lib/useBrandSync'
 import { BANKS, SECRET_MASK, changedKeys, type Settings } from './types'
 
-type Tab = 'shop' | 'bank' | 'users' | 'notify' | 'outbox' | 'menu' | 'limits' | 'loyalty' | 'printers' | 'labels' | 'flags'
+type Tab = 'shop' | 'bank' | 'users' | 'notify' | 'outbox' | 'menu' | 'limits' | 'loyalty' | 'printers' | 'labels' | 'flags' | 'einvoice'
 const TABS = [
   { key: 'shop', label: 'Thông tin shop' },
   { key: 'bank', label: 'Ngân hàng VietQR' },
@@ -29,6 +30,7 @@ const TABS = [
   { key: 'loyalty', label: 'Điểm thưởng' },
   { key: 'printers', label: 'Máy in' },
   { key: 'labels', label: 'Nhãn' },
+  { key: 'einvoice', label: 'Hóa đơn điện tử' },
   { key: 'flags', label: 'Tính năng' },
 ] as const
 
@@ -45,7 +47,7 @@ export function SettingsPage() {
     <div>
       <PageHeader title="Cài đặt" />
       <Tabs tabs={[...TABS]} value={tab} onChange={setTab} label="Nhóm cài đặt" />
-      {tab === 'menu' ? <MenuTab hidden={q.data?.menu_hidden} /> : tab === 'outbox' ? <OutboxTab /> : tab === 'users' ? <UsersTab pinMax={q.data?.pin_max_attempts ?? 5} lockMin={q.data?.pin_lock_minutes ?? 15} /> : tab === 'labels' ? <LabelsAdmin /> : tab === 'printers' ? <PrintersTab flags={q.data?.feature_flags} shopName={q.data?.shop_name} /> : q.error ? (
+      {tab === 'menu' ? <MenuTab hidden={q.data?.menu_hidden} /> : tab === 'outbox' ? <OutboxTab /> : tab === 'users' ? <UsersTab pinMax={q.data?.pin_max_attempts ?? 5} lockMin={q.data?.pin_lock_minutes ?? 15} /> : tab === 'labels' ? <LabelsAdmin /> : tab === 'einvoice' ? (q.data ? <EinvoiceSettingsTab key={JSON.stringify(q.data.einvoice_mode)} settings={q.data} /> : <Spinner />) : tab === 'printers' ? <PrintersTab flags={q.data?.feature_flags} shopName={q.data?.shop_name} /> : q.error ? (
         <ErrorState error={q.error} onRetry={() => void q.refetch()} />
       ) : !q.data ? (
         <Spinner />
@@ -56,7 +58,7 @@ export function SettingsPage() {
   )
 }
 
-function Section({ tab, settings }: { tab: Exclude<Tab, 'users' | 'printers' | 'labels' | 'outbox' | 'menu'>; settings: Settings }) {
+function Section({ tab, settings }: { tab: Exclude<Tab, 'users' | 'printers' | 'labels' | 'outbox' | 'menu' | 'einvoice'>; settings: Settings }) {
   const qc = useQueryClient()
   const [draft, setDraft] = useState<Settings>(structuredClone(settings))
   const [saved, setSaved] = useState(false)

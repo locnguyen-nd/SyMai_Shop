@@ -11,7 +11,12 @@ import { PrintReceipt, Receipt } from '../../components/receipt/Receipt'
 import { usePrintReceipt } from '../../lib/usePrint'
 import { QrImage } from '../../components/receipt/QrImage'
 import { useWheelInvite } from '../campaigns/useWheelInvite'
-import { buildReceiptData } from '../../components/receipt/receiptData'
+import { Toggle } from '../admin/ui'
+import { BuyerFields, EMPTY_BUYER, buyerErrors, type BuyerDraft } from '../einvoice/BuyerFields'
+import { EinvoiceChip } from '../einvoice/EinvoiceChip'
+import { useEinvoiceMode, useOrderEinvoice } from '../einvoice/api'
+import { waitForInvoice } from '../einvoice/useInvoiceForReceipt'
+import { buildReceiptData, type ReceiptData } from '../../components/receipt/receiptData'
 import type { PaperSize } from '../../components/receipt/config'
 import type { CartCustomer, CartLine } from './cartStore'
 import { Modal } from './Modal'
@@ -102,6 +107,13 @@ function PayForm({
   const [printing, setPrinting] = useState<PaperSize | null>(null)
   const [printMsg, setPrintMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const printOrder = usePrintReceipt()
+  // Hóa đơn điện tử: ALL = luôn xuất (thông tin người mua tùy chọn); ON_REQUEST = bật khi khách yêu cầu.
+  const einvMode = useEinvoiceMode().data ?? 'OFF'
+  const [invWanted, setInvWanted] = useState(false)
+  const [buyer, setBuyer] = useState<BuyerDraft>(EMPTY_BUYER)
+  const [billInv, setBillInv] = useState<ReceiptData['einvoice']>(null)
+  const willInvoice = einvMode === 'ALL' || (einvMode === 'ON_REQUEST' && invWanted)
+  const buyerBad = willInvoice && Object.keys(buyerErrors(buyer)).length > 0
   const [receiptPaper, setReceiptPaper] = useState<PaperSize>(() => (readPref() === 'K58' ? 'K58' : 'K80'))
 
   // Idempotency-Key: mới mỗi lần mở modal; giữ nguyên khi lỗi mạng/timeout; đổi sau lỗi nghiệp vụ (đơn chắc chắn chưa tạo).
@@ -193,9 +205,10 @@ function PayForm({
             cashReceived: sentCash,
             debtBefore: customer ? customer.debt_balance : null,
             wheelInvite,
+            einvoice: billInv,
           })
         : null,
-    [order, user, customer, sentCash, wheelInvite],
+    [order, user, customer, sentCash, wheelInvite, billInv],
   )
 
   /** In qua máy in đã cấu hình (Agent/BLE/RawBT); loại Trình duyệt hoặc chưa cấu hình → hộp thoại in. */
@@ -225,6 +238,9 @@ function PayForm({
       ...(tokens.length > 1 ? { approval_tokens: tokens } : {}),
       ...(session.note.trim() ? { note: session.note.trim() } : {}),
       ...(sendsOrderRef ? { order_ref: qrRef.current! } : {}),
+      ...(einvMode !== 'OFF'
+        ? { einvoice: { wanted: willInvoice, ...(buyer.name.trim() ? { buyer_name: buyer.name.trim() } : {}), ...(buyer.tax_code.trim() ? { tax_code: buyer.tax_code.trim() } : {}), ...(buyer.address.trim() ? { address: buyer.address.trim() } : {}), ...(buyer.email.trim() ? { email: buyer.email.trim() } : {}) } }
+        : {}),
     }
     try {
       // Timeout 15s: coi như lỗi mạng (giữ key để thử lại không tạo trùng).
@@ -242,7 +258,13 @@ function PayForm({
       onBusy(false)
       onPaid(created)
       localStorage.setItem(PRINT_KEY, paper)
-      if (paper !== 'NONE') void doPrint(paper, created.id)
+      if (paper !== 'NONE') {
+        // Chờ tối đa 3s để in số hóa đơn lên bill; quá hạn vẫn in, in lại sẽ có số.
+        void (async () => {
+          if (willInvoice && created.id) setBillInv(await waitForInvoice(created.id))
+          await doPrint(paper, created.id)
+        })()
+      }
     } catch (e) {
       onBusy(false)
       setPhase('edit')
@@ -328,6 +350,7 @@ function PayForm({
       <div className="flex flex-col gap-4">
         <div role="status" className="flex flex-col gap-1 rounded-xl bg-emerald-50 p-4 text-emerald-800">
           <b className="text-xl">Đã thanh toán · {order.code}</b>
+          {willInvoice && <DoneInvoice orderId={order.id!} onIssued={setBillInv} />}
           <span className="text-base">Tổng {formatVND(order.total, true)}</span>
           {(order.change_amount ?? 0) > 0 && (
             <span data-testid="change-due" className="text-2xl font-bold text-emerald-700">Tiền thừa trả khách: {formatVND(order.change_amount, true)}</span>
@@ -512,6 +535,22 @@ function PayForm({
 
       {error && <ErrorBox error={error} onBack={onClose} />}
 
+      {einvMode !== 'OFF' && (
+        <div data-testid="einvoice-box" className="flex flex-col gap-2 rounded-[10px] border border-line p-3">
+          {einvMode === 'ON_REQUEST' ? (
+            <Toggle label="Xuất hóa đơn điện tử" hint="Bật khi khách yêu cầu lấy hóa đơn" checked={invWanted} disabled={busy} onChange={setInvWanted} />
+          ) : (
+            <p className="m-0 text-base font-semibold">Đơn này sẽ tự xuất hóa đơn điện tử</p>
+          )}
+          {willInvoice && (
+            <details open={invWanted && einvMode === 'ON_REQUEST'}>
+              <summary className="min-h-11 cursor-pointer py-2 text-base">Thông tin người mua (bỏ trống = Bán cho người tiêu dùng)</summary>
+              <BuyerFields value={buyer} onChange={setBuyer} disabled={busy} />
+            </details>
+          )}
+        </div>
+      )}
+
       <fieldset className="m-0 flex flex-wrap items-center gap-x-5 gap-y-1 border-0 p-0 text-base">
         <legend className="mb-1 text-sm text-muted">Khổ in</legend>
         {(['K80', 'K58', 'NONE'] as const).map((p) => (
@@ -526,7 +565,7 @@ function PayForm({
         <Button variant="secondary" size="lg" className="flex-1" onClick={onClose} disabled={busy}>
           Hủy (Esc)
         </Button>
-        <Button type="submit" size="lg" className="flex-[2]" loading={busy} disabled={!check.ok || debtBlocked || needsTransferConfirm}>
+        <Button type="submit" size="lg" className="flex-[2]" loading={busy} disabled={!check.ok || debtBlocked || needsTransferConfirm || buyerBad}>
           {error?.kind === 'network' ? 'Thử lại' : submitLabel} ⏎
         </Button>
       </div>
@@ -549,6 +588,16 @@ function PayForm({
       />
     </>
   )
+}
+
+/** Nhãn hóa đơn sau khi thanh toán: poll 3s tối đa 30s, không chặn thao tác. */
+function DoneInvoice({ orderId, onIssued }: { orderId: number; onIssued: (e: ReceiptData['einvoice']) => void }) {
+  const q = useOrderEinvoice(orderId, { poll: true, maxMs: 30_000 })
+  const cur = q.data?.current
+  useEffect(() => {
+    if (cur?.status === 'ISSUED' && cur.invoice_no) onIssued({ series: cur.series ?? '', no: cur.invoice_no, lookupUrl: cur.lookup_url ?? null })
+  }, [cur?.status, cur?.invoice_no, cur?.series, cur?.lookup_url, onIssued])
+  return <span className="flex items-center gap-2 text-base">{cur ? <EinvoiceChip inv={cur} /> : <span className="text-muted">Hóa đơn điện tử: đang chờ xuất…</span>}</span>
 }
 
 function FormRow({ children }: { children: React.ReactNode }) {

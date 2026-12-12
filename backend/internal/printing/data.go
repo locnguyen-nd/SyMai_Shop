@@ -103,6 +103,13 @@ func LoadReceipt(ctx context.Context, q DB, orderID int64) (ReceiptData, error) 
 		return d, err
 	}
 
+	// Hóa đơn điện tử hiện hành (đã xuất): lỗi/không có thì bỏ qua, không chặn in.
+	var iser, ino, iurl *string
+	if err := q.QueryRow(ctx, `SELECT series, invoice_no, lookup_url FROM einvoices
+		WHERE order_id=$1 AND kind::text IN ('ISSUE','REPLACE') AND status::text='ISSUED' ORDER BY id DESC LIMIT 1`, orderID).Scan(&iser, &ino, &iurl); err == nil {
+		d.InvoiceSeries, d.InvoiceNo, d.InvoiceURL = str(iser), str(ino), str(iurl)
+	}
+
 	prows, err := q.Query(ctx, `SELECT method::text, amount, cash_received, change_amount
 		FROM payments WHERE order_id = $1 AND amount > 0 ORDER BY id`, orderID)
 	if err != nil {

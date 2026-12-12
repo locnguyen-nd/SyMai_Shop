@@ -401,9 +401,13 @@ func TestSettingsAndTestConnection(t *testing.T) {
 		t.Fatalf("public %d", code)
 	}
 	for k := range pub {
-		if strings.HasPrefix(k, "einvoice") {
+		if strings.HasPrefix(k, "einvoice") && k != "einvoice_mode" {
 			t.Fatalf("public settings leaked %s", k)
 		}
+	}
+	// chế độ hiệu lực: cờ tắt hoặc chế độ OFF → OFF; chỉ lộ chế độ, không lộ khóa/mã.
+	if pub["einvoice_mode"] != "OFF" && pub["einvoice_mode"] != "ALL" && pub["einvoice_mode"] != "ON_REQUEST" {
+		t.Fatalf("public einvoice_mode: %v", pub["einvoice_mode"])
 	}
 	e.setting("einvoice_provider", "mock")
 	if code, m = e.call(auth.RoleOwner, http.MethodPost, "/einvoices/test-connection", ""); code != 200 || m["ok"] != true {

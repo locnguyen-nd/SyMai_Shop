@@ -19,7 +19,7 @@ export function changedKeys(before: Settings, after: Settings): Partial<Settings
     const a = after[k]
     const b = before[k]
     if (JSON.stringify(a) === JSON.stringify(b)) continue
-    if ((k === 'notify_zalo_bot_token' || k === 'ocr_api_key') && (a === SECRET_MASK || a === '' || a === undefined)) continue
+    if ((k === 'notify_zalo_bot_token' || k === 'ocr_api_key' || k === 'einvoice_client_id' || k === 'einvoice_client_secret') && (a === SECRET_MASK || a === '' || a === undefined)) continue
     out[k] = a
   }
   return out as Partial<Settings>

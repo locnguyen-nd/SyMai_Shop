@@ -4,6 +4,8 @@ import type { GiftOverride } from '../gifts'
 import { batches, customers, daysLeft, fold, products } from './data'
 import { applyPromotions, commitGifts, unitInfo } from './gifts-data'
 import { API, problem, requireAuth } from './util'
+import { mockOnOrderCreated } from './einvoice'
+import { einvoiceMode } from './settings'
 
 type S = components['schemas']
 type Input = S['PosOrderInput'] & { gift_overrides?: GiftOverride[] }
@@ -269,6 +271,7 @@ export const posHandlers = [
       updated_at: now,
     }
     if (customer && debt > 0) customer.debt_balance = (customer.debt_balance ?? 0) + debt
+    mockOnOrderCreated(order, einvoiceMode(), (body as { einvoice?: { wanted?: boolean } }).einvoice)
     replay.set(key, { sig, order })
     return HttpResponse.json(order, { status: 201 })
   }),

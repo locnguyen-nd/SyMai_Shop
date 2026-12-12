@@ -33,3 +33,12 @@ describe('normalizeLookup', () => {
     expect(normalizeLookup({ code: 'A', status: 'NEW' }).items).toEqual([])
   })
 })
+
+describe('normalizeLookup — hóa đơn điện tử', () => {
+  it('giữ einvoice_requested và einvoice; thiếu thì null', () => {
+    const a = normalizeLookup({ code: 'X', status: 'NEW', items: [], einvoice_requested: true, einvoice: { status: 'ISSUED', series: 'C27TYY', invoice_no: '5', lookup_url: 'https://t/x' } })
+    expect(a.einvoice_requested).toBe(true)
+    expect(a.einvoice?.invoice_no).toBe('5')
+    expect(normalizeLookup({ code: 'X', status: 'NEW', items: [] }).einvoice).toBeNull()
+  })
+})

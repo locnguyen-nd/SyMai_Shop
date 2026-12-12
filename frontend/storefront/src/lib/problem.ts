@@ -51,6 +51,10 @@ export interface LookupResult {
   created_at?: string
   updated_at?: string
   items: LookupItem[]
+  /** Khách đã yêu cầu xuất hóa đơn khi đặt. */
+  einvoice_requested?: boolean
+  /** Hóa đơn điện tử hiện hành (null/undefined: chưa có). */
+  einvoice?: { status: string; series?: string | null; invoice_no?: string | null; lookup_url?: string | null } | null
 }
 
 /** Chuẩn hoá payload tra cứu (BE trả product_name/unit_name/unit_price; chấp nhận cả dạng cũ name/price). */
@@ -66,6 +70,8 @@ export function normalizeLookup(raw: unknown): LookupResult {
     paid_amount: r.paid_amount as number | undefined,
     created_at: r.created_at as string | undefined,
     updated_at: r.updated_at as string | undefined,
+    einvoice_requested: r.einvoice_requested === true ? true : undefined,
+    einvoice: (r.einvoice as LookupResult['einvoice']) ?? null,
     items: items.map((i) => ({
       product_name: String(i.product_name ?? i.name ?? ''),
       unit_name: i.unit_name as string | undefined,

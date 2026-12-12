@@ -30,6 +30,7 @@ export interface OrderPayload {
   voucher_code?: string
   points_redeem?: number
   redeem_token?: string
+  einvoice?: { wanted: boolean; buyer_name?: string; tax_code?: string; address?: string; email?: string }
 }
 
 export async function createOrder(body: OrderPayload, idempotencyKey: string): Promise<StoreOrderResult> {
@@ -49,6 +50,19 @@ export async function lookupOrder(code: string, phoneLast4: string): Promise<Loo
   await ensureMock()
   const raw = await unwrap(client.GET('/store/orders/lookup', { params: { query: { code, phone_last4: phoneLast4 } } }))
   return normalizeLookup(raw)
+}
+
+/** Chế độ xuất hóa đơn hiệu lực (OFF | ON_REQUEST | ALL) từ /settings/public. Lỗi mạng = OFF (ẩn form). */
+export async function getEinvoiceMode(): Promise<'OFF' | 'ON_REQUEST' | 'ALL'> {
+  try {
+    await ensureMock()
+    const r = await fetch(`${API_URL}/settings/public`, { credentials: 'omit' })
+    if (!r.ok) return 'OFF'
+    const m = ((await r.json()) as { einvoice_mode?: string }).einvoice_mode
+    return m === 'ON_REQUEST' || m === 'ALL' ? m : 'OFF'
+  } catch {
+    return 'OFF'
+  }
 }
 
 export { shortagesOf }

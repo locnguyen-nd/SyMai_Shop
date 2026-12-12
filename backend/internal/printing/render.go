@@ -94,6 +94,8 @@ type ReceiptData struct {
 	PointsBalance  int
 	HasCustomer    bool
 	TierName       string
+	// Hóa đơn điện tử đã xuất (rỗng nếu chưa có): in số HĐ + QR tra cứu.
+	InvoiceSeries, InvoiceNo, InvoiceURL string
 }
 
 var (
@@ -439,9 +441,16 @@ func RenderReceipt(d ReceiptData, shop Shop, paperMM int) (*image.Gray, error) {
 		l.sep()
 		l.left(f.small, "Ghi chú: "+d.Note)
 	}
+	if d.InvoiceNo != "" {
+		l.sep()
+		l.center(f.bold, strings.TrimSpace("HĐĐT "+d.InvoiceSeries+" "+d.InvoiceNo))
+	}
 	l.sep()
 	l.center(f.body, "Cảm ơn quý khách!")
 	var qs []qrItem
+	if d.InvoiceURL != "" {
+		qs = append(qs, qrItem{"Tra cứu HĐ", d.InvoiceURL})
+	}
 	if shop.ZaloURL != "" {
 		qs = append(qs, qrItem{"Zalo", shop.ZaloURL})
 	}

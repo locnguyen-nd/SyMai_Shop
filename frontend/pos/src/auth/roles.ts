@@ -35,6 +35,7 @@ export const ACCESS = {
   marketing: ['OWNER'],
   campaigns: ['OWNER', 'STAFF'],
   campaignsEdit: ['OWNER'],
+  einvoices: ['OWNER'],
   settings: ['OWNER'],
   migrate: ['OWNER'],
   viewCost: ['OWNER'],

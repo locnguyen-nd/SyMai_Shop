@@ -1,18 +1,16 @@
-/**
- * Thông tin in trên hóa đơn. TODO(chủ shop): thay địa chỉ, hotline và 2 liên kết QR bằng giá trị thật
- * (sau này đọc từ GET /settings). QR Zalo/Messenger sinh ở client từ 2 URL này.
- */
+/** Thông tin in trên hóa đơn (bản in qua trình duyệt). Bản máy in nhiệt/ảnh/PDF do server vẽ từ settings shop_*. */
 export const SHOP_RECEIPT = {
   name: 'SỸ MAI SHOP',
   tagline: 'Sữa – Bỉm – Mẹ & Bé',
-  address: '[ĐỊA CHỈ SHOP]',
-  hotline: '[SĐT SHOP]',
-  zaloUrl: 'https://zalo.me/symaishop',
+  address: 'Thị Tứ Thọ Thành - Yên Thành - Nghệ An',
+  hotline: '0965789728',
+  websiteUrl: 'https://symaishop.com',
+  zaloUrl: 'https://zalo.me/0965789728',
   messengerUrl: 'https://m.me/symaishop',
-  footer: 'Quét để đặt hàng lần sau',
+  footer: 'Quét mã đặt hàng lần sau',
   /** Trang vòng quay (chủ shop đổi khi đổi tên miền); chỉ in khi có chương trình WHEEL đang chạy. */
   wheelUrl: 'https://symaishop.com/vong-quay',
-  thanks: 'Cảm ơn mẹ & bé! ♥',
+  thanks: 'Cảm ơn quý khách! Hẹn gặp lại mẹ & bé!',
 } as const
 
 export type PaperSize = 'K80' | 'K58'

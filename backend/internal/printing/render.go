@@ -52,6 +52,7 @@ var vnZone = time.FixedZone("Asia/Ho_Chi_Minh", 7*3600)
 // Shop là thông tin cửa hàng lấy từ settings (không hard-code).
 type Shop struct {
 	Name, Address, Phone, ZaloURL, MessengerURL string
+	Website                                     string // QR website in ở chân hóa đơn khi đơn đã thanh toán
 }
 
 // ReceiptLine là một dòng hàng.
@@ -96,6 +97,9 @@ type ReceiptData struct {
 	TierName       string
 	// Hóa đơn điện tử đã xuất (rỗng nếu chưa có): in số HĐ + QR tra cứu.
 	InvoiceSeries, InvoiceNo, InvoiceURL string
+	// Đơn còn nợ tiền (chuyển khoản chưa trả): VietQR động (payload EMV) cho phần còn lại, nội dung CK = mã đơn.
+	PayQR, PayAccount string
+	PayAmount         int64
 }
 
 var (
@@ -297,6 +301,52 @@ func (l *layout) qrs(f font.Face, items []qrItem) {
 
 type qrItem struct{ label, url string }
 
+// drawTextColor vẽ chữ bằng màu tùy chọn (chữ trắng trên nền đen).
+func drawTextColor(img *image.Gray, f font.Face, s string, x, top int, src image.Image) {
+	d := font.Drawer{Dst: img, Src: src, Face: f, Dot: fixed.P(x, top+f.Metrics().Ascent.Ceil()+1)}
+	d.DrawString(s)
+}
+
+// banner: thanh nền đen chữ trắng, căn giữa (tiêu đề / nhấn mạnh; máy in nhiệt đen-trắng nên tương phản tối đa).
+func (l *layout) banner(f font.Face, s string) {
+	h := lineH(f) + 10
+	l.add(h+4, func(img *image.Gray, y int) {
+		draw.Draw(img, image.Rect(0, y+2, l.w, y+2+h), image.Black, image.Point{}, draw.Src)
+		drawTextColor(img, f, s, (l.w-textW(f, s))/2, y+2+5, image.White)
+	})
+}
+
+// bannerRow: thanh đen, nhãn bên trái, số tiền bên phải (dòng TỔNG nổi bật).
+func (l *layout) bannerRow(fl, fr font.Face, left, right string) {
+	h := max(lineH(fl), lineH(fr)) + 14
+	l.add(h+4, func(img *image.Gray, y int) {
+		draw.Draw(img, image.Rect(0, y+2, l.w, y+2+h), image.Black, image.Point{}, draw.Src)
+		drawTextColor(img, fl, left, 10, y+2+7, image.White)
+		drawTextColor(img, fr, right, l.w-textW(fr, right)-10, y+2+7, image.White)
+	})
+}
+
+// rule: đường kẻ đặc 3px (ngăn khối chính).
+func (l *layout) rule() {
+	l.add(12, func(img *image.Gray, y int) {
+		draw.Draw(img, image.Rect(0, y+4, l.w, y+7), image.Black, image.Point{}, draw.Src)
+	})
+}
+
+// qrOne vẽ một mã QR lớn căn giữa (VietQR thanh toán).
+func (l *layout) qrOne(url string, size int) {
+	q, err := qrcode.New(url, qrcode.Medium)
+	if err != nil {
+		return
+	}
+	im := q.Image(size)
+	l.add(size+6, func(img *image.Gray, y int) {
+		b := im.Bounds()
+		x := (l.w - b.Dx()) / 2
+		draw.Draw(img, image.Rect(x, y, x+b.Dx(), y+b.Dy()), im, b.Min, draw.Src)
+	})
+}
+
 func (l *layout) render() *image.Gray {
 	h := 0
 	for _, b := range l.blocks {
@@ -358,57 +408,61 @@ func RenderReceipt(d ReceiptData, shop Shop, paperMM int) (*image.Gray, error) {
 	l.space(6)
 	l.logo()
 	if shop.Name != "" {
-		l.center(f.title, shop.Name)
+		l.center(f.big, strings.ToUpper(shop.Name))
 	}
+	l.center(f.small, "Sữa – Bỉm – Mẹ & Bé")
 	if shop.Address != "" {
 		l.center(f.small, shop.Address)
 	}
 	if shop.Phone != "" {
-		l.center(f.small, "ĐT: "+shop.Phone)
+		l.center(f.bold, "ĐT / Zalo: "+shop.Phone)
 	}
-	l.space(6)
-	l.center(f.title, "HÓA ĐƠN BÁN HÀNG")
-	l.center(f.body, "Số: "+d.Code)
-	l.center(f.small, d.CreatedAt.In(vnZone).Format("02/01/2006 15:04"))
+	l.space(4)
+	l.banner(f.title, "HÓA ĐƠN BÁN HÀNG")
+	l.space(4)
+	l.row(f.small, f.bold, "Số HĐ", d.Code)
+	l.row(f.small, f.body, "Ngày", d.CreatedAt.In(vnZone).Format("02/01/2006 15:04"))
 	if d.Cashier != "" {
-		l.center(f.small, "Thu ngân: "+d.Cashier)
+		l.row(f.small, f.body, "Thu ngân", d.Cashier)
 	}
 	if d.CustomerName != "" || d.CustomerPhone != "" {
-		l.center(f.small, strings.TrimSpace("Khách: "+d.CustomerName+" "+d.CustomerPhone))
+		l.row(f.small, f.body, "Khách", strings.TrimSpace(d.CustomerName+" "+d.CustomerPhone))
 	}
-	l.sep()
+	l.rule()
 	var gifts []ReceiptLine
+	n := 0
 	for _, it := range d.Lines {
 		if it.IsGift {
 			gifts = append(gifts, it)
 			continue
 		}
-		l.left(f.bold, it.Name)
+		n++
+		l.left(f.bold, fmt.Sprintf("%d. %s", n, it.Name))
 		unit := it.UnitName
 		if unit != "" {
 			unit = " " + unit
 		}
-		l.row(f.body, f.body, fmt.Sprintf("%d%s x %s", it.Qty, unit, Money(it.UnitPrice)), Money(it.LineTotal))
+		l.row(f.body, f.bold, fmt.Sprintf("   %d%s x %s", it.Qty, unit, Money(it.UnitPrice)), Money(it.LineTotal))
 		if it.Discount > 0 {
-			l.row(f.small, f.small, "  Giảm giá", "-"+Money(it.Discount))
+			l.row(f.small, f.small, "   Giảm giá", "-"+Money(it.Discount))
 		}
 	}
 	if len(gifts) > 0 {
 		l.sep()
-		l.center(f.bold, "QUÀ TẶNG")
+		l.center(f.bold, "-- QUÀ TẶNG --")
 		for _, it := range gifts {
 			l.left(f.body, it.Name)
 			unit := it.UnitName
 			if unit != "" {
 				unit = " " + unit
 			}
-			l.row(f.small, f.small, fmt.Sprintf("%d%s", it.Qty, unit), Money(0))
+			l.row(f.small, f.small, fmt.Sprintf("   %d%s", it.Qty, unit), "0đ")
 		}
 	}
-	l.sep()
+	l.rule()
 	l.row(f.body, f.body, "Tạm tính", Money(d.Subtotal))
 	if d.Discount > 0 {
-		l.row(f.body, f.body, "Giảm giá", "-"+Money(d.Discount))
+		l.row(f.body, f.body, "Giảm giá / voucher", "-"+Money(d.Discount))
 	}
 	if d.PointsRedeemed > 0 {
 		l.row(f.small, f.small, "  (đã dùng điểm)", fmt.Sprintf("%d điểm", d.PointsRedeemed))
@@ -416,18 +470,21 @@ func RenderReceipt(d ReceiptData, shop Shop, paperMM int) (*image.Gray, error) {
 	if d.ShippingFee > 0 {
 		l.row(f.body, f.body, "Phí giao hàng", Money(d.ShippingFee))
 	}
-	l.row(f.big, f.big, "TỔNG", Money(d.Total))
+	l.space(2)
+	l.bannerRow(f.bold, f.big, "TỔNG CỘNG", Money(d.Total))
+	l.space(2)
 	for _, p := range d.Payments {
-		l.row(f.body, f.body, methodLabel(p.Method), Money(p.Amount))
+		l.row(f.body, f.bold, methodLabel(p.Method), Money(p.Amount))
 		if p.CashReceived != nil {
-			l.row(f.small, f.small, "  Khách đưa", Money(*p.CashReceived))
+			l.row(f.body, f.body, "  Khách đưa", Money(*p.CashReceived))
 		}
 		if p.Change != nil && *p.Change > 0 {
-			l.row(f.small, f.small, "  Tiền thừa", Money(*p.Change))
+			l.row(f.bold, f.bold, "  Tiền thừa trả khách", Money(*p.Change))
 		}
 	}
-	if owe := d.Total - d.Paid; owe > 0 {
-		l.row(f.bold, f.bold, "Còn lại", Money(owe))
+	owe := d.Total - d.Paid
+	if owe > 0 {
+		l.row(f.bold, f.big, "CÒN PHẢI TRẢ", Money(owe))
 	}
 	if d.HasCustomer {
 		l.sep()
@@ -445,22 +502,35 @@ func RenderReceipt(d ReceiptData, shop Shop, paperMM int) (*image.Gray, error) {
 		l.sep()
 		l.center(f.bold, strings.TrimSpace("HĐĐT "+d.InvoiceSeries+" "+d.InvoiceNo))
 	}
-	l.sep()
-	l.center(f.body, "Cảm ơn quý khách!")
-	var qs []qrItem
-	if d.InvoiceURL != "" {
-		qs = append(qs, qrItem{"Tra cứu HĐ", d.InvoiceURL})
+	l.rule()
+	// QR theo phương thức: còn nợ tiền chuyển khoản -> VietQR động để khách quét trả; đã trả -> QR website + Zalo shop.
+	if d.PayQR != "" && owe > 0 {
+		l.banner(f.bold, "QUÉT MÃ ĐỂ THANH TOÁN")
+		l.qrOne(d.PayQR, min(w-40, 300))
+		l.center(f.bold, "Số tiền: "+Money(d.PayAmount))
+		l.center(f.body, "Nội dung CK: "+d.Code)
+		if d.PayAccount != "" {
+			l.center(f.small, d.PayAccount)
+		}
+	} else {
+		var qs []qrItem
+		if shop.Website != "" {
+			qs = append(qs, qrItem{"Website", shop.Website})
+		}
+		if shop.ZaloURL != "" {
+			qs = append(qs, qrItem{"Zalo shop", shop.ZaloURL})
+		}
+		if d.InvoiceURL != "" {
+			qs = append(qs, qrItem{"Tra cứu HĐ", d.InvoiceURL})
+		}
+		if len(qs) > 0 {
+			l.center(f.bold, "Quét mã đặt hàng lần sau")
+			l.qrs(f.small, qs)
+		}
 	}
-	if shop.ZaloURL != "" {
-		qs = append(qs, qrItem{"Zalo", shop.ZaloURL})
-	}
-	if shop.MessengerURL != "" {
-		qs = append(qs, qrItem{"Messenger", shop.MessengerURL})
-	}
-	if len(qs) > 0 {
-		l.center(f.small, "Quét mã để nhắn tin cho shop")
-		l.qrs(f.small, qs)
-	}
+	l.space(4)
+	l.center(f.bold, "Cảm ơn quý khách!")
+	l.center(f.small, "Hẹn gặp lại mẹ & bé!")
 	l.space(8)
 	return l.render(), nil
 }

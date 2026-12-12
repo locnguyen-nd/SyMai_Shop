@@ -2,9 +2,13 @@ package printing
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"flag"
+	"fmt"
+	"github.com/jackc/pgx/v5"
 	"os"
 	"path/filepath"
 	"strings"
@@ -193,4 +197,50 @@ func TestReceiptGiftSection(t *testing.T) {
 	if _, err := RenderPackingSlip(d, shop, 58); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// QR theo phương thức: còn nợ tiền CK -> VietQR thanh toán; đã trả -> QR website + Zalo. Đặt RECEIPT_DOC_DIR để xuất ảnh mẫu.
+func TestReceiptQRModes(t *testing.T) {
+	d, shop := fixture()
+	shop.Website = DefaultShopWebsite
+	paid, err := RenderReceipt(d, shop, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unpaid := d
+	unpaid.Payments, unpaid.Paid = nil, 0
+	unpaid.PayQR, unpaid.PayAmount, unpaid.PayAccount = "00020101021238570010A000000727", d.Total, "STK 0123456789 SY MAI"
+	pay, err := RenderReceipt(unpaid, shop, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pay.Bounds().Dy() == paid.Bounds().Dy() {
+		t.Fatal("hai chế độ QR phải cho bố cục khác nhau")
+	}
+	if dir := os.Getenv("RECEIPT_DOC_DIR"); dir != "" {
+		for name, dd := range map[string]ReceiptData{"cash": d, "transfer-unpaid": unpaid} {
+			for _, paper := range []int{80, 58} {
+				img, err := RenderReceipt(dd, shop, paper)
+				if err != nil {
+					t.Fatal(err)
+				}
+				p, _ := EncodePNG(img)
+				_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("after-%s-k%d.png", name, paper)), p, 0o644)
+			}
+		}
+	}
+}
+
+func TestLoadPayQRIgnoresMissingBank(t *testing.T) {
+	d := ReceiptData{Code: "SM1", Total: 50000, Paid: 0}
+	d.loadPayQR(context.Background(), emptyDB{})
+	if d.PayQR != "" {
+		t.Fatal("không có cấu hình ngân hàng thì không có QR")
+	}
+}
+
+type emptyDB struct{ DB }
+
+func (emptyDB) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	return nil, errors.New("no db")
 }

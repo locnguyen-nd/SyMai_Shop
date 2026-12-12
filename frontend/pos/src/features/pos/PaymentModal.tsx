@@ -7,7 +7,8 @@ import { useAuth } from '../../auth/store'
 import { Button } from '../../components/Button'
 import { TextField } from '../../components/Field'
 import { Spinner } from '../../components/Card'
-import { PrintReceipt, Receipt } from '../../components/receipt/Receipt'
+import { PrintReceipt } from '../../components/receipt/Receipt'
+import { ReceiptActions } from './ReceiptActions'
 import { usePrintReceipt } from '../../lib/usePrint'
 import { QrImage } from '../../components/receipt/QrImage'
 import { useWheelInvite } from '../campaigns/useWheelInvite'
@@ -356,17 +357,16 @@ function PayForm({
             <span data-testid="change-due" className="text-2xl font-bold text-emerald-700">Tiền thừa trả khách: {formatVND(order.change_amount, true)}</span>
           )}
         </div>
-        <div className="flex flex-wrap items-start gap-4">
-          <div className="max-h-72 overflow-auto rounded-lg border border-line p-2">
-            <Receipt data={receipt} paper={receiptPaper} className="mx-auto" />
-          </div>
-          <div className="flex min-w-48 flex-1 flex-col gap-2">
-            <Button variant="secondary" size="lg" onClick={() => void doPrint('K80')}>In hóa đơn K80</Button>
-            <Button variant="secondary" size="lg" onClick={() => void doPrint('K58')}>In hóa đơn K58</Button>
-            {printMsg && <p role="status" data-testid="print-msg" className={`m-0 text-sm ${printMsg.ok ? 'text-emerald-700' : 'text-red-800'}`}>{printMsg.text}</p>}
-            <Button size="lg" autoFocus onClick={onClose}>Đơn mới ⏎</Button>
-          </div>
-        </div>
+        <ReceiptActions
+          orderId={order.id!}
+          data={receipt}
+          customerPhone={customer?.phone}
+          paper={receiptPaper}
+          onPaper={setReceiptPaper}
+          onPrint={() => void doPrint(receiptPaper)}
+          printMsg={printMsg}
+        />
+        <Button size="lg" autoFocus onClick={onClose}>Đơn mới ⏎</Button>
         {printing && <PrintReceipt data={receipt} paper={printing} />}
       </div>
     )

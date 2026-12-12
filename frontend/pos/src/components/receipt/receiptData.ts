@@ -24,6 +24,15 @@ export interface ReceiptData {
   wheelInvite?: { name: string; url: string } | null
   /** Hóa đơn điện tử đã xuất: in số HĐ + QR tra cứu. */
   einvoice?: { series: string; no: string; lookupUrl: string | null } | null
+  /** Đơn còn phải trả bằng chuyển khoản: in VietQR động (số tiền còn lại, nội dung = mã đơn) thay QR website/Zalo. */
+  payQr?: PayQr | null
+}
+
+export interface PayQr {
+  payload: string
+  amount: number
+  content: string
+  account?: string
 }
 
 /** Dòng quà tặng của đơn (hợp đồng mục 12: items[].is_gift). */
@@ -31,7 +40,7 @@ const isGift = (i: object) => (i as { is_gift?: boolean }).is_gift === true
 
 export function buildReceiptData(
   order: Schemas['Order'],
-  extra: { cashier: string; cashReceived: number | null; debtBefore: number | null; wheelInvite?: { name: string; url: string } | null; einvoice?: ReceiptData['einvoice'] },
+  extra: { cashier: string; cashReceived: number | null; debtBefore: number | null; wheelInvite?: { name: string; url: string } | null; einvoice?: ReceiptData['einvoice']; payQr?: PayQr | null },
 ): ReceiptData {
   const sum = (m: string) => (order.payments ?? []).filter((p) => p.method === m).reduce((s, p) => s + (p.amount ?? 0), 0)
   const debt = sum('DEBT')
@@ -60,5 +69,6 @@ export function buildReceiptData(
     debtAfter: extra.debtBefore == null ? null : extra.debtBefore + debt,
     wheelInvite: extra.wheelInvite ?? null,
     einvoice: extra.einvoice ?? null,
+    payQr: extra.payQr ?? null,
   }
 }

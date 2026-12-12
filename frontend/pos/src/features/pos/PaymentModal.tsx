@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ApiError, newIdempotencyKey, unwrap, type Schemas } from '@symai/api'
 import { api } from '../../lib/api'
+import { call } from '../admin/http'
 import { formatVND } from '../../lib/format'
 import { useAuth } from '../../auth/store'
 import { Button } from '../../components/Button'
@@ -162,6 +163,27 @@ function PayForm({
     staleTime: Infinity,
     retry: 1,
   })
+
+  // Chờ tiền về: hỏi server mỗi 3s xem CK có nội dung = mã đơn đã vào ngân hàng chưa (đơn chỉ được tạo sau khi hoàn tất,
+  // nên giao dịch về sớm nằm ở "CK chưa gán" và được ghép khi tạo đơn). Đủ tiền -> tự xác nhận (BANK: tự hoàn tất đơn).
+  const waitingTransfer = phase === 'edit' && showQr && !!qr.data && !transferReceived
+  const transferStatus = useQuery({
+    queryKey: ['pos-vietqr-status', qr.data?.ref, qr.data?.amount],
+    enabled: waitingTransfer && !!qr.data?.ref,
+    refetchInterval: 3000,
+    refetchIntervalInBackground: true,
+    retry: false,
+    queryFn: () => call<{ received: number; amount: number; paid: boolean }>('GET', `/pos/vietqr/${qr.data!.ref}/status`),
+  })
+  const autoConfirmed = useRef<string | null>(null)
+  useEffect(() => {
+    const ref = qr.data?.ref
+    if (!waitingTransfer || !ref || !transferStatus.data?.paid || autoConfirmed.current === ref) return
+    autoConfirmed.current = ref
+    setTransferReceived(true)
+    if (mode === 'BANK') submitAfterConfirm()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitingTransfer, transferStatus.data?.paid, qr.data?.ref])
 
   // <dialog>.showModal() tự focus nút đầu tiên → đưa focus về ô tiền khách đưa (gõ số + Enter ngay).
   const cashRef = useRef<HTMLInputElement>(null)
@@ -476,7 +498,7 @@ function PayForm({
                 </div>
               ) : (
                 <div role="status" className="w-full rounded-[10px] bg-amber-50 px-3 py-2 text-center text-base text-amber-800">
-                  Đang chờ tiền về… ⏳
+                  Đang chờ tiền về… ⏳ <span className="text-sm">(tự xác nhận khi ngân hàng báo có)</span>
                 </div>
               )}
               {!transferReceived && (

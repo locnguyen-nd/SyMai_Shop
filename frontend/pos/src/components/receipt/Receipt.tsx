@@ -101,17 +101,39 @@ export function Receipt({ data, paper = 'K80', className }: { data: ReceiptData;
         <ReceiptRow small={small} l="Nợ cũ / Nợ mới" r={`${formatVND(data.debtBefore)}/${formatVND(data.debtAfter)}`} />
       )}
       {rule}
-      <div className="text-center font-bold">{SHOP_RECEIPT.footer}</div>
-      <div className="flex justify-around text-center">
-        <div>
-          <QrImage value={SHOP_RECEIPT.websiteUrl} size={w.qrPx} label="QR website" />
-          Website
+      {data.payQr ? (
+        <div className="text-center" data-testid="receipt-payqr">
+          <Bar size={small ? 13 : 14}>
+            <div className="text-center">QUÉT MÃ ĐỂ THANH TOÁN</div>
+          </Bar>
+          <div className="flex justify-center">
+            <QrImage value={data.payQr.payload} size={small ? 120 : 168} label="QR thanh toán VietQR" />
+          </div>
+          <b>Số tiền: {formatVND(data.payQr.amount)}đ</b>
+          <br />
+          Nội dung CK: <b>{data.payQr.content}</b>
+          {data.payQr.account && (
+            <>
+              <br />
+              {data.payQr.account}
+            </>
+          )}
         </div>
-        <div>
-          <QrImage value={SHOP_RECEIPT.zaloUrl} size={w.qrPx} label="QR Zalo" />
-          Zalo shop
-        </div>
-      </div>
+      ) : (
+        <>
+          <div className="text-center font-bold">{SHOP_RECEIPT.footer}</div>
+          <div className="flex justify-around text-center">
+            <div>
+              <QrImage value={SHOP_RECEIPT.websiteUrl} size={w.qrPx} label="QR website" />
+              Website
+            </div>
+            <div>
+              <QrImage value={SHOP_RECEIPT.zaloUrl} size={w.qrPx} label="QR Zalo" />
+              Zalo shop
+            </div>
+          </div>
+        </>
+      )}
       {data.einvoice && (
         <div className="mt-1.5 text-center" data-testid="receipt-einvoice">
           {dash}

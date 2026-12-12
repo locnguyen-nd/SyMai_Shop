@@ -451,6 +451,47 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/VietQR' }
         '409': { $ref: '#/components/responses/Problem' }
+  /pos/vietqr/{ref}/status:
+    get:
+      tags: [pos, payments]
+      description: |
+        Màn chờ tiền về của POS poll mỗi ~3s: tiền CK có nội dung chứa `ref` đã vào ngân hàng chưa (kể cả khi đơn CHƯA tồn tại,
+        giao dịch nằm ở "CK chưa gán"). `paid` = received >= amount. Khi đủ tiền POS tự xác nhận; checkout (order_ref) tự ghép giao dịch. 404 nếu ref không phải của người dùng.
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ref: { type: string }
+                  amount: { type: integer }
+                  received: { type: integer }
+                  paid: { type: boolean }
+        '404': { $ref: '#/components/responses/Problem' }
+  /orders/{id}/pay-qr:
+    get:
+      tags: [orders, payments]
+      description: 'VietQR động cho phần còn phải trả của đơn (nội dung CK = mã đơn). `required=false` khi đã trả đủ hoặc chưa cấu hình ngân hàng. Dùng cho bản in/xem trước ở trình duyệt.'
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  required: { type: boolean }
+                  payload: { type: string }
+                  amount: { type: integer }
+                  content: { type: string }
+                  account: { type: string }
+        '404': { $ref: '#/components/responses/Problem' }
   /pos/shifts/open:
     post:
       tags: [pos]

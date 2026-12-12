@@ -35,6 +35,8 @@ func Mount(r chi.Router, pool *pgxpool.Pool, tm *auth.TokenManager, log *slog.Lo
 	authn := auth.Authenticate(tm)
 	r.With(authn, auth.RequireRole(auth.RoleOwner, auth.RoleStaff)).
 		Post("/pos/vietqr", httpx.Handle((&vietqr.Handler{Pool: pool}).Generate))
+	r.With(authn, auth.RequireRole(auth.RoleOwner, auth.RoleStaff)).
+		Get("/pos/vietqr/{ref}/status", httpx.Handle((&vietqr.Handler{Pool: pool}).Status))
 	r.Route("/bank-transactions", func(b chi.Router) {
 		b.Use(authn, auth.RequireRole(auth.RoleOwner, auth.RoleStaff))
 		b.Get("/unmatched", httpx.Handle(h.ListUnmatched))

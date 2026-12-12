@@ -400,3 +400,41 @@ func TestWebhookLinksExistingPosBankPayment(t *testing.T) {
 		t.Fatalf("bank txn not marked matched")
 	}
 }
+
+// POS chờ CK: giao dịch về TRƯỚC khi đơn tồn tại -> /pos/vietqr/{ref}/status báo đã nhận; khi đơn được tạo (có payment BANK_TRANSFER) tự ghép.
+func TestVietQRStatusBeforeOrderExists(t *testing.T) {
+	e := newEnv(t)
+	for k, v := range map[string]string{"bank.bin": `"970436"`, "bank.account_no": `"0123456789"`, "bank.account_name": `"SY MAI SHOP"`} {
+		if _, err := e.app.Pool.Exec(context.Background(), `INSERT INTO settings (key,value) VALUES ($1,$2::jsonb)`, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, m := e.api("POST", "/pos/vietqr", `{"amount":8000}`)
+	ref := m["ref"].(string)
+	c, st := e.api("GET", "/pos/vietqr/"+ref+"/status", "")
+	if c != 200 || st["paid"] != false || st["received"].(float64) != 0 || st["amount"].(float64) != 8000 {
+		t.Fatalf("trước khi CK: %d %v", c, st)
+	}
+	// ref lạ -> 404
+	if c, _ := e.api("GET", "/pos/vietqr/SM2699999999/status", ""); c != 404 {
+		t.Fatalf("ref lạ => %d", c)
+	}
+	// SePay báo tiền về khi chưa có đơn (nội dung "SEVQR SMxxxx")
+	if c, body := e.send(901, "SEVQR "+ref, 8000); c != 200 {
+		t.Fatalf("webhook %d %s", c, body)
+	}
+	if e.count(`SELECT count(*) FROM bank_transactions WHERE matched_order_id IS NULL`) != 1 {
+		t.Fatal("giao dịch phải ở hàng đợi chưa gán")
+	}
+	c, st = e.api("GET", "/pos/vietqr/"+ref+"/status", "")
+	if c != 200 || st["paid"] != true || st["received"].(float64) != 8000 {
+		t.Fatalf("sau CK: %d %v", c, st)
+	}
+	// chuyển thiếu: chưa paid
+	_, m2 := e.api("POST", "/pos/vietqr", `{"amount":20000}`)
+	ref2 := m2["ref"].(string)
+	_, _ = e.send(902, "SEVQR "+ref2, 5000)
+	if _, st2 := e.api("GET", "/pos/vietqr/"+ref2+"/status", ""); st2["paid"] != false || st2["received"].(float64) != 5000 {
+		t.Fatalf("chuyển thiếu: %v", st2)
+	}
+}

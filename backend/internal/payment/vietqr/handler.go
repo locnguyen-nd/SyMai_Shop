@@ -8,8 +8,11 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/symaishop/symaishop/internal/orderref"
@@ -85,6 +88,44 @@ type Response struct {
 	AccountName string    `json:"account_name"`
 	Amount      int64     `json:"amount"`
 	Content     string    `json:"content"`
+}
+
+// StatusResponse: GET /pos/vietqr/{ref}/status — tiền CK có nội dung chứa ref đã về chưa (màn chờ tiền về của POS poll 3s).
+type StatusResponse struct {
+	Ref      string `json:"ref"`
+	Amount   int64  `json:"amount"`   // số tiền cần thu của ref (lần Reprice gần nhất)
+	Received int64  `json:"received"` // tổng tiền vào ngân hàng có nội dung chứa ref (kể cả giao dịch chưa gán đơn)
+	Paid     bool   `json:"paid"`     // received >= amount
+}
+
+// Status trả trạng thái nhận tiền của một ref do chính người dùng cấp. Đơn chỉ được tạo SAU khi bấm hoàn tất nên giao dịch
+// về sớm nằm ở bank_transactions chưa gán; orderref.Attach sẽ ghép khi đơn được tạo.
+func (h *Handler) Status(w http.ResponseWriter, r *http.Request) error {
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		return httpx.Unauthorized("authentication required")
+	}
+	ref := strings.ToUpper(chi.URLParam(r, "ref"))
+	if err := ValidatePurpose(ref); err != nil {
+		return httpx.Validation(httpx.FieldError{Field: "ref", Message: err.Error()})
+	}
+	var amount int64
+	err := h.Pool.QueryRow(r.Context(), `SELECT amount FROM order_refs WHERE code=$1 AND user_id=$2`, ref, p.UserID).Scan(&amount)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpx.NotFound("ref not found")
+	}
+	if err != nil {
+		return err
+	}
+	var received int64
+	if err := h.Pool.QueryRow(r.Context(), `SELECT COALESCE(sum(amount),0)::bigint FROM bank_transactions
+		WHERE lower(raw->>'transferType') = 'in'
+		  AND regexp_replace(upper(COALESCE(content,'')), '[^A-Z0-9]', '', 'g') LIKE '%' || $1 || '%'`, ref).Scan(&received); err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.WriteJSON(w, http.StatusOK, StatusResponse{Ref: ref, Amount: amount, Received: received, Paid: amount > 0 && received >= amount})
+	return nil
 }
 
 // Generate xử lý POST /pos/vietqr.

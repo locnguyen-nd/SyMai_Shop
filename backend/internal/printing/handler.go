@@ -49,6 +49,7 @@ func Mount(r chi.Router, s *Service, tm *auth.TokenManager) {
 	r.Group(func(g chi.Router) {
 		g.Use(auth.Authenticate(tm))
 		g.With(both).Get("/orders/{id}/receipt", httpx.Handle(s.handleReceipt))
+		g.With(both).Get("/orders/{id}/pay-qr", httpx.Handle(s.handlePayQR))
 		g.With(both).Get("/print/printers", httpx.Handle(s.handleListPrinters))
 		g.With(owner).Post("/print/printers", httpx.Handle(s.handleCreatePrinter))
 		g.With(owner).Patch("/print/printers/{id}", httpx.Handle(s.handlePatchPrinter))
@@ -65,6 +66,26 @@ func Mount(r chi.Router, s *Service, tm *auth.TokenManager) {
 		g.Post("/agent/print/claim", httpx.Handle(s.handleClaim))
 		g.Post("/agent/print/{id}/result", httpx.Handle(s.handleResult))
 	})
+}
+
+// handlePayQR: GET /orders/{id}/pay-qr — VietQR động cho phần còn phải trả của đơn (nội dung CK = mã đơn).
+// required=false khi đơn đã trả đủ / chưa cấu hình ngân hàng. Dùng cho bản in/xem trước ở trình duyệt.
+func (s *Service) handlePayQR(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	d, err := LoadReceipt(r.Context(), s.pool, id)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if d.PayQR == "" {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"required": false})
+		return nil
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"required": true, "payload": d.PayQR, "amount": d.PayAmount, "content": d.Code, "account": d.PayAccount})
+	return nil
 }
 
 func (s *Service) handleReceipt(w http.ResponseWriter, r *http.Request) error {

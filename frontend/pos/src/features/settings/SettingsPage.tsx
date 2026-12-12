@@ -112,6 +112,7 @@ function Section({ tab, settings }: { tab: Exclude<Tab, 'users' | 'printers' | '
           <option value="anthropic">Anthropic</option>
           <option value="openai_compat">Tương thích OpenAI</option>
         </SelectField>
+        <TextField label="Model OCR" placeholder="gemini-3.1-flash-lite" value={draft.ocr_model ?? ''} onChange={(e) => set({ ocr_model: e.target.value.trim() })} hint="Bỏ trống = model mặc định của nhà cung cấp (Gemini: gemini-3.1-flash-lite). Đổi khi Google ngừng model cũ." />
         <TextField label="Khóa API OCR (chỉ ghi)" type="password" autoComplete="off" value={draft.ocr_api_key ?? ''} onFocus={(e) => { if (e.target.value === SECRET_MASK) set({ ocr_api_key: '' }) }} onChange={(e) => set({ ocr_api_key: e.target.value })} />
         <p className="m-0 text-sm text-muted sm:col-span-full">Thông báo được xếp hàng (outbox) và gửi nền, không làm chậm bán hàng.</p>
       </FormGrid>

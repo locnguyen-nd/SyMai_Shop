@@ -5,7 +5,7 @@ Chủ shop đồng ý gửi ảnh phiếu NCC ra dịch vụ AI ngoài (Q14, 07/
 ## Provider (đổi được trong Cài đặt, không đổi code nghiệp vụ)
 | `ocr_provider` | Model gợi ý | Giá tham khảo (07/12/2026, kiểm lại khi triển khai) | Ghi chú |
 |---|---|---|---|
-| `gemini` (mặc định PoC) | `gemini-2.5-flash-lite` | Bậc miễn phí: 0đ. Trả phí: $0,10/triệu token vào, $0,40/triệu token ra | Bậc miễn phí: Google dùng nội dung để cải thiện sản phẩm, có giới hạn tốc độ |
+| `gemini` (mặc định PoC) | `gemini-3.1-flash-lite` | Bậc miễn phí: 0đ. Trả phí: $0,10/triệu token vào, $0,40/triệu token ra | Bậc miễn phí: Google dùng nội dung để cải thiện sản phẩm, có giới hạn tốc độ |
 | `anthropic` | `claude-haiku-5-5` | $0,10 vào, $0,50 ra mỗi triệu token (prompt dưới 100K token; trên 100K giá nhân 5) | Chưa xác nhận nguồn có nói rõ hỗ trợ ảnh; kiểm trong PoC |
 | `openai_compat` | tùy `ocr_base_url` | tùy nhà cung cấp | Dùng cho dịch vụ rẻ/miễn phí khác theo chuẩn OpenAI |
 

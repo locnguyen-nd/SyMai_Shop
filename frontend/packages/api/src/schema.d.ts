@@ -10393,7 +10393,7 @@ export interface components {
              * @enum {string}
              */
             ocr_provider: "gemini" | "anthropic" | "openai_compat";
-            /** @example gemini-2.5-flash-lite */
+            /** @example gemini-3.1-flash-lite */
             ocr_model?: string;
             /** @description Chỉ cho openai_compat */
             ocr_base_url?: string;

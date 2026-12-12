@@ -3522,7 +3522,7 @@ components:
         daily_report_time: { type: string, example: '21:00' }
         notify_zalo_bot_token: { type: string, description: Ghi được, đọc trả *** }
         ocr_provider: { type: string, enum: [gemini, anthropic, openai_compat], default: gemini }
-        ocr_model: { type: string, example: gemini-2.5-flash-lite }
+        ocr_model: { type: string, example: gemini-3.1-flash-lite }
         ocr_base_url: { type: string, description: 'Chỉ cho openai_compat' }
         ocr_api_key: { type: string, description: Ghi được, đọc trả *** }
         einvoice_mode: { type: string, enum: [OFF, ALL, ON_REQUEST], default: OFF, description: 'v0.8.0: OFF không xuất; ALL xuất mọi đơn hoàn tất; ON_REQUEST chỉ khi khách yêu cầu. /settings/public trả giá trị hiệu lực (cờ einvoice tắt = OFF).' }

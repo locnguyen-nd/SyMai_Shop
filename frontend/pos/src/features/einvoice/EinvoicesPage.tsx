@@ -9,6 +9,7 @@ import { Button } from '../../components/Button'
 import { DataTable, type Column } from '../../components/DataTable'
 import { SelectField, TextField } from '../../components/Field'
 import { Notice } from '../admin/ui'
+import { InvoiceActions } from './InvoiceViewer'
 import { KIND_LABEL, STATUS_LABEL, STATUS_TONE, einvoiceKeys, type Einvoice } from './api'
 
 const STATUSES = ['PENDING', 'SUBMITTED', 'ISSUED', 'FAILED', 'NEEDS_ACTION', 'CANCELLED', 'SKIPPED'] as const
@@ -65,7 +66,7 @@ export function EinvoicesPage() {
           actions={(r) => (
             <>
               {(r.status === 'FAILED' || r.status === 'NEEDS_ACTION') && <Button variant="secondary" loading={retry.isPending && retry.variables === r.id} onClick={() => retry.mutate(r.id!)}>Thử lại</Button>}
-              {r.pdf_url && <a className="inline-flex min-h-11 items-center px-2 font-semibold text-brand-700" href={r.pdf_url} target="_blank" rel="noreferrer">PDF</a>}
+              {r.status === 'ISSUED' && <InvoiceActions inv={r} />}
               {r.status === 'ISSUED' && <Link to={`/orders/${r.order_id}`} className="inline-flex min-h-11 items-center px-2 font-semibold text-brand-700">Thay thế</Link>}
             </>
           )}

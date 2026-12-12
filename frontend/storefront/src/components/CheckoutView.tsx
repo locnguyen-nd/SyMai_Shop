@@ -215,7 +215,7 @@ export default function CheckoutView({ vouchers = [], promos = [] }: Props) {
     try {
       const res = await createOrder(body, keyRef.current.key)
       saveContact({ name: body.name, phone: body.phone, address, fulfillment, payment })
-      saveLastOrder({ ...res, customer_name: body.name, quoted_gifts: gifts })
+      saveLastOrder({ ...res, customer_name: body.name, phone_last4: body.phone.slice(-4), quoted_gifts: gifts })
       track('purchase', { value: res.total ?? 0 })
       clearCart()
       sent = true // giữ nút khóa tới khi chuyển trang, tránh bấm đúp gây đặt lại

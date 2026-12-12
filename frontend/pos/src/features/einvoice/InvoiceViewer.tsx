@@ -1,9 +1,25 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { env } from '../../lib/env'
+import { useAuth } from '../../auth/store'
 import { Button } from '../../components/Button'
 import { Modal } from '../pos/Modal'
 import type { Einvoice } from './api'
 
-type Inv = Pick<Einvoice, 'invoice_no' | 'series' | 'pdf_url' | 'lookup_url' | 'order_code'>
+type Inv = Pick<Einvoice, 'invoice_no' | 'series' | 'pdf_url' | 'lookup_url' | 'order_code'> & { id?: number | string }
+
+/** Tải PDF qua backend (nhà cung cấp chặn nhúng iframe và CORS). Cần id hóa đơn; ném lỗi nếu không tải được. */
+export async function fetchInvoicePdf(i: Inv): Promise<Blob> {
+  if (i.id == null) throw new Error('no id')
+  const url = `${env.apiBase}/einvoices/${i.id}/pdf?stream=1`
+  const call = (t: string | null) => fetch(url, { credentials: 'include', headers: t ? { Authorization: `Bearer ${t}` } : {} })
+  let r = await call(useAuth.getState().token)
+  if (r.status === 401) {
+    const t = await useAuth.getState().refresh()
+    if (t) r = await call(t)
+  }
+  if (!r.ok) throw new Error(`pdf ${r.status}`)
+  return r.blob()
+}
 
 const title = (i: Inv) => `Hóa đơn ${i.series ?? ''} ${i.invoice_no ?? ''}`.replace(/\s+/g, ' ').trim()
 /** Link khách mở được: ưu tiên link tra cứu, rồi PDF. */
@@ -17,13 +33,11 @@ export async function shareInvoice(i: Inv): Promise<'shared' | 'copied' | 'cance
   try {
     if (i.pdf_url && typeof navigator.canShare === 'function') {
       try {
-        const r = await fetch(i.pdf_url)
-        if (r.ok) {
-          const file = new File([await r.blob()], `${title(i).replace(/\s+/g, '-')}.pdf`, { type: 'application/pdf' })
-          if (navigator.canShare({ files: [file] })) {
-            await navigator.share({ files: [file], title: text, text })
-            return 'shared'
-          }
+        const blob = await fetchInvoicePdf(i)
+        const file = new File([blob], `${title(i).replace(/\s+/g, '-')}.pdf`, { type: 'application/pdf' })
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: text, text })
+          return 'shared'
         }
       } catch (e) {
         if (e instanceof DOMException && e.name === 'AbortError') return 'cancelled'
@@ -53,6 +67,28 @@ const MSG = { shared: 'Đã mở chia sẻ', copied: 'Đã sao chép link hóa �
 export function InvoiceActions({ inv }: { inv: Inv }) {
   const [open, setOpen] = useState(false)
   const [msg, setMsg] = useState('')
+  // null = chưa tải xong; {url:null} = tải lỗi (dùng link gốc)
+  const [pdf, setPdf] = useState<{ url: string | null } | null>(null)
+  useEffect(() => {
+    if (!open || !inv.pdf_url) return
+    let objUrl: string | null = null
+    let dead = false
+    fetchInvoicePdf(inv)
+      .then((b) => {
+        if (dead) return
+        objUrl = URL.createObjectURL(b)
+        setPdf({ url: objUrl })
+      })
+      .catch(() => { if (!dead) setPdf({ url: null }) })
+    return () => {
+      dead = true
+      if (objUrl) URL.revokeObjectURL(objUrl)
+      setPdf(null)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, inv.id, inv.pdf_url])
+  const loading = open && !!inv.pdf_url && pdf === null
+  const blobUrl = pdf?.url ?? null
   if (!inv.pdf_url && !inv.lookup_url) return null
   async function share() {
     setMsg(MSG[await shareInvoice(inv)])
@@ -68,8 +104,10 @@ export function InvoiceActions({ inv }: { inv: Inv }) {
       <Modal open={open} title={title(inv)} onClose={() => setOpen(false)} wide>
         <div className="flex flex-col gap-3">
           <h2 className="m-0 text-xl font-bold">{title(inv)}</h2>
-          {inv.pdf_url ? (
-            <iframe title={title(inv)} src={inv.pdf_url} className="h-[65vh] w-full rounded-[10px] border border-line" />
+          {inv.pdf_url && loading ? (
+            <p className="m-0 text-muted" role="status">Đang tải hóa đơn…</p>
+          ) : inv.pdf_url ? (
+            <iframe title={title(inv)} src={blobUrl ?? inv.pdf_url} className="h-[65vh] w-full rounded-[10px] border border-line" />
           ) : (
             <p className="m-0 text-muted">Hóa đơn chưa có bản PDF. Dùng nút Mở trang tra cứu.</p>
           )}

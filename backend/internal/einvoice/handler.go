@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -238,7 +239,43 @@ func (s *Service) hPDF(w http.ResponseWriter, r *http.Request) error {
 	if url == nil || *url == "" {
 		return httpx.NotFound("hóa đơn chưa có PDF")
 	}
-	http.Redirect(w, r, *url, http.StatusFound)
+	if r.URL.Query().Get("stream") != "1" {
+		http.Redirect(w, r, *url, http.StatusFound)
+		return nil
+	}
+	return streamPDF(r.Context(), w, *url)
+}
+
+const maxPDFBytes = 10 << 20
+
+// streamPDF tải PDF từ URL đã lưu trong DB (không nhận URL từ client) rồi trả lại để app nhúng/chia sẻ
+// (nhà cung cấp chặn iframe và CORS).
+func streamPDF(ctx context.Context, w http.ResponseWriter, u string) error {
+	if !strings.HasPrefix(u, "https://") {
+		return httpx.NotFound("hóa đơn chưa có PDF hợp lệ")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return httpx.NotFound("không tải được PDF từ nhà cung cấp")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return httpx.NotFound("nhà cung cấp chưa trả PDF")
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxPDFBytes+1))
+	if err != nil || len(b) > maxPDFBytes {
+		return httpx.NotFound("PDF không hợp lệ")
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", "inline")
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	_, _ = w.Write(b)
 	return nil
 }
 

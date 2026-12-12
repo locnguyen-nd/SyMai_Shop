@@ -30,7 +30,7 @@ type querier interface {
 
 // match khớp 1 dòng OCR với sản phẩm: mã vạch trước, rồi pg_trgm trên tên (cộng điểm nếu SP đã nhập từ NCC này).
 func (s *Service) match(ctx context.Context, db querier, supplierID *int64, l provider.Line, pct int64, today time.Time) (matchResult, error) {
-	r := matchResult{status: "UNMATCHED", cost: l.UnitCost, warnings: []string{}}
+	r := matchResult{status: "UNMATCHED", cost: l.UnitCost, warnings: append([]string{}, l.Warnings...)}
 	var pid, uid int64
 	var score float64
 	found := false

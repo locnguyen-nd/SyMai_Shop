@@ -147,3 +147,47 @@ func TestNewValidation(t *testing.T) {
 		t.Fatalf("%v %v", err, ex)
 	}
 }
+
+func TestReconcileQtyAndTotal(t *testing.T) {
+	// "2,000" bị đọc thành 2000: thành tiền 35.740 = 2 × 17.870 → sửa lại qty = 2 và cảnh báo
+	l := provider.Line{Name: "Sữa", Qty: 2000, UnitCost: 17870, LineTotal: 35740}
+	provider.Reconcile(&l)
+	if l.Qty != 2 || len(l.Warnings) != 1 || l.Warnings[0] != provider.WarnQtyScaled {
+		t.Fatalf("scaled: %+v", l)
+	}
+	// khớp thành tiền: giữ nguyên, không cảnh báo
+	l = provider.Line{Name: "A", Qty: 5, UnitCost: 10350, LineTotal: 51750}
+	provider.Reconcile(&l)
+	if l.Qty != 5 || len(l.Warnings) != 0 {
+		t.Fatalf("ok: %+v", l)
+	}
+	// lệch không giải thích được bằng ×1000: giữ số, cảnh báo TOTAL_MISMATCH
+	l = provider.Line{Name: "B", Qty: 3, UnitCost: 10000, LineTotal: 50000}
+	provider.Reconcile(&l)
+	if l.Qty != 3 || len(l.Warnings) != 1 || l.Warnings[0] != provider.WarnTotalMismatch {
+		t.Fatalf("mismatch: %+v", l)
+	}
+	// không có thành tiền, qty nguyên chia hết 1000: chỉ cảnh báo nghi ngờ, không tự sửa
+	l = provider.Line{Name: "C", Qty: 5000, UnitCost: 10350}
+	provider.Reconcile(&l)
+	if l.Qty != 5000 || len(l.Warnings) != 1 || l.Warnings[0] != provider.WarnQtySuspect {
+		t.Fatalf("suspect: %+v", l)
+	}
+	// qty bình thường không thành tiền: không cảnh báo
+	l = provider.Line{Name: "D", Qty: 12, UnitCost: 1000}
+	provider.Reconcile(&l)
+	if len(l.Warnings) != 0 {
+		t.Fatalf("plain: %+v", l)
+	}
+}
+
+func TestParseLineTotalFixesQty(t *testing.T) {
+	pr, err := provider.Parse(`{"supplier":"","lines":[{"name":"20125-lon sua tu 7 nga","qty":2000,"unit_cost":17870,"line_total":35740}]}`)
+	if err != nil || pr.Lines[0].Qty != 2 || pr.Lines[0].Warnings[0] != provider.WarnQtyScaled {
+		t.Fatalf("%v %+v", err, pr)
+	}
+	// line_total hỏng không làm hỏng cả phiếu
+	if _, err := provider.Parse(`{"lines":[{"name":"x","qty":1,"unit_cost":100,"line_total":"abc"}]}`); err != nil {
+		t.Fatal(err)
+	}
+}

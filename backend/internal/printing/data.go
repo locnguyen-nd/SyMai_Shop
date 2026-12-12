@@ -32,7 +32,7 @@ const (
 // LoadShop đọc thông tin cửa hàng từ settings (giá trị chuỗi JSON).
 func LoadShop(ctx context.Context, q DB) (Shop, error) {
 	rows, err := q.Query(ctx, `SELECT key, COALESCE(value #>> '{}', '') FROM settings
-		WHERE key IN ('shop_name','shop_address','shop_phone','shop_zalo_url','shop_messenger_url','shop_website_url')`)
+		WHERE key IN ('shop_name','shop_address','shop_phone','shop_zalo_url','shop_messenger_url','shop_website_url','receipt_logo')`)
 	if err != nil {
 		return Shop{}, err
 	}
@@ -56,6 +56,8 @@ func LoadShop(ctx context.Context, q DB) (Shop, error) {
 			s.MessengerURL = v
 		case "shop_website_url":
 			s.Website = v
+		case "receipt_logo":
+			s.Logo = v
 		}
 	}
 	if s.Name == "" {

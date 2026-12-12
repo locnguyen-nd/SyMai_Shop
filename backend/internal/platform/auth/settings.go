@@ -53,11 +53,12 @@ var (
 	reHHMM = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 	reHex6 = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 	// HĐĐT (B-31): chế độ xuất, nhà cung cấp, môi trường, ngày bắt đầu; rỗng = mặc định.
-	reEinvMode  = regexp.MustCompile(`^(OFF|ALL|ON_REQUEST)$`)
-	reEinvProv  = regexp.MustCompile(`^(sepay|mock)$`)
-	reEinvEnv   = regexp.MustCompile(`^(sandbox|prod)$`)
-	reEinvModel = regexp.MustCompile(`^(CASH_REGISTER|CODED|ENTERPRISE)$`)
-	reDate      = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+	reReceiptLogo = regexp.MustCompile(`^(off|small)$`)
+	reEinvMode    = regexp.MustCompile(`^(OFF|ALL|ON_REQUEST)$`)
+	reEinvProv    = regexp.MustCompile(`^(sepay|mock)$`)
+	reEinvEnv     = regexp.MustCompile(`^(sandbox|prod)$`)
+	reEinvModel   = regexp.MustCompile(`^(CASH_REGISTER|CODED|ENTERPRISE)$`)
+	reDate        = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 )
 
 // settingDefs liệt kê mọi khóa hợp lệ (openapi Settings, additionalProperties=false). Khóa shop_hours,
@@ -88,6 +89,7 @@ var settingDefs = map[string]settingDef{
 	"daily_report_time":             {kind: kindString, re: reHHMM},
 	"notify_zalo_bot_token":         {kind: kindString, secret: true},
 	"zalo_paid_wait_seconds":        {kind: kindInt, def: 30, min: 0, max: 600}, // đơn web CK: hoãn tin Zalo "ĐƠN MỚI" tối đa N giây chờ tiền về; 0 = gửi ngay
+	"receipt_logo":                  {kind: kindString, re: reReceiptLogo},      // logo trên hóa đơn nhiệt: off (mặc định, tiết kiệm mực) | small
 	"ocr_provider":                  {kind: kindString},
 	"ocr_model":                     {kind: kindString},
 	"ocr_base_url":                  {kind: kindString},

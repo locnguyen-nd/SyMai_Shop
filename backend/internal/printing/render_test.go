@@ -214,7 +214,7 @@ func TestReceiptQRModes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pay.Bounds().Dy() == paid.Bounds().Dy() {
+	if bytes.Equal(pay.Pix, paid.Pix) {
 		t.Fatal("hai chế độ QR phải cho bố cục khác nhau")
 	}
 	if dir := os.Getenv("RECEIPT_DOC_DIR"); dir != "" {
@@ -225,7 +225,7 @@ func TestReceiptQRModes(t *testing.T) {
 					t.Fatal(err)
 				}
 				p, _ := EncodePNG(img)
-				_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("after-%s-k%d.png", name, paper)), p, 0o644)
+				_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("compact-%s-k%d.png", name, paper)), p, 0o644)
 			}
 		}
 	}

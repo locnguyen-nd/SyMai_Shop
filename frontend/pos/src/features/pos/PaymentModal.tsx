@@ -14,6 +14,7 @@ import { useWheelInvite } from '../campaigns/useWheelInvite'
 import { Toggle } from '../admin/ui'
 import { BuyerFields, EMPTY_BUYER, buyerErrors, type BuyerDraft } from '../einvoice/BuyerFields'
 import { EinvoiceChip } from '../einvoice/EinvoiceChip'
+import { InvoiceActions } from '../einvoice/InvoiceViewer'
 import { useEinvoiceMode, useOrderEinvoice } from '../einvoice/api'
 import { waitForInvoice } from '../einvoice/useInvoiceForReceipt'
 import { buildReceiptData, type ReceiptData } from '../../components/receipt/receiptData'
@@ -597,7 +598,12 @@ function DoneInvoice({ orderId, onIssued }: { orderId: number; onIssued: (e: Rec
   useEffect(() => {
     if (cur?.status === 'ISSUED' && cur.invoice_no) onIssued({ series: cur.series ?? '', no: cur.invoice_no, lookupUrl: cur.lookup_url ?? null })
   }, [cur?.status, cur?.invoice_no, cur?.series, cur?.lookup_url, onIssued])
-  return <span className="flex items-center gap-2 text-base">{cur ? <EinvoiceChip inv={cur} /> : <span className="text-muted">Hóa đơn điện tử: đang chờ xuất…</span>}</span>
+  return (
+    <span className="flex flex-col gap-2 text-base">
+      {cur ? <EinvoiceChip inv={cur} /> : <span className="text-muted">Hóa đơn điện tử: đang chờ xuất…</span>}
+      {cur?.status === 'ISSUED' && <InvoiceActions inv={cur} />}
+    </span>
+  )
 }
 
 function FormRow({ children }: { children: React.ReactNode }) {

@@ -11,6 +11,7 @@ import { Modal } from '../pos/Modal'
 import { Notice } from '../admin/ui'
 import { BuyerFields, EMPTY_BUYER, buyerErrors, type BuyerDraft } from './BuyerFields'
 import { EinvoiceChip } from './EinvoiceChip'
+import { InvoiceActions } from './InvoiceViewer'
 import { KIND_LABEL, einvoiceKeys, useEinvoiceMode, useOrderEinvoice, type Einvoice } from './api'
 
 const toBody = (b: BuyerDraft) => ({ name: b.name.trim() || undefined, tax_code: b.tax_code.trim() || undefined, address: b.address.trim() || undefined, email: b.email.trim() || undefined })
@@ -62,6 +63,7 @@ export function OrderEinvoiceCard({ orderId, completed }: { orderId: number; com
           </div>
           {cur.issued_at && <div className="text-sm text-muted">Phát hành {formatDateTime(cur.issued_at)}</div>}
           {cur.last_error && (cur.status === 'FAILED' || cur.status === 'NEEDS_ACTION') && <Notice tone="error">{cur.last_error}</Notice>}
+          {cur.status === 'ISSUED' && <InvoiceActions inv={cur} />}
           <div className="flex flex-wrap gap-2">
             {cur.lookup_url && <a className="inline-flex min-h-11 items-center rounded-[10px] border border-line px-4 font-semibold no-underline" href={cur.lookup_url} target="_blank" rel="noreferrer">Tra cứu</a>}
             {cur.pdf_url && <a className="inline-flex min-h-11 items-center rounded-[10px] border border-line px-4 font-semibold no-underline" href={cur.pdf_url} target="_blank" rel="noreferrer">Tải PDF</a>}
